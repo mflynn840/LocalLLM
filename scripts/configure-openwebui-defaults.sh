@@ -21,6 +21,7 @@ db_path = "/app/backend/data/webui.db"
 search_url = os.environ.get("SEARXNG_QUERY_URL", "http://searxng:8080/search")
 loader_url = os.environ.get("EXTERNAL_WEB_LOADER_URL", "http://web-loader:8001/load")
 loader_key = os.environ.get("EXTERNAL_WEB_LOADER_API_KEY", "")
+default_model = os.environ.get("DEFAULT_MODELS", "").strip()
 
 for attempt in range(30):
     try:
@@ -180,6 +181,8 @@ configure_authenticated_admin()
 configure_noauth_identity()
 
 rows = {
+    "ui.default_models": default_model or None,
+    "ui.model_order_list": [model_id for model_id in default_model.split(",") if model_id],
     "ui.enable_signup": True,
     "web.search.enable": enabled,
     "web.search.engine": "searxng",
@@ -258,7 +261,7 @@ PY
 )"
 
 if [[ "$result" == "changed" ]]; then
-    echo "Applying Open WebUI search and local MCP defaults..."
+    echo "Applying Open WebUI model, search, and local MCP defaults..."
     docker compose --env-file "$ROOT/.env" restart open-webui
     for attempt in $(seq 1 30); do
         if docker compose --env-file "$ROOT/.env" exec -T open-webui \
@@ -274,5 +277,5 @@ if [[ "$result" == "changed" ]]; then
     done
     echo "Open WebUI defaults are active."
 else
-    echo "Open WebUI search and local MCP defaults are already current."
+    echo "Open WebUI model, search, and local MCP defaults are already current."
 fi

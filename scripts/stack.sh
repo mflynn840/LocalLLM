@@ -73,8 +73,9 @@ for name, default in (("BACKEND_BIND_ADDRESS", "0.0.0.0"), ("OPENHANDS_BIND_ADDR
 litellm_port = values.get("LITELLM_PORT", "4000").strip().strip("\"'" )
 public_prefix = "BACKEND_PUBLIC_URL="
 has_public = any(line.startswith(public_prefix) for line in lines)
-if lan_ip and (not has_public or "<BACKEND_LAN_IP>" in "\n".join(lines)):
-    public_url = f"http://{lan_ip}:{litellm_port}"
+public_value = values.get("BACKEND_PUBLIC_URL", "").strip().strip("\"'")
+if not has_public or "<BACKEND_LAN_IP>" in public_value or (lan_ip and "localhost" in public_value):
+    public_url = f"http://{lan_ip}:{litellm_port}" if lan_ip else f"http://localhost:{litellm_port}"
     if has_public:
         lines = [
             public_prefix + public_url if line.startswith(public_prefix) else line
@@ -290,6 +291,7 @@ up() {
     export GPU_LAYERS="$gpu_layers"
     export LLAMA_API_BASE
     export LOCAL_MODEL_ALIAS="$model"
+    export OPENWEBUI_DEFAULT_MODEL_ID="$model"
     export OPENHANDS_DEFAULT_MODEL_ID=litellm_proxy/local-model
     export OPENHANDS_DEFAULT_MODEL_ALIAS="$model"
 
@@ -299,6 +301,9 @@ up() {
         --model-root /models --output "$ROOT/runtime/llama-router.ini"
     python3 "$ROOT/scripts/prepare-litellm-router.py" \
         --context "$context" --output "$ROOT/runtime/litellm-router.yaml"
+    python3 "$ROOT/scripts/prepare-openwebui-router.py" \
+        --context "$context" --default-model "$model" --default-quant "$quant" \
+        --output "$ROOT/runtime/openwebui-router.yaml"
 
     if [[ "$backend" == "metal" ]]; then
         stop_cuda_model
@@ -344,7 +349,7 @@ up() {
     export OPENHANDS_MODEL_SERVER_URL
 
     local profiles=()
-    local services=(litellm litellm-db model-portal open-webui ingress)
+    local services=(litellm litellm-db model-portal open-webui ingress openhands-model-queue)
     [[ "$backend" == "cuda" ]] && profiles+=(--profile cuda)
     if [[ "$agent" == "openhands" ]]; then
         profiles+=(--profile openhands)
@@ -378,6 +383,8 @@ up() {
         stop_local_model
         exit 1
     fi
+    # LiteLLM reads its generated model catalog only at startup.
+    docker compose --env-file "$ROOT/.env" restart litellm
     if [[ "$agent" == "openhands" ]]; then
         bash "$ROOT/scripts/configure-openhands-defaults.sh"
     fi

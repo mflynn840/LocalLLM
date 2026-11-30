@@ -153,7 +153,7 @@ replacements = {
     "OPENHANDS_BIND_ADDRESS": ("0.0.0.0", "127.0.0.1"),
     "BACKEND_PUBLIC_URL": (
         "http://<BACKEND_LAN_IP>:4001",
-        f"http://{lan_ip}:{litellm_port}" if lan_ip else "http://<BACKEND_LAN_IP>:4001",
+        f"http://{lan_ip}:{litellm_port}" if lan_ip else f"http://localhost:{litellm_port}",
     ),
 }
 for key, (placeholder, generated) in replacements.items():
@@ -203,6 +203,10 @@ os.chmod(env_file, 0o600)
 print("Updated local credentials, workspace path, and runtime defaults in .env.")
 PY
 chmod 600 "$ENV_FILE"
+set -a
+# shellcheck disable=SC1090
+. "$ENV_FILE"
+set +a
 
 if ! command -v hf >/dev/null 2>&1 && [[ ! -x "$VENV/bin/hf" ]]; then
     if [[ ! -x "$VENV/bin/python" ]]; then
@@ -234,5 +238,5 @@ fi
 echo
 echo "Installation complete."
 echo "Start the stack with: ./start.sh"
-echo "Backend public URL for clients: ${BACKEND_PUBLIC_URL:-http://<LAN-IP>:4001}"
+echo "Backend public URL for clients: ${BACKEND_PUBLIC_URL:-http://localhost:${LITELLM_PORT:-4001}}"
 echo "If autodetection was wrong, edit BACKEND_PUBLIC_URL in .env and rerun ./start.sh."

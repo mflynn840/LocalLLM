@@ -18,7 +18,8 @@ def read_catalog():
         alias, label, _repo, _folder, default_quant = fields[:5]
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", alias):
             raise ValueError(f"Invalid model alias in catalog: {alias!r}")
-        models.append((alias, label, default_quant))
+        quantizations = fields[5].split(",") if len(fields) == 6 and fields[5] else [default_quant]
+        models.append((alias, label, default_quant, quantizations))
     if not models:
         raise ValueError("The model catalog is empty.")
     return models
@@ -28,12 +29,14 @@ def generate_config(context, default_model, default_quant):
     if context < 4096:
         raise ValueError("Context must be at least 4096 tokens.")
     models = read_catalog()
-    by_alias = {alias: (label, quant) for alias, label, quant in models}
+    by_alias = {alias: (label, quant, quants) for alias, label, quant, quants in models}
     if default_model not in by_alias:
         raise ValueError(f"Unknown default model alias: {default_model}")
     default_quant = default_quant or by_alias[default_model][1]
     if not re.fullmatch(r"[a-zA-Z0-9._-]+", default_quant):
         raise ValueError(f"Invalid default quantization: {default_quant!r}")
+    if default_quant not in by_alias[default_model][2]:
+        raise ValueError(f"Unsupported quantization {default_quant!r} for {default_model}")
 
     lines = [
         "model_list:",
@@ -43,7 +46,7 @@ def generate_config(context, default_model, default_quant):
         "      api_base: os.environ/OPENWEBUI_QUEUE_API_BASE",
         "      api_key: os.environ/LLAMA_API_KEY",
     ]
-    for alias, _label, catalog_quant in models:
+    for alias, _label, catalog_quant, _quantizations in models:
         quant = default_quant if alias == default_model else catalog_quant
         variant = f"openhands-{alias}-q{quant}-ctx{context}"
         lines.extend([

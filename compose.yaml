@@ -9,21 +9,23 @@ services:
       LITELLM_SALT_KEY: ${LITELLM_SALT_KEY:?Set LITELLM_SALT_KEY in .env}
       DATABASE_URL: postgresql://litellm:${LITELLM_DB_PASSWORD:?Set LITELLM_DB_PASSWORD in .env}@litellm-db:5432/litellm
       LLAMA_API_BASE: ${LLAMA_API_BASE:-http://llama-server:8080/v1}
+      OPENWEBUI_QUEUE_API_BASE: http://openhands-model-queue:8080/v1
       LLAMA_API_KEY: ${LLAMA_API_KEY:-local-no-auth}
       LOCAL_MODEL_ALIAS: ${LOCAL_MODEL_ALIAS:-${DEFAULT_MODEL:-gemma-4-12b}}
     volumes:
-      - ./config/litellm.yaml:/app/config.yaml:ro
+      - ./runtime/openwebui-router.yaml:/app/config.yaml:ro
       - ./config/openhands_chat.py:/app/openhands_chat.py:ro
     depends_on:
       litellm-db:
         condition: service_healthy
+      openhands-model-queue:
+        condition: service_started
     networks:
       - local
     restart: unless-stopped
 
   openhands-model-queue:
     image: node:22-alpine
-    profiles: ["openhands"]
     command: ["node", "/app/model-queue.mjs"]
     environment:
       OPENHANDS_MODEL_SERVER_URL: ${OPENHANDS_MODEL_SERVER_URL:-http://llama-server:8080}
@@ -120,6 +122,7 @@ services:
     environment:
       OPENAI_API_BASE_URL: http://litellm:4000/v1
       OPENAI_API_KEY: ${LITELLM_MASTER_KEY:-sk-local-dev-change-me}
+      DEFAULT_MODELS: ${OPENWEBUI_DEFAULT_MODEL_ID:-${DEFAULT_MODEL:-gemma-4-12b}}
       VECTOR_DB: qdrant
       QDRANT_URI: http://qdrant:6333
       RAG_EMBEDDING_ENGINE: openai
@@ -151,6 +154,8 @@ services:
       - open-webui-data:/app/backend/data
     depends_on:
       litellm:
+        condition: service_started
+      openhands-model-queue:
         condition: service_started
       qdrant:
         condition: service_started
