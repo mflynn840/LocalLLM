@@ -29,9 +29,9 @@
     try { storedKey = JSON.parse(localStorage.getItem("openhands-agent-server-config") || "{}").sessionApiKey || ""; } catch { /* clean setup */ }
     return { "X-Session-API-Key": window.__AGENT_CANVAS_SESSION_API_KEY__ || storedKey };
   };
-  let contexts = [4096, 8192, 16384, 32768, 65536, 100000, 131072, 262144];
+  let contexts = [16384, 32768, 65536, 100000, 131072, 262144];
   let models = [];
-  let contextLimit = 8192;
+  let contextLimit = 16384;
   let selected = "";
   let selectedQuant = "";
   let selectionVersion = 0;
@@ -70,7 +70,7 @@
     if (!selected) return;
     setCookie("openhands_model", selected);
     setCookie("openhands_quant", selectedQuant);
-    setCookie("openhands_context", contextSelect.value || "8192");
+    setCookie("openhands_context", contextSelect.value || "16384");
     setCookie("openhands_effort", effortSelect.value === "default" ? "" : effortSelect.value);
     const model = selectedModel();
     summary.textContent = `Model: ${model?.label || selected}${selectedQuant ? ` (${selectedQuant})` : ""}`;
@@ -84,7 +84,7 @@
     renderModels();
     const availableContexts = contexts.filter((value) => value <= contextLimit);
     const savedContext = Number(readCookie("openhands_context"));
-    const defaultContext = availableContexts.includes(8192) ? 8192 : availableContexts.at(-1);
+    const defaultContext = availableContexts.includes(16384) ? 16384 : availableContexts.at(-1);
     contextSelect.replaceChildren(...availableContexts.map((value) => new Option(`${value.toLocaleString()} tokens`, String(value))));
     contextSelect.value = availableContexts.includes(savedContext) ? String(savedContext) : String(defaultContext);
     contextSelect.disabled = availableContexts.length === 0;
@@ -112,8 +112,8 @@
       saveSelection();
     }).catch((error) => {
       if (version !== selectionVersion) return;
-      contextSelect.replaceChildren(...contexts.filter((value) => value <= Math.min(contextLimit, 8192)).map((value) => new Option(`${value.toLocaleString()} tokens`, String(value))));
-      contextSelect.value = String(Math.min(8192, contextLimit));
+      contextSelect.replaceChildren(...contexts.filter((value) => value >= 16384 && value <= Math.min(contextLimit, 16384)).map((value) => new Option(`${value.toLocaleString()} tokens`, String(value))));
+      contextSelect.value = String(Math.min(16384, contextLimit));
       contextSelect.disabled = false;
       effortLabel.hidden = true;
       effortSelect.value = "default";
@@ -131,7 +131,7 @@
     progress.value = 0;
     state.textContent = "Starting download…";
     try {
-      const context = Math.min(8192, contextLimit);
+      const context = Math.min(16384, contextLimit);
       const started = await apiRequest("/download", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ alias: model.alias, quant: choice.quant, context }),
@@ -262,7 +262,7 @@
       const result = await apiRequest("/catalog");
       models = result.models || [];
       lastRefresh = Date.now();
-      contextLimit = Number(result.context_limit) || 8192;
+      contextLimit = Number(result.context_limit) || 16384;
       contexts = result.contexts?.length ? result.contexts : contexts.filter((value) => value <= contextLimit);
       renderModels();
       if (!selected) {

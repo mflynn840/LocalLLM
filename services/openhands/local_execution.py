@@ -12,6 +12,37 @@ from openhands.sdk.settings.model import OpenHandsAgentSettings
 from openhands.sdk.tool.defaults import resolve_tool_specs
 
 
+def apply_llm_limits(source):
+    """Bound every OpenHands request and allow slow local inference to finish."""
+    if not isinstance(source, ResolvedLaunch) or not isinstance(source.settings, OpenHandsAgentSettings):
+        return source
+
+    settings = source.settings
+    llm = settings.llm
+    server_context = max(16384, int(os.environ.get("CONTEXT_SIZE", "100000")))
+    context_limit = min(
+        server_context,
+        max(16384, int(os.environ.get("OPENHANDS_MODEL_CONTEXT_MAX", str(server_context)))),
+    )
+    current_limit = getattr(llm, "max_input_tokens", None)
+    max_input_tokens = max(16384, min(int(current_limit), context_limit)) if current_limit else context_limit
+    timeout = max(500, int(os.environ.get("OPENHANDS_LLM_TIMEOUT", "500")))
+    condenser = settings.condenser
+    if condenser is not None:
+        condenser = condenser.model_copy(update={
+            "enabled": True,
+            "max_tokens": int(max_input_tokens * 0.8),
+        })
+    return replace(source, settings=settings.model_copy(update={
+        "llm": llm.model_copy(update={
+            "max_input_tokens": max_input_tokens,
+            "timeout": timeout,
+            "stream_idle_timeout": timeout,
+        }),
+        "condenser": condenser,
+    }))
+
+
 def apply_terminal_mode(source, request):
     if (request.tags or {}).get("localterminal") != "wsl":
         return source
@@ -128,13 +159,17 @@ def apply_model_selection(source, request):
     if quant not in supported_quants:
         raise AgentLaunchError("The selected quantization is not available for this model.")
 
-    context_value = tags.get("localcontext", "8192")
+    context_value = tags.get("localcontext", "16384")
     try:
         context = int(context_value)
     except (TypeError, ValueError) as exc:
         raise AgentLaunchError("The selected context size is invalid.") from exc
-    maximum = int(os.environ.get("OPENHANDS_MODEL_CONTEXT_MAX", "8192"))
-    supported_contexts = {4096, 8192, 16384, 32768, 65536, 100000, 131072, 262144}
+    server_context = max(16384, int(os.environ.get("CONTEXT_SIZE", "100000")))
+    maximum = min(
+        server_context,
+        max(16384, int(os.environ.get("OPENHANDS_MODEL_CONTEXT_MAX", str(server_context)))),
+    )
+    supported_contexts = {16384, 32768, 65536, 100000, 131072, 262144}
     supported_contexts.add(maximum)
     if context not in supported_contexts or context > maximum:
         raise AgentLaunchError("The selected context size is not available in this LocalLLM setup.")
@@ -150,14 +185,26 @@ def apply_model_selection(source, request):
         "model": f"litellm_proxy/{variant}",
         "base_url": os.environ.get("LLM_BASE_URL"),
         "api_key": SecretStr(os.environ.get("LLM_API_KEY", "")),
-        "max_input_tokens": context,
+        "max_input_tokens": min(context, maximum),
+        "timeout": max(500, int(os.environ.get("OPENHANDS_LLM_TIMEOUT", "500"))),
+        "stream_idle_timeout": max(500, int(os.environ.get("OPENHANDS_LLM_TIMEOUT", "500"))),
     })
+    condenser = source.settings.condenser
+    if condenser is not None:
+        condenser = condenser.model_copy(update={
+            "enabled": True,
+            "max_tokens": int(context * 0.8),
+        })
     if effort:
         llm = llm.model_copy(update={"reasoning_effort": effort})
-    return replace(source, settings=source.settings.model_copy(update={"llm": llm}))
+    return replace(source, settings=source.settings.model_copy(update={
+        "llm": llm,
+        "condenser": condenser,
+    }))
 
 
 def apply_launch_overrides(source, request):
+    source = apply_llm_limits(source)
     source = apply_model_selection(source, request)
     source = apply_terminal_mode(source, request)
     return apply_ssh_route(source, request)

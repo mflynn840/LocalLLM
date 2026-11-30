@@ -7,9 +7,11 @@ const catalogPath = process.env.OPENHANDS_MODEL_CATALOG_PATH || "/opt/local-mode
 const modelsRoot = process.env.OPENHANDS_MODELS_ROOT || "/models";
 const serverUrl = process.env.OPENHANDS_MODEL_SERVER_URL || "http://llama-server:8080";
 const sessionKey = process.env.LOCAL_BACKEND_API_KEY || "";
-const contextLimit = Number.parseInt(process.env.OPENHANDS_MODEL_CONTEXT_MAX || "8192", 10);
+const serverContext = Math.max(16384, Number.parseInt(process.env.CONTEXT_SIZE || "100000", 10));
+const contextLimit = Math.min(serverContext, Math.max(16384,
+  Number.parseInt(process.env.OPENHANDS_MODEL_CONTEXT_MAX || String(serverContext), 10)));
 const defaultAlias = process.env.OPENHANDS_DEFAULT_MODEL_ALIAS || "";
-const contextSteps = [4096, 8192, 16384, 32768, 65536, 100000, 131072, 262144]
+const contextSteps = [16384, 32768, 65536, 100000, 131072, 262144]
   .filter((value) => value <= contextLimit);
 if (contextLimit > 0 && !contextSteps.includes(contextLimit)) contextSteps.push(contextLimit);
 
@@ -84,7 +86,7 @@ async function listModels(res) {
     if (server.status >= 400) throw new Error(server.data?.error?.message || `Model router returned ${server.status}`);
     const rows = server.data?.data || [];
     const models = await Promise.all(catalog.map(async (entry) => {
-      const context = contextSteps.includes(8192) ? 8192 : contextSteps.at(-1);
+      const context = contextSteps.includes(16384) ? 16384 : contextSteps.at(-1);
       const files = await listGgufFiles(join(modelsRoot, entry.folder));
       const quantizations = await Promise.all(entry.quantizations.map(async (quant) => {
         const id = quantVariantId(entry.alias, quant, context);

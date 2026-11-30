@@ -51,9 +51,9 @@ matching_quant_files() {
 }
 
 find_model_file() {
-    local alias="$1" quant="${2:-}" entry label repo folder default_quant dir candidate
+    local alias="$1" quant="${2:-}" entry label repo folder default_quant quantizations dir candidate
     if entry="$(catalog_entry "$alias")"; then
-        IFS='|' read -r label repo folder default_quant <<< "$entry"
+        IFS='|' read -r label repo folder default_quant quantizations <<< "$entry"
         quant="${quant:-$default_quant}"
     else
         valid_alias "$alias" || {
@@ -82,7 +82,7 @@ find_model_file() {
     fi
 
     local first_shard
-    first_shard="$(matching_quant_files "$dir" "$quant" | grep -E '00001-of-.*\.gguf$' | LC_ALL=C sort | sed -n '1p')"
+    first_shard="$(matching_quant_files "$dir" "$quant" | grep -E '00001-of-.*\.gguf$' | LC_ALL=C sort | sed -n '1p' || true)"
     if [[ -n "$first_shard" ]]; then
         candidate="$first_shard"
     elif [[ -n "$quant" ]]; then

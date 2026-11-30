@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""Generate LiteLLM routes for Open WebUI's selectable local models."""
+import argparse
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def read_catalog():
+    models = []
+    for line in (ROOT / "config/models.tsv").read_text(encoding="utf-8").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        fields = line.split("|")
+        if len(fields) not in (5, 6):
+            raise ValueError(f"Invalid model catalog row: {line!r}")
+        alias, label, _repo, _folder, default_quant = fields[:5]
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", alias):
+            raise ValueError(f"Invalid model alias in catalog: {alias!r}")
+        models.append((alias, label, default_quant))
+    if not models:
+        raise ValueError("The model catalog is empty.")
+    return models
+
+
+def generate_config(context, default_model, default_quant):
+    if context < 4096:
+        raise ValueError("Context must be at least 4096 tokens.")
+    models = read_catalog()
+    by_alias = {alias: (label, quant) for alias, label, quant in models}
+    if default_model not in by_alias:
+        raise ValueError(f"Unknown default model alias: {default_model}")
+    default_quant = default_quant or by_alias[default_model][1]
+    if not re.fullmatch(r"[a-zA-Z0-9._-]+", default_quant):
+        raise ValueError(f"Invalid default quantization: {default_quant!r}")
+
+    lines = [
+        "model_list:",
+        "  - model_name: local-model",
+        "    litellm_params:",
+        "      model: openai/local-model",
+        "      api_base: os.environ/OPENWEBUI_QUEUE_API_BASE",
+        "      api_key: os.environ/LLAMA_API_KEY",
+    ]
+    for alias, _label, catalog_quant in models:
+        quant = default_quant if alias == default_model else catalog_quant
+        variant = f"openhands-{alias}-q{quant}-ctx{context}"
+        lines.extend([
+            f"  - model_name: {alias}",
+            "    litellm_params:",
+            f"      model: openai/{variant}",
+            "      api_base: os.environ/OPENWEBUI_QUEUE_API_BASE",
+            "      api_key: os.environ/LLAMA_API_KEY",
+        ])
+    lines.extend([
+        "",
+        "general_settings:",
+        "  master_key: os.environ/LITELLM_MASTER_KEY",
+        "  database_url: os.environ/DATABASE_URL",
+        "",
+        "litellm_settings:",
+        '  callbacks: ["openhands_chat.openhands_chat"]',
+        "  max_internal_user_budget: 5",
+        "  upperbound_key_generate_params:",
+        "    max_budget: 5",
+        "    budget_duration: 30d",
+        "    duration: 30d",
+        "",
+    ])
+    return "\n".join(lines)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--context", type=int, required=True, help="Default context for Open WebUI models")
+    parser.add_argument("--default-model", required=True, help="Catalog alias selected on startup")
+    parser.add_argument("--default-quant", default="", help="Selected quantization for the startup model")
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    config = generate_config(args.context, args.default_model, args.default_quant)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(config, encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

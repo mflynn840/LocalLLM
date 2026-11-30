@@ -139,10 +139,12 @@ services:
       EXTERNAL_WEB_LOADER_API_KEY: ${WEB_LOADER_API_KEY:-local-web-loader-change-me}
       ENABLE_TOOL_SERVERS: "true"
       WEBUI_AUTH: "true"
-      ENABLE_SIGNUP: "true"
+      ENABLE_SIGNUP: "false"
+      ENABLE_LOGIN_FORM: "false"
       WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY:?Set WEBUI_SECRET_KEY in .env}
-      WEBUI_ADMIN_EMAIL: ${WEBUI_ADMIN_EMAIL:-owner@localhost}
+      WEBUI_ADMIN_EMAIL: ${WEBUI_ADMIN_EMAIL:-admin@localhost}
       WEBUI_ADMIN_PASSWORD: ${WEBUI_ADMIN_PASSWORD:?Set WEBUI_ADMIN_PASSWORD in .env}
+      WEBUI_AUTH_TRUSTED_EMAIL_HEADER: X-Local-OpenWebUI-Admin
       SCARF_NO_ANALYTICS: "true"
       DO_NOT_TRACK: "true"
     volumes:
@@ -178,7 +180,7 @@ services:
     dns:
       - 127.0.0.1
     ports:
-      - "${BACKEND_BIND_ADDRESS:-127.0.0.1}:${OPEN_WEBUI_PORT:-3000}:3000"
+      - "${OPEN_WEBUI_BIND_ADDRESS:-127.0.0.1}:${OPEN_WEBUI_PORT:-3000}:3000"
       - "${BACKEND_BIND_ADDRESS:-127.0.0.1}:${LITELLM_PORT:-4000}:4000"
       - "${OPENHANDS_BIND_ADDRESS:-127.0.0.1}:${OPENHANDS_PORT:-8000}:8000"
     depends_on:
@@ -228,7 +230,11 @@ services:
       LLM_API_KEY: ${LITELLM_MASTER_KEY:-sk-local-dev-change-me}
       OPENHANDS_MODEL_SERVER_URL: ${OPENHANDS_MODEL_SERVER_URL:-http://llama-server:8080}
       OPENHANDS_MODEL_CATALOG_PATH: /opt/local-models/models.tsv
-      OPENHANDS_MODEL_CONTEXT_MAX: ${CONTEXT_SIZE:-8192}
+      CONTEXT_SIZE: ${CONTEXT_SIZE:-100000}
+      # The model server's configured context is the default OpenHands ceiling;
+      # users can still select a smaller per-conversation window in Canvas.
+      OPENHANDS_MODEL_CONTEXT_MAX: ${OPENHANDS_MODEL_CONTEXT_MAX:-${CONTEXT_SIZE:-100000}}
+      OPENHANDS_LLM_TIMEOUT: ${OPENHANDS_LLM_TIMEOUT:-500}
       OPENHANDS_DEFAULT_MODEL_ALIAS: ${OPENHANDS_DEFAULT_MODEL_ALIAS:-gemma-4-12b}
       LOCAL_BACKEND_API_KEY: ${LOCAL_BACKEND_API_KEY:?Set LOCAL_BACKEND_API_KEY in .env}
       SESSION_API_KEY: ${LOCAL_BACKEND_API_KEY:?Set LOCAL_BACKEND_API_KEY in .env}

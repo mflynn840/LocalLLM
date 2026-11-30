@@ -55,7 +55,7 @@ Backend mode starts CUDA + OpenHands + the model configured in `.env`, with loca
 - **OpenHands:** `http://localhost:8000/canvas` — owner agent starts in the project and sees it at `/projects` and its original WSL path. The UI is ready to use with the configured local model and does not require a separate login; port 8000 is bound to localhost only.
 - **Registration portal:** `${BACKEND_PUBLIC_URL}/register` — requires the shared registration code and creates personal model accounts.
 
-Open WebUI requires login and allows signup. On a new install, Open WebUI creates the first admin from `WEBUI_ADMIN_EMAIL` and `WEBUI_ADMIN_PASSWORD`; existing no-auth installs keep their account and chat history, with its password set to the generated value. Keep `.env` private.
+Open WebUI creates the first admin from `WEBUI_ADMIN_EMAIL` and `WEBUI_ADMIN_PASSWORD` on a fresh data volume. The local ingress signs the browser into `admin@localhost` automatically, so Open WebUI is bound to `127.0.0.1` and does not accept remote LAN connections. Keep `.env` private; the generated admin password is there for account management.
 
 ### Other users' PCs
 
@@ -127,6 +127,8 @@ For a worker that needs your WSL user, shell, or files outside the mounted proje
 Open WebUI is a chat interface; use OpenHands when you want an agent to inspect or edit files. In Docker mode, the owner agent sees only the project checkout at `/projects` and its original WSL path. The WSL home and filesystem root are not mounted, and the project's `.env` is masked inside the container. OpenHands runs as an unprivileged container user; its persistent settings remain in the state volume. Process count is limited to 512, and memory/CPU default to 16 GiB / 8 CPUs (`OPENHANDS_MEMORY_LIMIT` and `OPENHANDS_CPU_LIMIT` in `.env`).
 
 The Canvas includes a LocalLLM picker for new conversations. Expand a model to choose among its available quantizations; each quant shows whether it is installed and has its own download action and progress. The picker also offers context and reasoning-effort settings when the selected model advertises them. Each conversation keeps its own model, quantization, and context choice. The llama.cpp router keeps one model loaded and queues requests while another model is serving, so a model change in one conversation cannot interrupt another conversation's active generation.
+
+The Canvas context picker follows the model server's `CONTEXT_SIZE` by default; set `OPENHANDS_MODEL_CONTEXT_MAX` only when you want a lower ceiling. Each new conversation's selected context is applied to its model route and input-token limit. OpenHands automatically summarizes conversation history when it reaches 80% of that selected input budget, leaving room for prompt overhead and the next response. The LLM request and stream idle timeouts are at least 500 seconds; `OPENHANDS_LLM_TIMEOUT` can raise them. Start a new conversation after changing these settings.
 
 In full-control mode, the Canvas execution selector can choose **Docker** or **My PC (WSL)** for each new conversation. My PC mode uses a private Unix-socket PTY bridge to run commands as your normal WSL user, from the same checkout path and with your shell startup files and installed tools. It can access any file your WSL user can access. The host bridge is available only when OpenHands full-control/networked mode is selected. Client mode mounts only `client/workspace`; it has no host filesystem mount or Docker socket. The owner UI binds to localhost.
 
@@ -284,8 +286,12 @@ List the catalog and download one or more GGUFs. Downloads run sequentially; use
 ./scripts/models.sh list
 ./scripts/models.sh download \
   --model qwen3-coder-30b-a3b:Q3_K_M \
-  --model qwen3.5-9b:Q4_K_M
+  --model qwen3.5-9b:Q4_K_M \
+  --model qwen3.8-27b \
+  --model qwen3.8-27b-heretic-ara
 ```
+
+The catalog's Qwen3.8 entry downloads the 27B GGUF from Unsloth, using `UD-Q4_K_M` by default (about 16.6 GB). The Heretic ARA entry uses a Q4_K_M GGUF conversion (about 16.8 GB). Qwen also publishes Qwen3.8-2.4T-A95B and Qwen3.8-Flash-Next (180B), but those are not GGUF choices in this local llama.cpp catalog.
 
 For a model not in the catalog, select an exact GGUF pattern from its Hugging Face repository:
 

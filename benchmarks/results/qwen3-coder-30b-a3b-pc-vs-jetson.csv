@@ -1,0 +1,9 @@
+model,quant,context_tokens,mode,pc_tokens_per_second,jetson_tokens_per_second,pc_over_jetson,jetson_status
+Qwen3-Coder-30B-A3B,Q3_K_M,100,prefill,1847.611446,254.196801,7.268,ok
+Qwen3-Coder-30B-A3B,Q3_K_M,100,generation,178.570399,17.947066,9.95,ok
+Qwen3-Coder-30B-A3B,Q3_K_M,1000,prefill,5303.410669,481.048958,11.025,ok
+Qwen3-Coder-30B-A3B,Q3_K_M,1000,generation,149.131018,17.028715,8.758,ok
+Qwen3-Coder-30B-A3B,Q3_K_M,10000,prefill,3470.724681,406.314489,8.542,ok
+Qwen3-Coder-30B-A3B,Q3_K_M,10000,generation,93.47051,14.352079,6.513,ok
+Qwen3-Coder-30B-A3B,Q3_K_M,100000,prefill,668.658633,,,stopped_after_more_than_16_minutes
+Qwen3-Coder-30B-A3B,Q3_K_M,100000,generation,16.613305,,,not_run_after_slow_100k_prefill

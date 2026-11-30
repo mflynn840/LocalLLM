@@ -15,6 +15,7 @@ MODEL = "Qwen3-Coder-30B-A3B"
 QUANT = "Q3_K_M"
 CONTEXTS = [100, 1_000, 10_000, 100_000]
 OUT = ROOT / "qwen3-coder-30b-a3b-jetson-vs-pc.png"
+OUT_CSV = RESULTS / "qwen3-coder-30b-a3b-pc-vs-jetson.csv"
 
 
 def pc_rows():
@@ -36,6 +37,31 @@ def jetson_rows():
 
 def main():
     pc, jetson = pc_rows(), jetson_rows()
+    pc_data = {(int(r["context_tokens"]), r["mode"]): float(r["tokens_per_second"])
+               for r in pc if r.get("status") == "ok"}
+    jetson_data = {(int(r["context_tokens"]), r["mode"]): float(r["tokens_per_second"])
+                   for r in jetson}
+    with OUT_CSV.open("w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=["model", "quant", "context_tokens", "mode",
+            "pc_tokens_per_second", "jetson_tokens_per_second", "pc_over_jetson", "jetson_status"])
+        writer.writeheader()
+        for context in CONTEXTS:
+            for mode in ("prefill", "generation"):
+                jet = jetson_data.get((context, mode))
+                if jet is not None:
+                    status = "ok"
+                elif context == 100_000 and mode == "prefill":
+                    status = "stopped_after_more_than_16_minutes"
+                elif context == 100_000:
+                    status = "not_run_after_slow_100k_prefill"
+                else:
+                    status = "not_measured"
+                pc_speed = pc_data.get((context, mode))
+                writer.writerow({"model": MODEL, "quant": QUANT, "context_tokens": context,
+                    "mode": mode, "pc_tokens_per_second": pc_speed,
+                    "jetson_tokens_per_second": jet,
+                    "pc_over_jetson": round(pc_speed / jet, 3) if pc_speed and jet else "",
+                    "jetson_status": status})
     plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 10})
     fig, axes = plt.subplots(1, 2, figsize=(13, 6.2), sharex=True)
     colors = {"prefill": "#2563eb", "generation": "#db2777"}
@@ -61,6 +87,12 @@ def main():
         ax.set_title(mode.title(), loc="left", fontweight="bold", fontsize=13)
         ax.set_xlabel("Prompt / existing context (tokens)")
         ax.set_ylabel("Tokens per second")
+        if mode == "prefill":
+            ax.text(.98, .95, "Jetson 100k run stopped after >16 min",
+                    transform=ax.transAxes, fontsize=8, color="#6b7280", ha="right")
+        else:
+            ax.text(.98, .95, "100k Jetson case not reached",
+                    transform=ax.transAxes, fontsize=8, color="#6b7280", ha="right")
     fig.suptitle("Qwen3-Coder-30B-A3B Q3_K_M: PC vs Jetson", x=.08, y=.98,
                  ha="left", fontsize=17, fontweight="bold")
     fig.text(.08, .925, "PC: RTX 5080 / Ryzen 9 9950X3D. Jetson: AGX Orin 64 GB, CUDA, all 49 layers.",
@@ -76,6 +108,7 @@ def main():
     fig.tight_layout(rect=(.04, .16, .99, .89), w_pad=2.1)
     fig.savefig(OUT, dpi=180, facecolor="white")
     print(OUT)
+    print(OUT_CSV)
 
 
 if __name__ == "__main__":
