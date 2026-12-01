@@ -11,7 +11,7 @@ services:
       LLAMA_API_BASE: ${LLAMA_API_BASE:-http://llama-server:8080/v1}
       OPENWEBUI_QUEUE_API_BASE: http://openhands-model-queue:8080/v1
       LLAMA_API_KEY: ${LLAMA_API_KEY:-local-no-auth}
-      LOCAL_MODEL_ALIAS: ${LOCAL_MODEL_ALIAS:-${DEFAULT_MODEL:-gemma-4-12b}}
+      LOCAL_MODEL_ALIAS: ${LOCAL_MODEL_ALIAS:-${DEFAULT_MODEL:-qwen3.8-flash-next}}
     volumes:
       - ./runtime/openwebui-router.yaml:/app/config.yaml:ro
       - ./config/openhands_chat.py:/app/openhands_chat.py:ro
@@ -29,8 +29,12 @@ services:
     command: ["node", "/app/model-queue.mjs"]
     environment:
       OPENHANDS_MODEL_SERVER_URL: ${OPENHANDS_MODEL_SERVER_URL:-http://llama-server:8080}
+      MODEL_QUEUE_UPSTREAM_MODEL: ${MODEL_QUEUE_UPSTREAM_MODEL:-}
+      MODEL_QUEUE_BACKEND_ALIAS: ${MODEL_QUEUE_BACKEND_ALIAS:-}
+      LLAMA_API_KEY: ${LLAMA_API_KEY:-}
     volumes:
       - ./services/openhands/model-queue.mjs:/app/model-queue.mjs:ro
+      - ./scripts/profile-model.mjs:/app/profile-model.mjs:ro
     networks:
       - local
     restart: unless-stopped
@@ -84,7 +88,7 @@ services:
       LLAMA_API_BASE: ${LLAMA_API_BASE:-http://llama-server:8080/v1}
       LLAMA_API_KEY: ${LLAMA_API_KEY:-local-no-auth}
       OPENHANDS_QUEUE_API_BASE: http://openhands-model-queue:8080/v1
-      LOCAL_MODEL_ALIAS: ${LOCAL_MODEL_ALIAS:-${DEFAULT_MODEL:-gemma-4-12b}}
+      LOCAL_MODEL_ALIAS: ${LOCAL_MODEL_ALIAS:-${DEFAULT_MODEL:-qwen3.8-flash-next}}
     volumes:
       - ./runtime/litellm-router.yaml:/app/config.yaml:ro
       - ./config/openhands_chat.py:/app/openhands_chat.py:ro
@@ -120,9 +124,10 @@ services:
   open-webui:
     image: ghcr.io/open-webui/open-webui:main
     environment:
-      OPENAI_API_BASE_URL: http://litellm:4000/v1
-      OPENAI_API_KEY: ${LITELLM_MASTER_KEY:-sk-local-dev-change-me}
-      DEFAULT_MODELS: ${OPENWEBUI_DEFAULT_MODEL_ID:-${DEFAULT_MODEL:-gemma-4-12b}}
+      OPENAI_API_BASE_URLS: http://litellm:4000/v1
+      OPENAI_API_KEYS: ${LITELLM_MASTER_KEY:-sk-local-dev-change-me}
+      OPENAI_API_CONFIGS: '{"0":{"enable":true}}'
+      DEFAULT_MODELS: ${OPENWEBUI_DEFAULT_MODEL_ID:-${DEFAULT_MODEL:-qwen3.8-flash-next}}
       VECTOR_DB: qdrant
       QDRANT_URI: http://qdrant:6333
       RAG_EMBEDDING_ENGINE: openai
@@ -235,12 +240,12 @@ services:
       LLM_API_KEY: ${LITELLM_MASTER_KEY:-sk-local-dev-change-me}
       OPENHANDS_MODEL_SERVER_URL: ${OPENHANDS_MODEL_SERVER_URL:-http://llama-server:8080}
       OPENHANDS_MODEL_CATALOG_PATH: /opt/local-models/models.tsv
-      CONTEXT_SIZE: ${CONTEXT_SIZE:-100000}
+      CONTEXT_SIZE: ${CONTEXT_SIZE:-120000}
       # The model server's configured context is the default OpenHands ceiling;
       # users can still select a smaller per-conversation window in Canvas.
-      OPENHANDS_MODEL_CONTEXT_MAX: ${OPENHANDS_MODEL_CONTEXT_MAX:-${CONTEXT_SIZE:-100000}}
+      OPENHANDS_MODEL_CONTEXT_MAX: ${OPENHANDS_MODEL_CONTEXT_MAX:-${CONTEXT_SIZE:-120000}}
       OPENHANDS_LLM_TIMEOUT: ${OPENHANDS_LLM_TIMEOUT:-500}
-      OPENHANDS_DEFAULT_MODEL_ALIAS: ${OPENHANDS_DEFAULT_MODEL_ALIAS:-gemma-4-12b}
+      OPENHANDS_DEFAULT_MODEL_ALIAS: ${OPENHANDS_DEFAULT_MODEL_ALIAS:-qwen3.8-flash-next}
       LOCAL_BACKEND_API_KEY: ${LOCAL_BACKEND_API_KEY:?Set LOCAL_BACKEND_API_KEY in .env}
       SESSION_API_KEY: ${LOCAL_BACKEND_API_KEY:?Set LOCAL_BACKEND_API_KEY in .env}
       AGENT_CANVAS_ALLOW_LAN_SESSION_KEY: "1"
@@ -499,6 +504,55 @@ services:
     networks:
       - local
     gpus: all
+    restart: unless-stopped
+
+  basalt-server:
+    image: local-ai-basalt:0.6.0
+    build:
+      context: ./services/basalt
+    profiles: ["basalt"]
+    command: ["--api-key", "${LLAMA_API_KEY:?Set LLAMA_API_KEY in .env}"]
+    volumes:
+      - ./runtime/basalt:/data
+      - ./models:/models:ro
+    networks: [local]
+    gpus: all
+    ulimits:
+      memlock: -1
+    shm_size: 2gb
+    stop_grace_period: 2m
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 30m
+    restart: unless-stopped
+
+  strata-server:
+    image: ghcr.io/niko1221/strata:0.2.20-cuda13
+    profiles: ["strata"]
+    environment:
+      FAMILY: qwen
+      MODEL: IQ3_XXS
+      MODEL_PATH: /models/qwen3.8-flash-next/Qwen3.8-Flash-Next-IQ3_XXS
+      API_KEY: ${LLAMA_API_KEY:?Set LLAMA_API_KEY in .env}
+      CONTEXT: ${CONTEXT_SIZE:-120000}
+      PARALLEL: "1"
+      KV: int8
+      DRAFTING: ${STRATA_DRAFTING:-auto}
+      TUNE: thorough
+      RETUNE: "0"
+      VISION: "off"
+    volumes:
+      - ./runtime/strata:/data
+      - ./models:/models:ro
+    networks: [local]
+    gpus: all
+    ulimits:
+      memlock: -1
+    shm_size: 2gb
+    stop_grace_period: 2m
     restart: unless-stopped
 
 volumes:

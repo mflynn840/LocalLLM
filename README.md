@@ -6,23 +6,21 @@ tags: []
 
 # Local AI stack
 
-This project serves local GGUF models through llama.cpp and LiteLLM, with Open WebUI for chat and OpenHands for coding. OpenCode is an optional terminal coding agent. Qdrant provides persistent vector storage, and a local BGE embedding model powers document retrieval and explicit long-term memory.
+This project serves local models through Basalt, Strata, or llama.cpp, with LiteLLM, Open WebUI, and OpenHands. OpenCode is an optional terminal coding agent. Qdrant provides persistent vector storage, and a local BGE embedding model powers document retrieval and explicit long-term memory.
 
 Local web search is enabled by default and reaches public search providers through SearXNG. Model inference and embeddings remain local. Use `--no-web-search` for disconnected sessions.
 
-The project is intended to live at `/home/michael/AI/LocalLLM`. Start commands below assume you have changed into that directory.
-
 ## Requirements
 
-The one-command installer targets **Linux with NVIDIA CUDA**, including Ubuntu in WSL2:
+The one-command installer targets **Linux with an NVIDIA GPU**, including Ubuntu in WSL2. Basalt is the default for RTX 50-series Blackwell GPUs; Strata and llama.cpp are available as alternatives:
 
 - Docker Engine with Docker Compose v2 and NVIDIA GPU support. For WSL2, install Docker Desktop, enable Ubuntu WSL integration, and ensure the NVIDIA GPU is visible to Docker.
 - Python 3 and internet access for initial container, model, and MCP package downloads.
-- Enough disk space for the GGUF and container images. Gemma 4 12B Q4_K_M is about 6.6 GiB; the local embedding model is about 65 MiB.
+- Enough disk space for the selected model and container images. Qwen3.8 Flash Next IQ3_XXS is about 88 GB; the local embedding model is about 65 MiB.
 
 `install.sh` does not install Docker Desktop, GPU drivers, or the NVIDIA container runtime. If the Hugging Face `hf` CLI is missing, it installs `huggingface_hub` into this project’s `.venv`.
 
-The default 100k context needs substantial system memory in addition to VRAM. It was tested on this machine with a 52 GB WSL memory limit and an RTX 5080 with 16 GB VRAM. On another machine, lower `CONTEXT_SIZE` in `.env` or pass `--context` to `start.sh` if the model fails to load or memory is insufficient.
+The default context is 120,000 tokens and needs substantial system memory in addition to VRAM. Basalt and Strata use 8-bit KV cache and one request slot for this model. If the model does not fit on another machine, lower `CONTEXT_SIZE` in `.env` or pass `--context` to `start.sh`.
 
 ## Install and start
 
@@ -32,7 +30,7 @@ Run installation while online:
 ./install.sh
 ```
 
-The installer creates `.env` if needed, generates local LiteLLM, SearXNG, and web-loader secrets, pulls service images, builds local services, and downloads Gemma 4 12B Q4_K_M plus the BGE embedding model. It installs Browser MCP into a persistent OpenHands npm prefix through a temporary installer container. On WSL, it also installs Windows logon tasks for backend startup and LAN forwarding (with an administrator prompt). Existing non-placeholder secrets, models, OpenHands data, and Docker volumes are preserved. `.env` is kept private with mode `600`.
+The installer creates `.env` if needed, generates local LiteLLM, SearXNG, and web-loader secrets, pulls service images, builds local services, and downloads the configured default model plus the BGE embedding model. It installs Browser MCP into a persistent OpenHands npm prefix through a temporary installer container. On WSL, it also installs Windows logon tasks for backend startup and LAN forwarding (with an administrator prompt). Existing non-placeholder secrets, models, OpenHands data, and Docker volumes are preserved. `.env` is kept private with mode `600`.
 
 Choose a different startup model during installation; repeat `--model` to download several models sequentially. The first model becomes the persisted default:
 
@@ -49,7 +47,7 @@ Start backend mode (the default):
 ./start.sh
 ```
 
-Backend mode starts CUDA + OpenHands + the model configured in `.env`, with local web search enabled. It runs the model server, PostgreSQL-backed LiteLLM gateway, Open WebUI, your owner OpenHands instance, and the user registration portal.
+Backend mode starts the selected inference engine, OpenHands, and the model configured in `.env`, with local web search enabled. It runs the model server, PostgreSQL-backed LiteLLM gateway, Open WebUI, your owner OpenHands instance, and the user registration portal.
 
 - **Open WebUI:** `http://localhost:3000` — individual chat accounts.
 - **OpenHands:** `http://localhost:8000/canvas` — owner agent starts in the project and sees it at `/projects` and its original WSL path. The UI is ready to use with the configured local model and does not require a separate login; port 8000 is bound to localhost only.
@@ -83,29 +81,7 @@ Do not forward these ports from your router or expose them to the public interne
 
 Backend owner OpenHands uses `LITELLM_MASTER_KEY` internally. Client instances use each user's personal virtual key; the master key is never distributed.
 
-### Two-machine setup: Jetson backend + local client
-
-To run the backend on the Jetson and consume it from this PC:
-
-**On the Jetson (backend host):**
-```sh
-# On the Jetson, clone this repo, then:
-./install.sh          # auto-detects the Jetson's LAN IP and writes BACKEND_PUBLIC_URL
-./start.sh            # starts the full backend stack (model server + LiteLLM + Open WebUI + OpenHands)
-```
-`install.sh` writes `BACKEND_PUBLIC_URL=http://<jetson-lan-ip>:4001` into `.env`. Clients use this URL to register and connect.
-
-**On this PC (client consumer):**
-```sh
-cd client
-./start.sh --server-url http://<jetson-lan-ip>:4001 --api-key <personal-key>
-```
-1. First open `http://<jetson-lan-ip>:4001/register` on the Jetson, register with the shared `MODEL_SIGNUP_CODE`, and create a personal `local-model` API key.
-2. Then run the client command above with that key. The client's OpenHands runs at `http://localhost:8000/canvas` and calls the Jetson's model gateway.
-
-The client mounts only `client/workspace` and never touches the Jetson's files or Docker socket.
-
-OpenCode has automatic compaction enabled in [config/opencode.json](./config/opencode.json). It starts compacting with a 15% context buffer (at least 16,000 tokens), so with a 100,000-token context it begins at about 84,000 tokens. The compacted conversation keeps roughly the latest 15,000 tokens alongside its summary. Compaction uses the selected local model through LiteLLM.
+OpenCode has automatic compaction enabled in [config/opencode.json](./config/opencode.json). It starts compacting with a 15% context buffer (at least 16,000 tokens), so at the default 120,000-token context it begins at about 102,000 tokens. The compacted conversation keeps roughly the latest 15,000 tokens alongside its summary. Compaction uses the selected local model through LiteLLM.
 
 OpenHands provisions a selectable **Finish-and-Verify** agent profile in Settings > Agent. Use it for coding tasks when you want the agent to continue through implementation, a relevant smoke or dry run, unit tests, and a final review of every changed file. It does not replace or activate over your current profile. Startup refreshes its instructions while preserving the default profile's model and tool configuration.
 
@@ -126,7 +102,7 @@ For a worker that needs your WSL user, shell, or files outside the mounted proje
 
 Open WebUI is a chat interface; use OpenHands when you want an agent to inspect or edit files. In Docker mode, the owner agent sees only the project checkout at `/projects` and its original WSL path. The WSL home and filesystem root are not mounted, and the project's `.env` is masked inside the container. OpenHands runs as an unprivileged container user; its persistent settings remain in the state volume. Process count is limited to 512, and memory/CPU default to 16 GiB / 8 CPUs (`OPENHANDS_MEMORY_LIMIT` and `OPENHANDS_CPU_LIMIT` in `.env`).
 
-Open WebUI lists the models in `config/models.tsv` in its model selector. Each chat request sends the selected model to a shared FIFO queue; when the request reaches the front, llama.cpp loads that model (the router keeps one model loaded at a time) and answers with the chat prompt/history. You can switch models in the middle of a conversation; the next message uses the newly selected model. The selector defaults to `DEFAULT_MODEL` from `.env` (or the `--model` passed to `start.sh`) each time the stack starts. OpenHands also has a LocalLLM picker with per-conversation quantization and context options.
+Open WebUI lists the configured models in its selector. Each request goes through a shared FIFO queue. With CUDA/llama.cpp, the selected model and chat history are sent to llama.cpp, which loads one model at a time; you can switch models during a conversation. Basalt and Strata are currently configured for Qwen3.8 Flash Next IQ3_XXS. The selector defaults to `DEFAULT_MODEL` from `.env` (or the `--model` passed to `start.sh`) each time the stack starts. OpenHands also has a LocalLLM picker with per-conversation quantization and context options.
 
 The Canvas context picker follows the model server's `CONTEXT_SIZE` by default; set `OPENHANDS_MODEL_CONTEXT_MAX` only when you want a lower ceiling. Each new conversation's selected context is applied to its model route and input-token limit. OpenHands automatically summarizes conversation history when it reaches 80% of that selected input budget, leaving room for prompt overhead and the next response. The LLM request and stream idle timeouts are at least 500 seconds; `OPENHANDS_LLM_TIMEOUT` can raise them. Start a new conversation after changing these settings.
 
@@ -270,13 +246,28 @@ Switch to OpenCode, then run it from the project directory you want it to work o
 
 ```sh
 ./start.sh --agent opencode
-cd /path/to/your/project
-/home/michael/AI/LocalLLM/scripts/code.sh
+cd "$(git rev-parse --show-toplevel)"
+./scripts/code.sh
 ```
 
 Switch back to OpenHands with `./start.sh --agent openhands`. Selecting OpenCode stops the OpenHands container; switching modes does not delete its saved data.
 
-The scripts also accept `--backend cuda|metal`, `--model ALIAS`, `--quant QUANT`, and `--context TOKENS`. The default `start.sh` backend is CUDA. Apple Silicon users need a Metal-enabled host `llama-server`; see [Apple Silicon setup](#apple-silicon--metal).
+## Select an inference backend
+
+Set `BACKEND` in `.env` or pass `--backend` to `start.sh`:
+
+```sh
+./start.sh --backend basalt
+./start.sh --backend strata
+./start.sh --backend cuda
+./start.sh --backend metal
+```
+
+`basalt` is the default. The Basalt image is built from the pinned upstream release when first selected. `strata` uses its published CUDA container. `cuda` uses llama.cpp in Docker and supports the full GGUF model catalog and queued model switching. Basalt and Strata are currently configured for Qwen3.8 Flash Next IQ3_XXS. `metal` runs a Metal-enabled llama.cpp server on the host. You can save a backend choice in `.env` with `BACKEND=basalt` (or `strata`, `cuda`, or `metal`).
+
+Hugging Face downloads go into the host `models/` directory. CUDA, Strata, and Basalt containers mount that directory at `/models`; they do not download another GGUF copy. Basalt needs a converted `.basalt` pack, stored beside the GGUF in the same host directory. Strata keeps its smaller prepared engine cache under `runtime/strata/`.
+
+Strata's draft mode defaults to `auto`. Set `STRATA_DRAFTING=mtp`, `dflash2`, or `off` in `.env` to choose a different mode. The Qwen DFlash2 drafter is downloaded into `runtime/strata/` when explicitly requested and available for the GPU.
 
 ## Download and switch models
 
@@ -288,10 +279,11 @@ List the catalog and download one or more GGUFs. Downloads run sequentially; use
   --model qwen3-coder-30b-a3b:Q3_K_M \
   --model qwen3.5-9b:Q4_K_M \
   --model qwen3.8-27b \
-  --model qwen3.8-27b-heretic-ara
+  --model qwen3.8-27b-heretic-ara \
+  --model qwen3.8-flash-next:IQ3_XXS
 ```
 
-The catalog's Qwen3.8 entry downloads the 27B GGUF from Unsloth, using `UD-Q4_K_M` by default (about 16.6 GB). The Heretic ARA entry uses a Q4_K_M GGUF conversion (about 16.8 GB). Qwen also publishes Qwen3.8-2.4T-A95B and Qwen3.8-Flash-Next (180B), but those are not GGUF choices in this local llama.cpp catalog.
+The catalog's Qwen3.8 entry downloads the 27B GGUF from Unsloth, using `UD-Q4_K_M` by default (about 16.6 GB). The Heretic ARA entry uses a Q4_K_M GGUF conversion (about 16.8 GB). Qwen3.8 Flash Next IQ3_XXS is downloaded from bartowski’s GGUF repository (about 88 GB). Basalt converts this GGUF into its `.basalt` pack on first startup; Strata and llama.cpp read the GGUF shards directly.
 
 For a model not in the catalog, select an exact GGUF pattern from its Hugging Face repository:
 
@@ -312,7 +304,13 @@ Omit `--quant` to use that model's catalog default. A `--model` passed to `start
 
 ## Benchmark installed models
 
-Use the host `llama.cpp` build to measure prefill and generation throughput for downloaded GGUFs. The command uses each catalog model's default quantization, skips models without a matching downloaded GGUF, and resumes completed model/context/mode measurements in `benchmarks/results/`:
+Use the host `llama.cpp` build to measure prefill and generation throughput for downloaded GGUFs. Backend comparison results are recorded under `benchmarks/results/` when available. The command uses each catalog model's default quantization, skips models without a matching downloaded GGUF, and resumes completed model/context/mode measurements in `benchmarks/results/`:
+
+For the configured model, the same short and long prompt profile runs against the active backend through the shared queue. The long prompt is close to the 120k context limit and reports prefill and generation rates:
+
+```sh
+docker compose exec -T openhands-model-queue node /app/profile-model.mjs
+```
 
 ```sh
 # Benchmark all installed catalog models
@@ -326,11 +324,11 @@ Use the host `llama.cpp` build to measure prefill and generation throughput for 
 ./scripts/benchmark.sh --model qwen3-coder-30b-a3b --quant Q3_K_M --mode generation
 ```
 
-The defaults use 8 threads, GPU offload, Flash Attention, llama.cpp's automatic fit with a 1 GiB margin, three repetitions through 10k context, and a 10 minute timeout per measurement. Contexts of 100k and above use one repetition. Override these with `--threads`, `--gpu-layers`, `--flash-attention`, `--fit-margin-mib`, `--repetitions`, and `--timeout`. Use `--no-resume` to rerun existing measurements. Set `LLAMA_BENCH_PATH` if `llama-bench` is outside `llama.cpp/build/bin/llama-bench`. Raw CSV and JSON results are stored under `benchmarks/results/`.
+The defaults use 8 threads, GPU offload, Flash Attention, llama.cpp's automatic fit with a 1 GiB margin, three repetitions through 10k context, and a 10 minute timeout per measurement. Contexts of 100k and above use one repetition. Override these with `--threads`, `--gpu-layers`, `--flash-attention`, `--fit-margin-mib`, `--repetitions`, and `--timeout`. Use `--no-resume` to rerun existing measurements. Set `LLAMA_BENCH_PATH` if `llama-bench` is outside the llama.cpp build directory. Raw CSV and JSON results are stored under `benchmarks/results/`.
 
 ## Apple Silicon / Metal
 
-The one-command installer above targets CUDA. On Apple Silicon, run the model server on the host because Docker Desktop does not expose Metal to Linux containers. Build llama.cpp with Metal support:
+The one-command installer above targets Linux with NVIDIA GPU support. On Apple Silicon, run the model server on the host because Docker Desktop does not expose Metal to Linux containers. Build llama.cpp with Metal support:
 
 ```sh
 git clone https://github.com/ggml-org/llama.cpp.git

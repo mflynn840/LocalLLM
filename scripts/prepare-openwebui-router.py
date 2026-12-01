@@ -25,7 +25,7 @@ def read_catalog():
     return models
 
 
-def generate_config(context, default_model, default_quant):
+def generate_config(context, default_model, default_quant, single_model=False):
     if context < 4096:
         raise ValueError("Context must be at least 4096 tokens.")
     models = read_catalog()
@@ -37,6 +37,8 @@ def generate_config(context, default_model, default_quant):
         raise ValueError(f"Invalid default quantization: {default_quant!r}")
     if default_quant not in by_alias[default_model][2]:
         raise ValueError(f"Unsupported quantization {default_quant!r} for {default_model}")
+    if single_model:
+        models = [entry for entry in models if entry[0] == default_model]
 
     lines = [
         "model_list:",
@@ -79,9 +81,10 @@ def main():
     parser.add_argument("--context", type=int, required=True, help="Default context for Open WebUI models")
     parser.add_argument("--default-model", required=True, help="Catalog alias selected on startup")
     parser.add_argument("--default-quant", default="", help="Selected quantization for the startup model")
+    parser.add_argument("--single-model", action="store_true", help="Expose only the startup model")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    config = generate_config(args.context, args.default_model, args.default_quant)
+    config = generate_config(args.context, args.default_model, args.default_quant, args.single_model)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(config, encoding="utf-8")
 

@@ -24,15 +24,16 @@ elif [[ "$requested_mode" != "backend" ]]; then
 fi
 
 if [[ -f "$ROOT/.env" ]]; then
+    bash "$ROOT/scripts/repair-env.sh" "$ROOT/.env"
     set -a
     # shellcheck disable=SC1090
     . "$ROOT/.env"
     set +a
 fi
 
-backend="${BACKEND:-cuda}"
+backend="${BACKEND:-basalt}"
 agent="${AGENT:-openhands}"
-model="${MODEL:-${DEFAULT_MODEL:-gemma-4-12b}}"
+model="${MODEL:-${DEFAULT_MODEL:-qwen3.8-flash-next}}"
 quant_explicit=0
 if [[ -n "${QUANT:-}" ]]; then
     quant="$QUANT"
@@ -40,7 +41,7 @@ if [[ -n "${QUANT:-}" ]]; then
 elif [[ -n "${MODEL:-}" ]]; then
     quant=""
 else
-    quant="${DEFAULT_QUANT-Q4_K_M}"
+    quant="${DEFAULT_QUANT-IQ3_XXS}"
 fi
 context="${CONTEXT_SIZE_OVERRIDE:-}"
 web_search=""
@@ -49,11 +50,11 @@ sandbox_level=""
 usage() {
     cat <<'EOF'
 Usage:
-  ./start.sh [--mode backend|client] [--backend cuda|metal] [--agent openhands|opencode]
+  ./start.sh [--mode backend|client] [--backend basalt|strata|cuda|metal] [--agent openhands|opencode]
              [--model ALIAS] [--quant QUANT] [--context TOKENS]
              [--web-search|--no-web-search] [--sandbox-level restricted|read-only|read-write|full-control|project|networked]
 
-Defaults: CUDA, OpenHands, and DEFAULT_MODEL/DEFAULT_QUANT from .env.
+Defaults: Basalt, OpenHands, and DEFAULT_MODEL/DEFAULT_QUANT from .env.
 Deployment mode defaults to backend. Use --mode client to start the portable local agent.
 Local web search is enabled by default; use --no-web-search to disable it.
 Sandbox defaults to OPENHANDS_SANDBOX_LEVEL from .env (full-control if unset).

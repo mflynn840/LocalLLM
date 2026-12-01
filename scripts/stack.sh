@@ -10,12 +10,13 @@ usage() {
     cat <<'EOF'
 Usage:
   scripts/stack.sh preload
-  scripts/stack.sh up --backend metal|cuda --agent openhands|opencode --model ALIAS [--quant QUANT] [--context TOKENS] [--gpu-layers N] [--web-search|--no-web-search] [--sandbox-level restricted|read-only|read-write|full-control|project|networked]
+  scripts/stack.sh up --backend basalt|strata|cuda|metal --agent openhands|opencode --model ALIAS [--quant QUANT] [--context TOKENS] [--gpu-layers N] [--web-search|--no-web-search] [--sandbox-level restricted|read-only|read-write|full-control|project|networked]
   scripts/stack.sh status
   scripts/stack.sh down
 
 Examples:
-  scripts/stack.sh up --backend metal --agent openhands --model qwen3-coder-30b-a3b --quant Q3_K_M
+  scripts/stack.sh up --backend basalt --agent openhands --model qwen3.8-flash-next --quant IQ3_XXS
+  scripts/stack.sh up --backend strata --agent openhands --model qwen3.8-flash-next --quant IQ3_XXS
   scripts/stack.sh up --backend cuda --agent opencode --model gemma-4-12b
   scripts/stack.sh up --backend cuda --agent openhands --model gemma-4-12b --sandbox-level networked
 EOF
@@ -47,11 +48,12 @@ values = {
 }
 placeholders = {
     "LITELLM_MASTER_KEY": {"sk-local-dev-change-me"},
+    "LLAMA_API_KEY": {"local-no-auth"},
     "SEARXNG_SECRET": {"generate-with-install"},
     "WEB_LOADER_API_KEY": {"generate-with-install"},
 }
 for name in (
-    "LITELLM_MASTER_KEY", "LOCAL_BACKEND_API_KEY",
+    "LITELLM_MASTER_KEY", "LOCAL_BACKEND_API_KEY", "LLAMA_API_KEY",
     "LITELLM_DB_PASSWORD", "LITELLM_SALT_KEY", "MODEL_SIGNUP_CODE",
     "WEBUI_ADMIN_PASSWORD", "WEBUI_SECRET_KEY", "SEARXNG_SECRET", "WEB_LOADER_API_KEY",
 ):
@@ -116,6 +118,12 @@ stop_cuda_model() {
     fi
 }
 
+stop_container_model_servers() {
+    docker compose --env-file "$ROOT/.env" \
+        --profile cuda --profile basalt --profile strata \
+        stop llama-server basalt-server strata-server >/dev/null 2>&1 || true
+}
+
 check_agent_lock() {
     if [[ -d "$RUNTIME_DIR/opencode.lock" ]]; then
         local pid command_line
@@ -142,7 +150,13 @@ preload() {
     docker compose --env-file "$ROOT/.env" pull litellm litellm-db open-webui qdrant embedding-server
     docker compose --env-file "$ROOT/.env" build ingress memory-mcp repo-context-mcp file-edit-mcp web-search-mcp web-loader model-portal
     docker compose --env-file "$ROOT/.env" --profile openhands build openhands
+    set -a
+    # shellcheck disable=SC1090
+    . "$ROOT/.env"
+    set +a
     docker compose --env-file "$ROOT/.env" --profile cuda pull llama-server
+    docker compose --env-file "$ROOT/.env" --profile strata pull strata-server
+    docker compose --env-file "$ROOT/.env" --profile basalt build basalt-server
     docker compose --env-file "$ROOT/.env" --profile web-search pull searxng
     docker compose --env-file "$ROOT/.env" --profile mcp-install pull mcp-installer
 }
@@ -206,8 +220,8 @@ up() {
         esac
     done
 
-    [[ "$backend" == "metal" || "$backend" == "cuda" ]] || {
-        echo "--backend must be metal or cuda." >&2
+    [[ "$backend" == "basalt" || "$backend" == "strata" || "$backend" == "metal" || "$backend" == "cuda" ]] || {
+        echo "--backend must be basalt, strata, cuda, or metal." >&2
         exit 2
     }
     [[ "$agent" == "openhands" || "$agent" == "opencode" ]] || {
@@ -218,6 +232,12 @@ up() {
         echo "--model is required." >&2
         exit 2
     }
+    if [[ "$backend" == "basalt" || "$backend" == "strata" ]]; then
+        [[ "$model" == "qwen3.8-flash-next" && "${quant:-${DEFAULT_QUANT:-IQ3_XXS}}" == "IQ3_XXS" ]] || {
+            echo "The $backend backend is currently configured for qwen3.8-flash-next:IQ3_XXS." >&2
+            exit 2
+        }
+    fi
     check_agent_lock
     ensure_env
     mkdir -p "$RUNTIME_DIR"
@@ -295,18 +315,29 @@ up() {
     export OPENHANDS_DEFAULT_MODEL_ID=litellm_proxy/local-model
     export OPENHANDS_DEFAULT_MODEL_ALIAS="$model"
 
+    local single_model_args=() webui_model_args=()
+    if [[ "$backend" == "basalt" || "$backend" == "strata" ]]; then
+        single_model_args+=(--only-model "$model")
+        webui_model_args+=(--single-model)
+        MODEL_QUEUE_BACKEND_ALIAS="$model"
+    else
+        MODEL_QUEUE_BACKEND_ALIAS=""
+    fi
+    export MODEL_QUEUE_BACKEND_ALIAS
     local model_server_url="http://llama-server:8080"
+    MODEL_QUEUE_UPSTREAM_MODEL=""
+    export MODEL_QUEUE_UPSTREAM_MODEL
     python3 "$ROOT/scripts/prepare-llama-router.py" \
         --model "$model" --quant "$quant" --context "$context" \
         --model-root /models --output "$ROOT/runtime/llama-router.ini"
     python3 "$ROOT/scripts/prepare-litellm-router.py" \
-        --context "$context" --output "$ROOT/runtime/litellm-router.yaml"
+        --context "$context" "${single_model_args[@]}" --output "$ROOT/runtime/litellm-router.yaml"
     python3 "$ROOT/scripts/prepare-openwebui-router.py" \
         --context "$context" --default-model "$model" --default-quant "$quant" \
-        --output "$ROOT/runtime/openwebui-router.yaml"
+        "${webui_model_args[@]}" --output "$ROOT/runtime/openwebui-router.yaml"
 
     if [[ "$backend" == "metal" ]]; then
-        stop_cuda_model
+        stop_container_model_servers
         stop_local_model
         if curl --silent --fail --max-time 2 http://127.0.0.1:8080/health >/dev/null; then
             echo "A model server is already responding on port 8080; stop it before starting this stack." >&2
@@ -340,9 +371,30 @@ up() {
             echo "Timed out waiting for llama-server. Log: $RUNTIME_DIR/llama-server.log" >&2
             exit 1
         fi
+    elif [[ "$backend" == "basalt" || "$backend" == "strata" ]]; then
+        stop_local_model
+        stop_container_model_servers
+        if [[ "$backend" == "basalt" ]]; then
+            quant="${quant:-${DEFAULT_QUANT:-IQ3_XXS}}"
+            docker compose --env-file "$ROOT/.env" --profile basalt build basalt-server
+            bash "$ROOT/scripts/prepare-basalt-model.sh" "$model" "$quant"
+            python3 "$ROOT/scripts/prepare-basalt-config.py" \
+                --model "$model" --quant "$quant" --context "$context" \
+                --model-path "/models/$model/Qwen3.8-Flash-Next-IQ3_XXS.basalt" \
+                --output "$ROOT/runtime/basalt/basalt_config.json"
+            model_server_url="http://basalt-server:8080"
+            MODEL_QUEUE_UPSTREAM_MODEL="$model"
+        else
+            model_server_url="http://strata-server:8080"
+            MODEL_QUEUE_UPSTREAM_MODEL="iq3_xxs"
+        fi
+        LLAMA_API_BASE="$model_server_url/v1"
+        export LLAMA_API_BASE MODEL_QUEUE_UPSTREAM_MODEL
     else
         stop_local_model
+        stop_container_model_servers
         LLAMA_API_BASE="http://llama-server:8080/v1"
+        model_server_url="http://llama-server:8080"
         export LLAMA_API_BASE
     fi
     OPENHANDS_MODEL_SERVER_URL="$model_server_url"
@@ -351,12 +403,16 @@ up() {
     local profiles=()
     local services=(litellm litellm-db model-portal open-webui ingress openhands-model-queue)
     [[ "$backend" == "cuda" ]] && profiles+=(--profile cuda)
+    [[ "$backend" == "basalt" ]] && profiles+=(--profile basalt)
+    [[ "$backend" == "strata" ]] && profiles+=(--profile strata)
     if [[ "$agent" == "openhands" ]]; then
         profiles+=(--profile openhands)
         services+=(openhands-llm-gateway openhands)
         bash "$ROOT/scripts/prepare-openhands-workspace.sh"
     fi
     [[ "$backend" == "cuda" ]] && services+=(llama-server)
+    [[ "$backend" == "basalt" ]] && services+=(basalt-server)
+    [[ "$backend" == "strata" ]] && services+=(strata-server)
     if [[ "$web_search" == "1" ]]; then
         profiles+=(--profile web-search)
         services+=(searxng web-search-mcp web-loader)
@@ -392,7 +448,7 @@ up() {
     printf '%s\n' "$agent" > "$MODE_FILE"
     echo "Stack ready. Model: $model${quant:+ ($quant)}; agent mode: $agent."
     echo "Open WebUI: http://localhost:${OPEN_WEBUI_PORT:-3000}"
-    echo "Open WebUI uses accounts/sign-up; a generated owner password is in the private .env."
+    echo "Open WebUI signs in automatically as admin@localhost; the admin password is in the private .env."
     echo "Model accounts: ${BACKEND_PUBLIC_URL:-http://localhost:${LITELLM_PORT:-4000}}/register"
     if [[ "$agent" == "openhands" ]]; then
         echo "OpenHands sandbox: $sandbox_level"

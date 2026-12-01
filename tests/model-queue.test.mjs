@@ -81,3 +81,62 @@ test("serializes chat requests and preserves the selected model and prompt", asy
     assert.match(responses[index], /data: \[DONE\]/);
   }
 });
+
+test("can adapt the queued model id for a single-model inference backend", async (t) => {
+  let received;
+  const backend = createServer((req, res) => {
+    let body = "";
+    req.setEncoding("utf8");
+    req.on("data", (chunk) => { body += chunk; });
+    req.on("end", () => {
+      received = JSON.parse(body);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ model: received.model }));
+    });
+  });
+  const backendPort = await listen(backend);
+  const queue = createModelQueueServer({
+    upstreamBase: `http://127.0.0.1:${backendPort}`,
+    upstreamModel: "qwen3.8-flash-next",
+  });
+  const queuePort = await listen(queue);
+  t.after(async () => { await Promise.all([close(queue), close(backend)]); });
+
+  const response = await fetch(`http://127.0.0.1:${queuePort}/v1/chat/completions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: "openhands-qwen3.8-flash-next-qIQ3_XXS-ctx120000",
+      messages: [{ role: "user", content: "Keep the prompt intact." }],
+      stream: true,
+    }),
+  });
+
+  assert.equal(response.status, 200);
+  assert.equal(received.model, "qwen3.8-flash-next");
+  assert.equal(received.messages[0].content, "Keep the prompt intact.");
+  assert.equal(received.stream, true);
+});
+
+test("rejects model selections unavailable on a single-model backend", async (t) => {
+  const backend = createServer((_req, res) => {
+    res.writeHead(500);
+    res.end("unsupported request reached the model server");
+  });
+  const backendPort = await listen(backend);
+  const queue = createModelQueueServer({
+    upstreamBase: `http://127.0.0.1:${backendPort}`,
+    upstreamModel: "qwen3.8-flash-next",
+    backendAlias: "qwen3.8-flash-next",
+  });
+  const queuePort = await listen(queue);
+  t.after(async () => { await Promise.all([close(queue), close(backend)]); });
+
+  const response = await fetch(`http://127.0.0.1:${queuePort}/v1/chat/completions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model: "gemma-4-12b", messages: [{ role: "user", content: "test" }] }),
+  });
+  assert.equal(response.status, 400);
+  assert.match(await response.text(), /only serves its configured model/);
+});

@@ -30,6 +30,7 @@ def read_catalog():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--context", type=int, required=True, help="Maximum selectable context")
+    parser.add_argument("--only-model", default="", help="Restrict routes to this model alias")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.context < 4096:
@@ -40,7 +41,12 @@ def main():
         contexts.append(args.context)
     contexts = sorted(set(contexts))
     routed_models = ["local-model"]
-    for alias, default_quant, quants in read_catalog():
+    models = read_catalog()
+    if args.only_model:
+        models = [entry for entry in models if entry[0] == args.only_model]
+        if not models:
+            raise SystemExit(f"Unknown model alias: {args.only_model}")
+    for alias, default_quant, quants in models:
         for quant in quants:
             for context in contexts:
                 routed_models.append(f"openhands-{alias}-q{quant}-ctx{context}")

@@ -22,6 +22,16 @@ search_url = os.environ.get("SEARXNG_QUERY_URL", "http://searxng:8080/search")
 loader_url = os.environ.get("EXTERNAL_WEB_LOADER_URL", "http://web-loader:8001/load")
 loader_key = os.environ.get("EXTERNAL_WEB_LOADER_API_KEY", "")
 default_model = os.environ.get("DEFAULT_MODELS", "").strip()
+openai_bases = [
+    item.strip()
+    for item in (os.environ.get("OPENAI_API_BASE_URLS") or os.environ.get("OPENAI_API_BASE_URL", "")).split(";")
+    if item.strip()
+]
+openai_keys = [
+    item.strip()
+    for item in (os.environ.get("OPENAI_API_KEYS") or os.environ.get("OPENAI_API_KEY", "")).split(";")
+    if item.strip()
+]
 
 for attempt in range(30):
     try:
@@ -183,7 +193,11 @@ configure_noauth_identity()
 rows = {
     "ui.default_models": default_model or None,
     "ui.model_order_list": [model_id for model_id in default_model.split(",") if model_id],
-    "ui.enable_signup": True,
+    "openai.enable": True,
+    "openai.api_base_urls": openai_bases,
+    "openai.api_keys": openai_keys,
+    "openai.api_configs": {str(index): {"enable": True} for index in range(len(openai_bases))},
+    "ui.enable_signup": False,
     "web.search.enable": enabled,
     "web.search.engine": "searxng",
     "web.search.result_count": 5,

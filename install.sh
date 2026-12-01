@@ -66,6 +66,7 @@ if [[ ! -f "$ENV_FILE" ]]; then
     echo "Created .env from .env.example."
 fi
 
+bash "$ROOT/scripts/repair-env.sh" "$ENV_FILE"
 set -a
 # shellcheck disable=SC1090
 . "$ENV_FILE"
@@ -82,8 +83,8 @@ if [[ -z "${lan_ip:-}" ]]; then
 fi
 litellm_port="${LITELLM_PORT:-4000}"
 
-default_model="${DEFAULT_MODEL-gemma-4-12b}"
-default_quant="${DEFAULT_QUANT-Q4_K_M}"
+default_model="${DEFAULT_MODEL-qwen3.8-flash-next}"
+default_quant="${DEFAULT_QUANT-IQ3_XXS}"
 persist_defaults=0
 if [[ ${#model_specs[@]} -gt 0 ]]; then
     if [[ "${model_specs[0]}" =~ ^([A-Za-z0-9][A-Za-z0-9._-]*)(:([A-Za-z0-9._-]+))?$ ]]; then
@@ -135,6 +136,7 @@ values = {
 replacements = {
     "LITELLM_MASTER_KEY": ("sk-local-dev-change-me", "sk-" + secrets.token_urlsafe(32)),
     "LOCAL_BACKEND_API_KEY": ("generate-with-install", secrets.token_urlsafe(32)),
+    "LLAMA_API_KEY": ("generate-with-install", secrets.token_urlsafe(32)),
     "LITELLM_DB_PASSWORD": ("generate-with-install", secrets.token_urlsafe(32)),
     "LITELLM_SALT_KEY": ("generate-with-install", secrets.token_urlsafe(32)),
     "MODEL_SIGNUP_CODE": ("generate-with-install", secrets.token_urlsafe(32)),
@@ -168,8 +170,8 @@ for key, (placeholder, generated) in replacements.items():
             lines.append(prefix + generated)
 
 for key, value, placeholder in (
-    ("DEFAULT_MODEL", default_model, "gemma-4-12b"),
-    ("DEFAULT_QUANT", default_quant, "Q4_K_M"),
+    ("DEFAULT_MODEL", default_model, "qwen3.8-flash-next"),
+    ("DEFAULT_QUANT", default_quant, "IQ3_XXS"),
 ):
     current = values.get(key, "").strip().strip("\"'")
     if persist_defaults or not current or current == placeholder:

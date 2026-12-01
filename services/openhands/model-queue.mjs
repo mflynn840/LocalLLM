@@ -4,6 +4,8 @@ import { resolve } from "node:path";
 
 export function createModelQueueServer({
   upstreamBase = process.env.OPENHANDS_MODEL_SERVER_URL || "http://llama-server:8080",
+  upstreamModel = process.env.MODEL_QUEUE_UPSTREAM_MODEL || "",
+  backendAlias = process.env.MODEL_QUEUE_BACKEND_ALIAS || "",
 } = {}) {
   const pending = [];
   let active = false;
@@ -24,9 +26,10 @@ export function createModelQueueServer({
       active = false;
       pump();
     };
+    const headers = { ...job.req.headers };
     const upstream = request(new URL(job.req.url || "/", upstreamBase), {
       method: job.req.method,
-      headers: job.req.headers,
+      headers,
     }, (response) => {
       job.res.writeHead(response.statusCode || 502, response.headers);
       response.pipe(job.res);
@@ -44,7 +47,58 @@ export function createModelQueueServer({
       if (!job.res.writableEnded) upstream.destroy();
       finish();
     });
-    job.req.pipe(upstream);
+    if (!upstreamModel || job.req.method !== "POST" || !job.req.url?.startsWith("/v1/")) {
+      job.req.pipe(upstream);
+      return;
+    }
+    const chunks = [];
+    let bytes = 0;
+    job.req.on("data", (chunk) => {
+      bytes += chunk.length;
+      if (bytes > 100 * 1024 * 1024) {
+        job.req.destroy();
+        if (!job.res.headersSent) {
+          job.res.writeHead(413, { "Content-Type": "application/json" });
+          job.res.end(JSON.stringify({ error: { message: "Model request body exceeds 100 MiB." } }));
+        }
+        upstream.destroy();
+        finish();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    job.req.once("end", () => {
+      const body = Buffer.concat(chunks);
+      try {
+        const payload = JSON.parse(body.toString("utf8"));
+        if (payload && typeof payload === "object" && !Array.isArray(payload) && "model" in payload) {
+          const requestedModel = String(payload.model);
+          const supported = requestedModel === backendAlias
+            || requestedModel === "local-model"
+            || requestedModel.startsWith(`openhands-${backendAlias}-`);
+          if (backendAlias && !supported) {
+            job.res.writeHead(400, { "Content-Type": "application/json" });
+            job.res.end(JSON.stringify({
+              error: { message: `The ${backendAlias} backend only serves its configured model. Select ${backendAlias} or switch to CUDA/llama.cpp.` },
+            }));
+            upstream.destroy();
+            finish();
+            return;
+          }
+          payload.model = upstreamModel;
+          const rewritten = Buffer.from(JSON.stringify(payload));
+          upstream.removeHeader("transfer-encoding");
+          upstream.setHeader("content-length", String(rewritten.length));
+          upstream.write(rewritten);
+        } else {
+          upstream.write(body);
+        }
+      } catch {
+        upstream.write(body);
+      }
+      upstream.end();
+    });
+    job.req.once("error", () => { upstream.destroy(); finish(); });
   }
 
   return createServer((req, res) => {
