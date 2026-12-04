@@ -6,7 +6,11 @@ export function createModelQueueServer({
   upstreamBase = process.env.OPENHANDS_MODEL_SERVER_URL || "http://llama-server:8080",
   upstreamModel = process.env.MODEL_QUEUE_UPSTREAM_MODEL || "",
   backendAlias = process.env.MODEL_QUEUE_BACKEND_ALIAS || "",
+  contextCeiling = Number(process.env.CONTEXT_SIZE || 100000),
 } = {}) {
+  const contexts = new Set([4096, 8192, 16384, 32768, 65536, 100000, 131072, 262144]
+    .filter((size) => size <= contextCeiling));
+  contexts.add(contextCeiling);
   const pending = [];
   let active = false;
 
@@ -47,7 +51,7 @@ export function createModelQueueServer({
       if (!job.res.writableEnded) upstream.destroy();
       finish();
     });
-    if (!upstreamModel || job.req.method !== "POST" || !job.req.url?.startsWith("/v1/")) {
+    if (job.req.method !== "POST" || !job.req.url?.startsWith("/v1/")) {
       job.req.pipe(upstream);
       return;
     }
@@ -76,7 +80,7 @@ export function createModelQueueServer({
           const supported = requestedModel === backendAlias
             || requestedModel === "local-model"
             || requestedModel.startsWith(`openhands-${backendAlias}-`);
-          if (backendAlias && !supported) {
+          if (upstreamModel && backendAlias && !supported) {
             job.res.writeHead(400, { "Content-Type": "application/json" });
             job.res.end(JSON.stringify({
               error: { message: `The ${backendAlias} backend only serves its configured model. Select ${backendAlias} or switch to CUDA/llama.cpp.` },
@@ -85,7 +89,24 @@ export function createModelQueueServer({
             finish();
             return;
           }
-          payload.model = upstreamModel;
+          const context = payload.local_context_size ?? payload.extra_body?.local_context_size;
+          delete payload.local_context_size;
+          if (payload.extra_body && typeof payload.extra_body === "object") {
+            delete payload.extra_body.local_context_size;
+          }
+          if (context !== undefined) {
+            const preset = /^openhands-[a-zA-Z0-9._-]+-ctx\d+$/.test(requestedModel);
+            if (!Number.isInteger(context) || !contexts.has(context)
+                || (upstreamModel && context !== contextCeiling) || (!upstreamModel && !preset)) {
+              job.res.writeHead(400, { "Content-Type": "application/json" });
+              job.res.end(JSON.stringify({ error: { message: "Unsupported context window for this model backend." } }));
+              upstream.destroy();
+              finish();
+              return;
+            }
+            if (!upstreamModel) payload.model = requestedModel.replace(/-ctx\d+$/, `-ctx${context}`);
+          }
+          if (upstreamModel) payload.model = upstreamModel;
           const rewritten = Buffer.from(JSON.stringify(payload));
           upstream.removeHeader("transfer-encoding");
           upstream.setHeader("content-length", String(rewritten.length));

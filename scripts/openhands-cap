@@ -1,0 +1,8 @@
+#!/usr/bin/env python3
+"""Entry point for the OpenHands deterministic capability toolkit."""
+from pathlib import Path
+import runpy
+
+installed = Path("/opt/agent-canvas/openhands_capabilities.py")
+source = installed if installed.is_file() else Path(__file__).resolve().parents[1] / "services/openhands/openhands_capabilities.py"
+runpy.run_path(str(source), run_name="__main__")

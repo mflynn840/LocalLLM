@@ -83,8 +83,8 @@ if [[ -z "${lan_ip:-}" ]]; then
 fi
 litellm_port="${LITELLM_PORT:-4000}"
 
-default_model="${DEFAULT_MODEL-qwen3.8-flash-next}"
-default_quant="${DEFAULT_QUANT-IQ3_XXS}"
+default_model="${DEFAULT_MODEL-qwen3-coder-30b-a3b-heretic}"
+default_quant="${DEFAULT_QUANT-Q3_K_S}"
 persist_defaults=0
 if [[ ${#model_specs[@]} -gt 0 ]]; then
     if [[ "${model_specs[0]}" =~ ^([A-Za-z0-9][A-Za-z0-9._-]*)(:([A-Za-z0-9._-]+))?$ ]]; then

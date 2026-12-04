@@ -1055,5 +1055,97 @@
     "elapsed_seconds": 0,
     "return_code": null,
     "error": "GGUF native context is 262,144 tokens"
+  },
+  {
+    "model": "Qwen3-Coder-30B-A3B",
+    "alias": "qwen3-coder-30b-a3b",
+    "quant": "Q3_K_M",
+    "model_file": "models/qwen3-coder/Qwen3-Coder-30B-A3B-Instruct-Q3_K_M.gguf",
+    "context_tokens": 25000,
+    "mode": "prefill",
+    "generation_tokens": 0,
+    "status": "ok",
+    "tokens_per_second": 1847.989304,
+    "stddev_tokens_per_second": 0.0,
+    "n_gpu_layers": 999,
+    "offloaded_layers": [
+      "49",
+      "49"
+    ],
+    "cpu_mapped_mib": 13781.18,
+    "gpu_model_mib": 11248.62,
+    "elapsed_seconds": 71.9,
+    "return_code": 0,
+    "error": "",
+    "command": "/home/michael/AI/LocalLLM/llama.cpp/build/bin/llama-bench -m /home/michael/AI/LocalLLM/models/qwen3-coder/Qwen3-Coder-30B-A3B-Instruct-Q3_K_M.gguf -p 25000 -n 0 -fitc 25000 -r 1 -t 8 -ngl 999 -fa on -fitt 1024 -o json -v"
+  },
+  {
+    "model": "Qwen3-Coder-30B-A3B",
+    "alias": "qwen3-coder-30b-a3b",
+    "quant": "Q3_K_M",
+    "model_file": "models/qwen3-coder/Qwen3-Coder-30B-A3B-Instruct-Q3_K_M.gguf",
+    "context_tokens": 25000,
+    "mode": "generation",
+    "generation_tokens": 32,
+    "status": "ok",
+    "tokens_per_second": 2.397937,
+    "stddev_tokens_per_second": 0.0,
+    "n_gpu_layers": 999,
+    "offloaded_layers": [
+      "49",
+      "49"
+    ],
+    "cpu_mapped_mib": 13781.18,
+    "gpu_model_mib": 11248.62,
+    "elapsed_seconds": 33.55,
+    "return_code": 0,
+    "error": "",
+    "command": "/home/michael/AI/LocalLLM/llama.cpp/build/bin/llama-bench -m /home/michael/AI/LocalLLM/models/qwen3-coder/Qwen3-Coder-30B-A3B-Instruct-Q3_K_M.gguf -p 0 -n 32 -d 25000 -fitc 25032 -r 1 -t 8 -ngl 999 -fa on -fitt 1024 -o json -v"
+  },
+  {
+    "model": "Qwen3-Coder-30B-A3B",
+    "alias": "qwen3-coder-30b-a3b",
+    "quant": "Q3_K_M",
+    "model_file": "models/qwen3-coder/Qwen3-Coder-30B-A3B-Instruct-Q3_K_M.gguf",
+    "context_tokens": 50000,
+    "mode": "prefill",
+    "generation_tokens": 0,
+    "status": "ok",
+    "tokens_per_second": 1211.067944,
+    "stddev_tokens_per_second": 0.0,
+    "n_gpu_layers": 999,
+    "offloaded_layers": [
+      "49",
+      "49"
+    ],
+    "cpu_mapped_mib": 13781.18,
+    "gpu_model_mib": 8875.11,
+    "elapsed_seconds": 93.02,
+    "return_code": 0,
+    "error": "",
+    "command": "/home/michael/AI/LocalLLM/llama.cpp/build/bin/llama-bench -m /home/michael/AI/LocalLLM/models/qwen3-coder/Qwen3-Coder-30B-A3B-Instruct-Q3_K_M.gguf -p 50000 -n 0 -fitc 50000 -r 1 -t 8 -ngl 999 -fa on -fitt 1024 -o json -v"
+  },
+  {
+    "model": "Qwen3-Coder-30B-A3B",
+    "alias": "qwen3-coder-30b-a3b",
+    "quant": "Q3_K_M",
+    "model_file": "models/qwen3-coder/Qwen3-Coder-30B-A3B-Instruct-Q3_K_M.gguf",
+    "context_tokens": 50000,
+    "mode": "generation",
+    "generation_tokens": 32,
+    "status": "ok",
+    "tokens_per_second": 19.208061,
+    "stddev_tokens_per_second": 0.0,
+    "n_gpu_layers": 999,
+    "offloaded_layers": [
+      "49",
+      "49"
+    ],
+    "cpu_mapped_mib": 13781.18,
+    "gpu_model_mib": 8875.11,
+    "elapsed_seconds": 62.79,
+    "return_code": 0,
+    "error": "",
+    "command": "/home/michael/AI/LocalLLM/llama.cpp/build/bin/llama-bench -m /home/michael/AI/LocalLLM/models/qwen3-coder/Qwen3-Coder-30B-A3B-Instruct-Q3_K_M.gguf -p 0 -n 32 -d 50000 -fitc 50032 -r 1 -t 8 -ngl 999 -fa on -fitt 1024 -o json -v"
   }
 ]

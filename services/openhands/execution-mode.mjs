@@ -6,7 +6,7 @@ import { handleModelManager } from "./model-manager.mjs";
 const socketPath = "/run/openhands-host/terminal.sock";
 const cookie = "openhands_terminal";
 const maxBody = 8 * 1024 * 1024;
-const contextSteps = [16384, 32768, 65536, 100000, 131072, 262144];
+const contextSteps = [8192, 16384, 32768, 65536, 100000, 131072, 262144];
 const reasoningEfforts = new Set(["none", "minimal", "low", "medium", "high", "xhigh", "max"]);
 
 function responds() {
@@ -156,8 +156,8 @@ function applyModelSelection(payload, alias, quant, context, effort) {
   if (!entry) throw new Error("The selected model is not in the LocalLLM catalog.");
   quant ||= entry.defaultQuant;
   if (!entry.quants.includes(quant)) throw new Error("The selected quantization is not available for this model.");
-  const serverContext = Math.max(16384, Number.parseInt(process.env.CONTEXT_SIZE || "100000", 10));
-  const contextLimit = Math.min(serverContext, Math.max(16384,
+  const serverContext = Math.max(8192, Number.parseInt(process.env.CONTEXT_SIZE || "100000", 10));
+  const contextLimit = Math.min(serverContext, Math.max(8192,
     Number.parseInt(process.env.OPENHANDS_MODEL_CONTEXT_MAX || String(serverContext), 10)));
   const contexts = contextSteps.filter((value) => value <= contextLimit);
   if (contextLimit > 0 && !contexts.includes(contextLimit)) contexts.push(contextLimit);

@@ -1,0 +1,7 @@
+# Agent adapters
+
+`configs/agents/native.yaml` selects the built-in tool loop. Native runs use the same system prompt and permitted tool schemas across model backends; task tool permissions can restrict the set. The agent can read and write workspace files, execute commands, launch, inspect and stop processes, and submit a response. Repeated identical actions and tool calls are bounded. A final response is not an evaluation result.
+
+`configs/agents/external_example.yaml` illustrates the external-command adapter. Install the external executable in the task image, set `command`, select it with `--agent`, and use a productivity-mode profile. The command runs with the same selected execution backend and sees `PROMPT.md`, `REQUIREMENTS.md`, the workspace and optional non-secret BENCH environment variables. API authentication is not forwarded. External agents may not expose token usage, inner tool calls, context compaction or time breakdowns; these fields are null and capability mode is rejected. Compare different harnesses separately.
+
+Additional trusted tools may be registered through `engineering_bench.tools`. Each entry point supplies a `definition` in OpenAI function format and an `execute(arguments, manager, remaining)` method. Add the tool name to `permitted_tools` for a task. Plugin code runs in the harness process; only explicitly use reviewed plugins. Built-in tool arguments are strictly validated.

@@ -13,6 +13,7 @@ import termios
 import signal
 import time
 import hashlib
+import threading
 
 
 MAX_REQUEST_BYTES = 256 * 1024 * 1024
@@ -108,7 +109,9 @@ def ssh_send(request: dict, conn: socket.socket) -> None:
                             output = "\n".join(line for line in output.split("\n") if not line.startswith(decoded_prefixes))
                         result.stdout = output
                         return result
-                    return subprocess.run(base + ["bash", "-lc", command], **kwargs)
+                    # OpenSSH joins its command arguments before the remote shell
+                    # parses them. Quote the entire script as one bash -c argument.
+                    return subprocess.run(base + ["bash -lc " + shlex.quote(command)], **kwargs)
                 timeout = request.get("timeout_seconds", 3600)
                 try:
                     if operation == "ssh_map_files":
@@ -231,6 +234,124 @@ def ssh_send(request: dict, conn: socket.socket) -> None:
     conn.sendall(encoded)
 
 
+def handle_connection(conn: socket.socket, workspace: str) -> None:
+    """Serve one persistent PTY or SSH request without blocking other sessions."""
+    try:
+        header = bytearray()
+        delimiter = -1
+        while delimiter < 0 and len(header) <= MAX_REQUEST_BYTES:
+            chunk = conn.recv(min(4096, MAX_REQUEST_BYTES + 1 - len(header)))
+            if not chunk:
+                break
+            header.extend(chunk)
+            delimiter = header.find(b"\n")
+        if delimiter < 0 or delimiter > MAX_REQUEST_BYTES:
+            conn.sendall(b'{"exit_code":2,"stdout":"","stderr":"request too large or missing newline"}\n')
+            return
+        pending_input = bytes(header[delimiter + 1 :])
+        request = json.loads(header[:delimiter])
+        if not isinstance(request, dict):
+            conn.sendall(b'{"exit_code":2,"stdout":"","stderr":"request must be a JSON object"}\n')
+            return
+        if str(request.get("operation", "")).startswith("ssh_"):
+            ssh_send(request, conn)
+            return
+        requested_cwd = request.get("cwd") or workspace
+        if not isinstance(requested_cwd, str):
+            conn.sendall(b'{"exit_code":2,"stdout":"","stderr":"cwd must be a path string"}\n')
+            return
+        host_workspace = request.get("host_workspace")
+        if isinstance(host_workspace, str) and os.path.isabs(host_workspace):
+            host_workspace = os.path.realpath(host_workspace)
+            if os.path.isdir(host_workspace) and os.access(host_workspace, os.R_OK | os.X_OK):
+                workspace_for_request = host_workspace
+            else:
+                workspace_for_request = workspace
+        else:
+            workspace_for_request = workspace
+        if requested_cwd == "/projects":
+            requested_cwd = workspace_for_request
+        elif requested_cwd.startswith("/projects/"):
+            requested_cwd = os.path.join(workspace_for_request, requested_cwd[len("/projects/"):])
+        cwd = os.path.realpath(requested_cwd)
+        if not os.path.isdir(cwd) or not os.access(cwd, os.R_OK | os.X_OK):
+            conn.sendall(b"ERROR: working directory must exist and be accessible to the WSL user\n")
+            return
+        pid, master = pty.fork()
+        if pid == 0:
+            os.chdir(cwd)
+            shell_env = os.environ.copy()
+            client_env = request.get("env") or {}
+            if isinstance(client_env, dict):
+                for key in ("PS1", "PS2", "TERM"):
+                    value = client_env.get(key)
+                    if isinstance(value, str) and len(value) <= 512:
+                        shell_env[key] = value
+            # Match OpenHands' SubprocessTerminal launch (`bash -i`). Login
+            # profiles can rewrite PROMPT_COMMAND and break its sentinel-based
+            # readiness handshake; the host daemon already inherits the user's
+            # startup PATH and interactive Bash still sources ~/.bashrc.
+            os.execvpe("/bin/bash", ["/bin/bash", "-i"], shell_env)
+        child_status = None
+        disconnected = False
+        try:
+            if pending_input:
+                pending_lines = pending_input.replace(b"\r", b"\n").splitlines(keepends=True)
+                for index, line in enumerate(pending_lines):
+                    os.write(master, line)
+                    if index + 1 < len(pending_lines) and line.endswith(b"\n"):
+                        time.sleep(0.002)
+            while child_status is None and not disconnected:
+                readable, _, _ = select.select([conn, master], [], [], 0.25)
+                for source in readable:
+                    data = source.recv(4096) if source is conn else os.read(master, 4096)
+                    if not data:
+                        disconnected = source is conn
+                        break
+                    if source is conn:
+                        # OpenHands' subprocess terminal sends Enter as CR.
+                        # Forward it as a canonical line break to the host
+                        # PTY so commands submitted through this bridge run.
+                            normalized = data.replace(b"\r", b"\n")
+                            # A single SDK write may contain a multiline shell
+                            # bootstrap. Pace its lines so the interactive
+                            # readline loop consumes each canonical line before
+                            # the remaining input reaches the PTY buffer.
+                            lines = normalized.splitlines(keepends=True)
+                            for index, line in enumerate(lines):
+                                os.write(master, line)
+                                if index + 1 < len(lines) and line.endswith(b"\n"):
+                                    time.sleep(0.002)
+                    else:
+                        conn.sendall(data)
+                waited, child_status = os.waitpid(pid, os.WNOHANG)
+                if not waited:
+                    child_status = None
+        finally:
+            os.close(master)
+            if child_status is None:
+                try:
+                    os.killpg(pid, signal.SIGTERM)
+                    for _ in range(20):
+                        waited, child_status = os.waitpid(pid, os.WNOHANG)
+                        if waited:
+                            break
+                        time.sleep(0.05)
+                    if child_status is None:
+                        os.killpg(pid, signal.SIGKILL)
+                    os.waitpid(pid, 0)
+                except (ProcessLookupError, ChildProcessError):
+                    pass
+    except (ValueError, OSError) as error:
+        try:
+            message = f"invalid terminal request: {error}"[:500]
+            conn.sendall((json.dumps({"exit_code": 2, "stdout": "", "stderr": message}) + "\n").encode())
+        except OSError:
+            pass
+    finally:
+        conn.close()
+
+
 def serve(path: str, workspace: str) -> None:
     os.umask(0o007)
     try:
@@ -240,91 +361,12 @@ def serve(path: str, workspace: str) -> None:
     server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     server.bind(path)
     os.chmod(path, 0o660)
-    server.listen(8)
+    server.listen(32)
     while True:
         conn, _ = server.accept()
-        try:
-            header = bytearray()
-            while not header.endswith(b"\n") and len(header) <= MAX_REQUEST_BYTES:
-                chunk = conn.recv(min(4096, MAX_REQUEST_BYTES + 1 - len(header)))
-                if not chunk:
-                    break
-                header.extend(chunk)
-            if len(header) > MAX_REQUEST_BYTES or not header.endswith(b"\n"):
-                conn.sendall(b'{"exit_code":2,"stdout":"","stderr":"request too large or missing newline"}\n')
-                continue
-            request = json.loads(header)
-            if str(request.get("operation", "")).startswith("ssh_"):
-                ssh_send(request, conn)
-                continue
-            requested_cwd = request.get("cwd") or workspace
-            host_workspace = request.get("host_workspace")
-            if isinstance(host_workspace, str) and os.path.isabs(host_workspace):
-                host_workspace = os.path.realpath(host_workspace)
-                if os.path.isdir(host_workspace) and os.access(host_workspace, os.R_OK | os.X_OK):
-                    workspace_for_request = host_workspace
-                else:
-                    workspace_for_request = workspace
-            else:
-                workspace_for_request = workspace
-            if requested_cwd == "/projects":
-                requested_cwd = workspace_for_request
-            elif requested_cwd.startswith("/projects/"):
-                requested_cwd = os.path.join(workspace_for_request, requested_cwd[len("/projects/"):])
-            cwd = os.path.realpath(requested_cwd)
-            if not os.path.isdir(cwd) or not os.access(cwd, os.R_OK | os.X_OK):
-                conn.sendall(b"ERROR: working directory must exist and be accessible to the WSL user\n")
-                continue
-            pid, master = pty.fork()
-            if pid == 0:
-                os.chdir(cwd)
-                shell_env = os.environ.copy()
-                client_env = request.get("env") or {}
-                if isinstance(client_env, dict):
-                    for key in ("PS1", "PS2", "TERM"):
-                        value = client_env.get(key)
-                        if isinstance(value, str) and len(value) <= 512:
-                            shell_env[key] = value
-                os.execvpe("/bin/bash", ["/bin/bash", "--login", "-i"], shell_env)
-            child_status = None
-            disconnected = False
-            try:
-                while child_status is None and not disconnected:
-                    readable, _, _ = select.select([conn, master], [], [], 0.25)
-                    for source in readable:
-                        data = source.recv(4096) if source is conn else os.read(master, 4096)
-                        if not data:
-                            disconnected = source is conn
-                            break
-                        if source is conn:
-                            # OpenHands' subprocess terminal sends Enter as CR.
-                            # Forward it as a canonical line break to the host
-                            # PTY so commands submitted through this bridge run.
-                            os.write(master, data.replace(b"\r", b"\n"))
-                        else:
-                            conn.sendall(data)
-                    waited, child_status = os.waitpid(pid, os.WNOHANG)
-                    if not waited:
-                        child_status = None
-            finally:
-                os.close(master)
-                if child_status is None:
-                    try:
-                        os.killpg(pid, signal.SIGTERM)
-                        for _ in range(20):
-                            waited, child_status = os.waitpid(pid, os.WNOHANG)
-                            if waited:
-                                break
-                            time.sleep(0.05)
-                        if child_status is None:
-                            os.killpg(pid, signal.SIGKILL)
-                        os.waitpid(pid, 0)
-                    except (ProcessLookupError, ChildProcessError):
-                        pass
-        except (ValueError, OSError):
-            pass
-        finally:
-            conn.close()
+        threading.Thread(
+            target=handle_connection, args=(conn, workspace), daemon=True
+        ).start()
 
 
 def client(path: str) -> None:

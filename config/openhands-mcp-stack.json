@@ -1,0 +1,10 @@
+{
+  "python": [
+    "arxiv-mcp-server==0.8.2",
+    "mlflow[mcp]==3.18.0",
+    "postgres-mcp==0.3.0"
+  ],
+  "npm": [
+    "@wonderwhy-er/desktop-commander@0.3.4"
+  ]
+}

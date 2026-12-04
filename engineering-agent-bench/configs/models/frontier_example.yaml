@@ -1,0 +1,12 @@
+# Copy this file and configure a real OpenAI-compatible frontier endpoint.
+id: frontier_example
+backend: openai
+model: replace-with-model-id
+endpoint: https://example.invalid/v1
+api_key_env: FRONTIER_API_KEY
+context_window: 32768
+max_tokens: 512
+timeout_seconds: 60
+max_retries: 0
+# Add max_completion_tokens, reasoning, seed, or top_k only when the server supports them.
+capabilities: []

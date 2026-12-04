@@ -12,7 +12,7 @@ Local web search is enabled by default and reaches public search providers throu
 
 ## Requirements
 
-The one-command installer targets **Linux with an NVIDIA GPU**, including Ubuntu in WSL2. Basalt is the default for RTX 50-series Blackwell GPUs; Strata and llama.cpp are available as alternatives:
+The one-command installer targets **Linux with an NVIDIA GPU**, including Ubuntu in WSL2. llama.cpp is the default for the Qwen3-Coder-30B-A3B Q3_K_M GGUF; Basalt and Strata are available where their model formats and architectures are supported:
 
 - Docker Engine with Docker Compose v2 and NVIDIA GPU support. For WSL2, install Docker Desktop, enable Ubuntu WSL integration, and ensure the NVIDIA GPU is visible to Docker.
 - Python 3 and internet access for initial container, model, and MCP package downloads.
@@ -20,7 +20,7 @@ The one-command installer targets **Linux with an NVIDIA GPU**, including Ubuntu
 
 `install.sh` does not install Docker Desktop, GPU drivers, or the NVIDIA container runtime. If the Hugging Face `hf` CLI is missing, it installs `huggingface_hub` into this project’s `.venv`.
 
-The default context is 120,000 tokens and needs substantial system memory in addition to VRAM. Basalt and Strata use 8-bit KV cache and one request slot for this model. If the model does not fit on another machine, lower `CONTEXT_SIZE` in `.env` or pass `--context` to `start.sh`.
+The default Qwen3-Coder-30B-A3B Q3_K_M model is about 14 GB. The configured context is 100,000 tokens; memory use depends on available VRAM and system RAM. If it does not fit on another machine, lower `CONTEXT_SIZE` in `.env` or pass `--context` to `start.sh`.
 
 ## Install and start
 
@@ -85,6 +85,16 @@ OpenCode has automatic compaction enabled in [config/opencode.json](./config/ope
 
 OpenHands provisions a selectable **Finish-and-Verify** agent profile in Settings > Agent. Use it for coding tasks when you want the agent to continue through implementation, a relevant smoke or dry run, unit tests, and a final review of every changed file. It does not replace or activate over your current profile. Startup refreshes its instructions while preserving the default profile's model and tool configuration.
 
+OpenHands also enables its native user and project skill discovery. The bundled,
+read-only skills in `config/openhands-skills/` cover repository work, debugging,
+verification, Python, C++, GPU work, security, research, and ML experiments. Add personal skills under the OpenHands state
+volume's skill directories, or project skills under `.agents/skills/` or
+`.openhands/skills/` in a project. Each skill uses an Agent Skills `SKILL.md`;
+the SDK exposes its description and loads the full workflow through `invoke_skill`.
+Project skills and instructions come from the selected workspace and should be
+reviewed before trusting an unfamiliar repository. Recreate the OpenHands service
+after changing the Compose mount or launch integration.
+
 ### Supervised agent runs
 
 The optional `agent-orchestrator` service runs a small planner and read-only reviewer around the selected OpenHands worker. It stores task plans and review decisions in `runtime/orchestration/`. The planner and reviewer use `ORCHESTRATOR_MODEL` through the local LiteLLM gateway (default `local-model`); the worker uses your selected OpenHands agent profile. Reviews run at step boundaries, and a revision is limited to a short follow-up instruction. The default cap is three review calls for the task.
@@ -103,6 +113,14 @@ For a worker that needs your WSL user, shell, or files outside the mounted proje
 Open WebUI is a chat interface; use OpenHands when you want an agent to inspect or edit files. In Docker mode, the owner agent sees only the project checkout at `/projects` and its original WSL path. The WSL home and filesystem root are not mounted, and the project's `.env` is masked inside the container. OpenHands runs as an unprivileged container user; its persistent settings remain in the state volume. Process count is limited to 512, and memory/CPU default to 16 GiB / 8 CPUs (`OPENHANDS_MEMORY_LIMIT` and `OPENHANDS_CPU_LIMIT` in `.env`).
 
 Open WebUI lists the configured models in its selector. Each request goes through a shared FIFO queue. With CUDA/llama.cpp, the selected model and chat history are sent to llama.cpp, which loads one model at a time; you can switch models during a conversation. Basalt and Strata are currently configured for Qwen3.8 Flash Next IQ3_XXS. The selector defaults to `DEFAULT_MODEL` from `.env` (or the `--model` passed to `start.sh`) each time the stack starts. OpenHands also has a LocalLLM picker with per-conversation quantization and context options.
+
+Open WebUI has a **Context** dropdown above the message input. With CUDA/llama.cpp,
+it offers 4k, 8k, 16k, 32k, 64k, and the configured ceiling (100k by default).
+The selection controls the model server's context allocation for the next message
+and is remembered per chat in this browser; new chats reuse the latest selection.
+Changing windows can reload the model. Smaller windows leave more GPU memory
+available, but existing chat history must fit the chosen window. Basalt and Strata
+show only their configured window. Refresh the page after upgrading the stack.
 
 The Canvas context picker follows the model server's `CONTEXT_SIZE` by default; set `OPENHANDS_MODEL_CONTEXT_MAX` only when you want a lower ceiling. Each new conversation's selected context is applied to its model route and input-token limit. OpenHands automatically summarizes conversation history when it reaches 80% of that selected input budget, leaving room for prompt overhead and the next response. The LLM request and stream idle timeouts are at least 500 seconds; `OPENHANDS_LLM_TIMEOUT` can raise them. Start a new conversation after changing these settings.
 
@@ -203,6 +221,8 @@ docker compose --profile openhands exec -T openhands python - < scripts/verify-o
 
 The Canvas check runs ten repository tasks, then verifies search and fetch, reading and editing a host-owned file, and running commands in the mounted checkout. The SDK comparison is also available in `scripts/eval-openhands-repo.py`.
 
+For coding evaluations, [the agent benchmark suite](benchmarks/code_eval/README.md) runs disposable algorithm, bug-fixing, OpenCV, and robotics tasks against the configured local model, saves its work and transcript, and runs independent behavioral checks for later review.
+
 ## Web search
 
 Search is enabled by default. Open WebUI uses local SearXNG and the authenticated external page loader; OpenHands is provisioned with local `search_web` and guarded `fetch_url` tools. Search confirmation is enabled. To turn search off:
@@ -263,7 +283,7 @@ Set `BACKEND` in `.env` or pass `--backend` to `start.sh`:
 ./start.sh --backend metal
 ```
 
-`basalt` is the default. The Basalt image is built from the pinned upstream release when first selected. `strata` uses its published CUDA container. `cuda` uses llama.cpp in Docker and supports the full GGUF model catalog and queued model switching. Basalt and Strata are currently configured for Qwen3.8 Flash Next IQ3_XXS. `metal` runs a Metal-enabled llama.cpp server on the host. You can save a backend choice in `.env` with `BACKEND=basalt` (or `strata`, `cuda`, or `metal`).
+`cuda` (llama.cpp) is the default for Qwen3-Coder-30B-A3B Q3_K_M. The Basalt image is built from the pinned upstream release when selected; `strata` uses its published CUDA container. `cuda` supports the GGUF catalog and queued model switching. `metal` runs a Metal-enabled llama.cpp server on the host. Model support depends on each engine: the pinned Basalt converter rejects this dense Q4_K_M GGUF, and the pinned Strata engine supports Flash Next but not dense Qwen3.8. Set `BACKEND` in `.env` to choose another supported backend.
 
 Hugging Face downloads go into the host `models/` directory. CUDA, Strata, and Basalt containers mount that directory at `/models`; they do not download another GGUF copy. Basalt needs a converted `.basalt` pack, stored beside the GGUF in the same host directory. Strata keeps its smaller prepared engine cache under `runtime/strata/`.
 
@@ -283,7 +303,7 @@ List the catalog and download one or more GGUFs. Downloads run sequentially; use
   --model qwen3.8-flash-next:IQ3_XXS
 ```
 
-The catalog's Qwen3.8 entry downloads the 27B GGUF from Unsloth, using `UD-Q4_K_M` by default (about 16.6 GB). The Heretic ARA entry uses a Q4_K_M GGUF conversion (about 16.8 GB). Qwen3.8 Flash Next IQ3_XXS is downloaded from bartowski’s GGUF repository (about 88 GB). Basalt converts this GGUF into its `.basalt` pack on first startup; Strata and llama.cpp read the GGUF shards directly.
+The catalog's Qwen3.8 entry downloads the 27B GGUF from Unsloth, using `UD-Q4_K_M` by default (about 16.6 GB). The Heretic ARA entry uses a Q4_K_M GGUF conversion (about 16.8 GB). Qwen3.8 Flash Next IQ3_XXS is downloaded from bartowski’s GGUF repository (about 88 GB). Basalt converts supported Flash Next GGUFs into `.basalt` packs on startup; llama.cpp reads the Heretic ARA GGUF directly.
 
 For a model not in the catalog, select an exact GGUF pattern from its Hugging Face repository:
 
@@ -302,11 +322,26 @@ For gated repositories, authenticate with `hf auth login` first. Once downloaded
 
 Omit `--quant` to use that model's catalog default. A `--model` passed to `start.sh` changes the model for that run; to change the saved startup default, use `./install.sh --model ALIAS[:QUANT]` or edit `DEFAULT_MODEL` and `DEFAULT_QUANT` in `.env`. LiteLLM continues to expose the selected model under the alias `local-model`; OpenHands and OpenCode keep using that alias when the loaded weights change.
 
+## Modify a model with Heretic
+
+The upstream Heretic source is unpacked in `heretic-master/`. It modifies Transformers checkpoints using ARA or abliteration; it does not modify GGUF files directly. Start with a Hugging Face model ID or a local Transformers checkpoint, then export the result and convert/quantize it to GGUF separately before adding it to `config/models.tsv` or downloading it through `scripts/models.sh`. The Qwen3.8-27B Heretic ARA entry above is already a published modified model; this tool is for creating your own variants.
+
+Set up Heretic in its own `.venv-heretic` environment (separate from the stack's `.venv`):
+
+```sh
+./scripts/heretic.sh setup
+./scripts/heretic.sh run Qwen/Qwen3-4B-Instruct-2507
+```
+
+The wrapper downloads Hugging Face source weights into `models/.heretic-cache`. Heretic runs its interactive optimization and export flow; choose local export when prompted. Its default configuration uses ARA and refusal suppression. Heretic's upstream archive identifies itself as archived, so this bundled copy does not receive updates automatically. For other options, pass Heretic CLI flags after the model ID or edit a project-local `config.toml` using `heretic-master/config.default.toml` as a reference. Keep the separate model and Python dependencies in mind: processing requires the original Transformers weights and can use substantial GPU memory, system memory, and disk space.
+
+To serve a model you modified, export it as a local Transformers checkpoint, convert and quantize it to GGUF with the matching llama.cpp tools, and place the resulting file under `models/<alias>/`. Add an entry to `config/models.tsv` (`alias|label|HF repo|directory|default quant|supported quants|optional filename pattern`), then select it with `./start.sh --model <alias> --quant <quant>`. The existing `qwen3.8-27b-heretic-ara` catalog entry is a published Q4_K_M GGUF; it is ready to run through llama.cpp without another conversion.
+
 ## Benchmark installed models
 
 Use the host `llama.cpp` build to measure prefill and generation throughput for downloaded GGUFs. Backend comparison results are recorded under `benchmarks/results/` when available. The command uses each catalog model's default quantization, skips models without a matching downloaded GGUF, and resumes completed model/context/mode measurements in `benchmarks/results/`:
 
-For the configured model, the same short and long prompt profile runs against the active backend through the shared queue. The long prompt is close to the 120k context limit and reports prefill and generation rates:
+For the configured model, the same short and long prompt profile runs against the active backend through the shared queue. The Heretic ARA 50k/100k measurements and tuning comparison are recorded in [the profile report](benchmarks/results/qwen3.8-27b-heretic-ara-profile.md):
 
 ```sh
 docker compose exec -T openhands-model-queue node /app/profile-model.mjs
@@ -356,3 +391,63 @@ Complete model downloads, container image pulls/builds, and package installation
 ```
 
 `down` stops the services but preserves downloaded models and named Docker volumes. Local environment settings are in `.env`; model metadata is in `config/models.tsv`. Generated credentials, downloaded models, the workspace, Python environments, and runtime files are excluded by [.gitignore](./.gitignore).
+
+### OpenHands skill catalog and native CLI
+
+The [inventory](config/openhands-skill-inventory.json) lists 141 requested workflows in seven groups.
+New conversations select relevant descriptions. The invoke_skill tool retrieves
+the selected workflow; the mounted bundle includes four extra engineering skills.
+
+Run the same pinned SDK directly as your current host user with the following commands.
+The launcher uses uv to provision Python 3.13 and its environment on first use.
+The default inference route uses the local gateway configured in .env. For another
+OpenAI-compatible endpoint, set OH_BASE_URL, OH_API_KEY and OH_MODEL.
+
+~~~bash
+./scripts/openhands-native --list-skills
+./scripts/openhands-native --workspace . --skill cmake "Inspect the available build presets"
+./scripts/openhands-native --workspace . --resume SESSION_UUID --condense "Continue from the last observation"
+./scripts/openhands-native --workspace . --context-size 8192 "Run one focused check"
+./scripts/openhands-exec --timeout 60 -- python3 -m unittest discover -s tests
+./scripts/openhands-inspect --help
+~~~
+
+The host CLI selects up to five relevant skill descriptions by default. Use
+--skill for explicit selection or --all-skills for the full catalog. --browser and --delegation
+select the corresponding SDK tool sets. Hardware, browser binaries and individual
+frameworks still depend on the target installation.
+
+The host-native CLI can opt into SDK MCP servers with `--mcp-config PATH`.
+The file is a JSON object mapping server IDs directly to SDK server definitions,
+for example `{"example":{"transport":"stdio","command":"/path/to/server","args":[]}}`.
+The SDK supports stdio and remote transports. Keep credentials out of tracked
+files; use SDK environment-variable expansion or a private configuration file.
+This option configures the host-native CLI separately from Canvas settings.
+MCP servers execute with the host user's permissions. Provider availability and
+model-driven usage must be verified for each setup.
+
+Native sessions default to a 32K total context with 2K reserved for output.
+At 8K, the runner uses the smaller core tool set and reserves 1K; this is for
+focused tasks. These flags do not resize the model server. Resume with the
+original workspace and MCP configuration. Concurrent use of one session is
+rejected, and three consecutive rejected tool calls pause it for correction.
+SIGINT/SIGTERM request an SDK pause at the next step boundary.
+
+Large observations, event metadata and statistics are stored with each native
+session. Retrieve bounded lines with `--resume SESSION_UUID --artifact SHA256
+--start-line 1 --lines 100`. For complete command output, use `openhands-exec`:
+its receipt includes an execution UUID, stdout/stderr hashes, exit code and
+duration. Read it later using `openhands-exec --read EXECUTION_UUID --artifact
+SHA256 --start-line 100 --lines 20`. The private files contain full command
+output; previews and session diagnostics apply credential redaction.
+
+The optional orchestrator uses one worker at a time in separate Git worktrees,
+branches from HEAD, and retains patches for review. It does not merge them.
+Its checkpoint can be resumed with `--resume TASK_UUID`; a paused worker must
+be resumed in Canvas first. WSL shared-workspace mode is rejected for this
+workflow. Worktrees start from committed HEAD, so commit or otherwise provide
+required input files before delegation.
+
+Verification commands and scoped acceptance evidence are in [TEST_PLAN.md](TEST_PLAN.md)
+and [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md). The native Python
+environment is pinned in `config/openhands-native-requirements.lock`.

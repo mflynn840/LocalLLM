@@ -1,0 +1,10 @@
+id: multifile_debugging
+version: draft-1
+name: Repair a computer vision inference pipeline
+description: Draft task imported from task-benchmark/bug_fix; implementation and independent
+  evaluator are not yet prepared.
+ready: false
+required_hardware: []
+timeout_seconds: 28800
+max_generated_tokens: 100000
+max_tool_calls: 1000

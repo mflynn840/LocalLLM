@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -eu
+root="$(cd "$(dirname "$0")/.." && pwd)"
+python="$root/runtime/openhands-native/venv/bin/python"
+if [[ ! -x "$python" ]]; then
+    uv venv "$root/runtime/openhands-native/venv" --python 3.13
+fi
+lock="$root/config/openhands-native-requirements.lock"
+fingerprint="$(sha256sum "$lock" | cut -d ' ' -f 1)"
+stamp="$root/runtime/openhands-native/dependencies.sha256"
+if [[ ! -f "$stamp" ]] || [[ "$(cat "$stamp")" != "$fingerprint" ]] || ! "$python" -c 'import importlib.metadata as m; assert all(m.version(p) == "1.63.1" for p in ("openhands-sdk", "openhands-tools"))' 2>/dev/null; then
+    uv pip sync --python "$python" "$lock"
+    printf '%s\n' "$fingerprint" > "$stamp"
+fi
+exec "$python" "$root/scripts/openhands-native.py" "$@"

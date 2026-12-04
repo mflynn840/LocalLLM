@@ -1,0 +1,11 @@
+id: robotics_isaac
+version: draft-1
+name: Autonomous mobile robot navigation
+description: Draft task imported from task-benchmark/robotics; implementation and
+  independent evaluator are not yet prepared.
+ready: false
+required_hardware:
+- nvidia_gpu
+timeout_seconds: 28800
+max_generated_tokens: 100000
+max_tool_calls: 1000

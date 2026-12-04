@@ -1,0 +1,4 @@
+name: smoke-comparison
+models: [fake]
+tasks: [smoke]
+repetitions: 2

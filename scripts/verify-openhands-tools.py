@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import time
 from contextlib import AsyncExitStack
 from pathlib import Path
@@ -70,7 +71,18 @@ async def main():
         assert docs["declarations"]
         for check in ("diff_check", "python_syntax", "status"):
             result = await call(repo, "check_changes", check=check)
-            assert result["receipt"] and result["exit_code"] == 0, result
+            assert result["receipt"], result
+            if check == "diff_check":
+                # A dirty workspace may legitimately contain whitespace errors.
+                # Compare with Git directly instead of requiring a clean tree.
+                expected = subprocess.run(
+                    ["git", "diff", "--no-ext-diff", "--no-textconv",
+                     "--ignore-submodules=all", "--check", "HEAD", "--"],
+                    cwd=root, capture_output=True, check=False,
+                )
+                assert result["exit_code"] == expected.returncode, result
+            else:
+                assert result["exit_code"] == 0, result
         print("PASS exact repo search, provenance, unknown identifier, symbols, package docs, 3 check receipts", flush=True)
 
         deadline = time.monotonic() + 30

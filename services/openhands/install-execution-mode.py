@@ -3,27 +3,18 @@
 from pathlib import Path
 import re
 import shutil
+from launch_patches import patch_entrypoint, patch_launch_source
 
 SITE = Path("/usr/local/lib/python3.13/site-packages/openhands")
 APP = Path("/opt/agent-canvas")
 HERE = Path(__file__).parent
 
 launch = SITE / "agent_server/launch.py"
-source = launch.read_text()
-if "apply_terminal_mode" not in source:
-    if "def launch_source(" not in source or "def request_secrets(" not in source:
-        raise SystemExit("Unsupported OpenHands launch.py layout")
-    source = source.replace("def launch_source(", "def _launch_source(", 1)
-    marker = "\ndef request_secrets("
-    wrapper = '''
-def launch_source(request, stores, cipher):
-    from .local_execution import apply_launch_overrides
-    return apply_launch_overrides(_launch_source(request, stores, cipher), request)
-
-'''
-    source = source.replace(marker, "\n" + wrapper + "def request_secrets(", 1)
-    launch.write_text(source)
+launch.write_text(patch_launch_source(launch.read_text()))
+entrypoint = APP / "entrypoint.sh"
+entrypoint.write_text(patch_entrypoint(entrypoint.read_text()))
 shutil.copy2(HERE / "local_execution.py", SITE / "agent_server/local_execution.py")
+shutil.copy2(HERE / "skill_selection.py", SITE / "agent_server/skill_selection.py")
 
 editor = SITE / "tools/file_editor/editor.py"
 source = editor.read_text()
@@ -65,6 +56,8 @@ for key in (
     "LITELLM_MASTER_KEY", "LLAMA_API_KEY", "OPENAI_API_KEY",
     "WEB_LOADER_API_KEY", "SEARXNG_SECRET", "WEBUI_SECRET_KEY",
     "WEBUI_ADMIN_PASSWORD",
+    "OPENHANDS_GITHUB_TOKEN", "OPENHANDS_SENTRY_TOKEN", "OPENHANDS_POSTGRES_URI",
+    "GITHUB_TOKEN", "GH_TOKEN", "SENTRY_AUTH_TOKEN", "SENTRY_ACCESS_TOKEN",
 ):
     entry = f'        "{key}",\n'
     if entry not in source:

@@ -55,8 +55,10 @@ if (-not $wslAddress) { throw "No WSL IPv4 address found: $addressOutput" }
 # OpenHands and host helpers trigger this task only after a Jetson request.
 try {
     $usbipd = (Get-Command usbipd.exe -ErrorAction Stop).Source
-    $deviceLine = & $usbipd list | Where-Object { $_ -match '\b0955:7020\b' } | Select-Object -First 1
-    if ($deviceLine -and $deviceLine -match '^\s*(\S+)\s+0955:7020\s+.*\s+(Not shared|Shared|Attached)\s*$') {
+    # Recovery mode reports APX as 0955:7023; normal gadget mode reports
+    # 0955:7020. Match NVIDIA USB devices dynamically because bus IDs change.
+    $deviceLine = & $usbipd list | Where-Object { $_ -match '\b0955:(7020|7023)\b' } | Select-Object -First 1
+    if ($deviceLine -and $deviceLine -match '^\s*(\S+)\s+0955:(7020|7023)\s+.*\s+(Not shared|Shared|Attached)\s*$') {
         $busId = $Matches[1]
         $deviceState = $Matches[2]
         if ($deviceState -eq 'Not shared') {
@@ -70,7 +72,7 @@ try {
         }
         Add-Content -LiteralPath $logPath -Value "Jetson USB device $busId is attached to WSL."
     } else {
-        Add-Content -LiteralPath $logPath -Value 'Jetson USB device 0955:7020 is not connected; skipping USB attach.'
+        Add-Content -LiteralPath $logPath -Value 'Jetson USB device 0955:7020 or 0955:7023 is not connected; skipping USB attach.'
     }
 } catch {
     Add-Content -LiteralPath $logPath -Value "Jetson USB attach check failed: $($_.Exception.Message)"

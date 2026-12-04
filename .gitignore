@@ -121,3 +121,6 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# Local Serena language-server cache and project memories
+.serena/

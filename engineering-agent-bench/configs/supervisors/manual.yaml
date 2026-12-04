@@ -1,0 +1,4 @@
+mode: manual
+checklist_path: CHECKLIST.md
+max_reprompts: 2
+manual_wait_seconds: 300

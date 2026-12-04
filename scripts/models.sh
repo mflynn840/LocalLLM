@@ -21,11 +21,11 @@ EOF
 
 catalog_entry() {
     local wanted="$1"
-    local alias label repo folder default_quant quantizations
-    while IFS='|' read -r alias label repo folder default_quant quantizations; do
+    local alias label repo folder default_quant quantizations include_pattern
+    while IFS='|' read -r alias label repo folder default_quant quantizations include_pattern; do
         [[ -z "$alias" || "$alias" == \#* ]] && continue
         if [[ "$alias" == "$wanted" ]]; then
-            printf '%s|%s|%s|%s|%s\n' "$label" "$repo" "$folder" "$default_quant" "${quantizations:-$default_quant}"
+            printf '%s|%s|%s|%s|%s|%s\n' "$label" "$repo" "$folder" "$default_quant" "${quantizations:-$default_quant}" "$include_pattern"
             return 0
         fi
     done < "$CATALOG"
@@ -51,9 +51,9 @@ matching_quant_files() {
 }
 
 find_model_file() {
-    local alias="$1" quant="${2:-}" entry label repo folder default_quant quantizations dir candidate
+    local alias="$1" quant="${2:-}" entry label repo folder default_quant quantizations include_pattern dir candidate
     if entry="$(catalog_entry "$alias")"; then
-        IFS='|' read -r label repo folder default_quant quantizations <<< "$entry"
+        IFS='|' read -r label repo folder default_quant quantizations include_pattern <<< "$entry"
         quant="${quant:-$default_quant}"
     else
         valid_alias "$alias" || {
@@ -98,9 +98,9 @@ find_model_file() {
 }
 
 list_models() {
-    local alias label repo folder default_quant quantizations installed
+    local alias label repo folder default_quant quantizations include_pattern installed
     printf '%-26s %-31s %-12s %-15s %s\n' "ALIAS" "MODEL" "DEFAULT QUANT" "STATUS" "AVAILABLE QUANTS"
-    while IFS='|' read -r alias label repo folder default_quant quantizations; do
+    while IFS='|' read -r alias label repo folder default_quant quantizations include_pattern; do
         [[ -z "$alias" || "$alias" == \#* ]] && continue
         installed="not downloaded"
         if find_model_file "$alias" "$default_quant" >/dev/null 2>&1; then
@@ -154,7 +154,7 @@ download_repo() {
 }
 
 download_catalog_model() {
-    local spec="$1" fallback_quant="$2" alias quant entry label repo folder default_quant quantizations pattern
+    local spec="$1" fallback_quant="$2" alias quant entry label repo folder default_quant quantizations include_pattern pattern
     alias="${spec%%:*}"
     if [[ "$spec" == *:* ]]; then
         quant="${spec#*:}"
@@ -166,7 +166,7 @@ download_catalog_model() {
         echo "Use 'scripts/models.sh list' to see supported aliases, or use --repo/--name/--include." >&2
         return 2
     fi
-    IFS='|' read -r label repo folder default_quant quantizations <<< "$entry"
+    IFS='|' read -r label repo folder default_quant quantizations include_pattern <<< "$entry"
     quant="${quant:-$default_quant}"
     [[ "$quant" =~ ^[a-zA-Z0-9._-]+$ ]] || {
         echo "Invalid quantization: $quant" >&2
@@ -176,7 +176,11 @@ download_catalog_model() {
         echo "Quantization '$quant' is not listed for $alias. Available: $quantizations" >&2
         return 2
     fi
-    pattern="$(quant_pattern "$quant")"
+    if [[ -n "$include_pattern" ]]; then
+        pattern="$include_pattern"
+    else
+        pattern="$(quant_pattern "$quant")"
+    fi
     download_repo "$repo" "$folder" "$pattern" "$quant"
 }
 

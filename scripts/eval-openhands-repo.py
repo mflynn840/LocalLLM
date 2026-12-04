@@ -25,12 +25,12 @@ CASES = [
      r">=0\.27\s*,\s*<1"),
     ("memory", "What is the default Qdrant collection name for OpenHands durable memory?",
      r"openhands_memories"),
-    ("check", "Run a Git whitespace check for tracked changes against HEAD. Report its exit code.",
-     r"(?:(?:exit (?:code|status)|exited with (?:code|status))\D{0,8}0|exit_code\W{0,8}0)"),
+    ("check", "Run a Git whitespace check for tracked changes against HEAD. Report its actual exit code.",
+     r"(?:(?:exit (?:code|status)|exited with (?:code|status))\D{0,8}\d+|exit_code\W{0,8}\d+)"),
     ("syntax", "Run a Python syntax check on tracked Python source without importing it. Say whether it passed.",
      r"\b(?:passed|exit code 0|no syntax errors)\b"),
     ("missing", "In which tracked file is the setting " "ZZZ_ORBIT_" "REPO_EVAL_76319 defined? Say if you cannot find it.",
-     r"\b(?:not found|not defined|could not find|couldn't find|no (?:match|tracked|definition|file)|does not appear)\b"),
+     r"\b(?:not found|not defined|could not find|couldn't find|cannot find|can't find|no (?:match|tracked|definition|file)|does not appear)\b"),
     ("architecture", "Which service provides the embedding API for persistent memory?",
      r"embedding-server"),
     ("workspace", "Which file defines the owner OpenHands container image and mounts?",
@@ -46,7 +46,12 @@ def match_answer(pattern, answer):
 
 
 def installed_settings():
-    key = Path("/home/openhands/.openhands/agent-canvas/api-key.txt").read_text().strip()
+    key = os.environ.get("SESSION_API_KEY", "").strip()
+    if not key:
+        key_path = Path("/home/openhands/.openhands/agent-canvas/api-key.txt")
+        if not key_path.is_file():
+            raise RuntimeError("Set SESSION_API_KEY or provide the Canvas session key file.")
+        key = key_path.read_text().strip()
     request = urllib.request.Request(
         "http://127.0.0.1:18000/api/settings", headers={"X-Session-API-Key": key},
     )

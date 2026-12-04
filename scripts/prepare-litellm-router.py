@@ -17,10 +17,10 @@ def read_catalog():
         alias = fields[0]
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", alias):
             raise ValueError(f"Invalid model alias in catalog: {alias!r}")
-        if len(fields) not in (5, 6):
+        if len(fields) not in (5, 6, 7):
             raise ValueError(f"Invalid model catalog row: {line!r}")
         default_quant = fields[4]
-        quants = fields[5].split(",") if len(fields) == 6 and fields[5] else [default_quant]
+        quants = fields[5].split(",") if len(fields) >= 6 and fields[5] else [default_quant]
         models.append((alias, default_quant, quants))
     if not models:
         raise ValueError("The model catalog is empty.")

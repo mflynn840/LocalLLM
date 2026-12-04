@@ -1,0 +1,12 @@
+id: yolo26_hailo
+version: draft-1
+name: YOLO26 training and Hailo-8 deployment
+description: Draft task imported from task-benchmark/yolo; implementation and independent
+  evaluator are not yet prepared.
+ready: false
+required_hardware:
+- nvidia_gpu
+- hailo8
+timeout_seconds: 28800
+max_generated_tokens: 100000
+max_tool_calls: 1000

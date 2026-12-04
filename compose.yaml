@@ -31,6 +31,7 @@ services:
       OPENHANDS_MODEL_SERVER_URL: ${OPENHANDS_MODEL_SERVER_URL:-http://llama-server:8080}
       MODEL_QUEUE_UPSTREAM_MODEL: ${MODEL_QUEUE_UPSTREAM_MODEL:-}
       MODEL_QUEUE_BACKEND_ALIAS: ${MODEL_QUEUE_BACKEND_ALIAS:-}
+      CONTEXT_SIZE: ${CONTEXT_SIZE:-120000}
       LLAMA_API_KEY: ${LLAMA_API_KEY:-}
     volumes:
       - ./services/openhands/model-queue.mjs:/app/model-queue.mjs:ro
@@ -175,6 +176,8 @@ services:
   ingress:
     build: ./ingress
     image: local-ai-ingress:latest
+    volumes:
+      - ./runtime/openwebui-contexts.json:/usr/share/nginx/html/local-contexts.json:ro
     environment:
       BACKEND_BIND_ADDRESS: ${BACKEND_BIND_ADDRESS:-127.0.0.1}
       OPENHANDS_BIND_ADDRESS: ${OPENHANDS_BIND_ADDRESS:-127.0.0.1}
@@ -251,15 +254,26 @@ services:
       AGENT_CANVAS_ALLOW_LAN_SESSION_KEY: "1"
       AGENT_CANVAS_DISABLE_TELEMETRY: "1"
       OPENHANDS_WEB_SEARCH_MCP_ENABLED: ${ENABLE_WEB_SEARCH:-true}
+      OPENHANDS_GITHUB_TOKEN: ${OPENHANDS_GITHUB_TOKEN:-${GITHUB_TOKEN:-${GH_TOKEN:-}}}
+      OPENHANDS_GITHUB_TOOLSETS: ${OPENHANDS_GITHUB_TOOLSETS:-repos,issues,pull_requests,actions}
+      OPENHANDS_SENTRY_TOKEN: ${OPENHANDS_SENTRY_TOKEN:-${SENTRY_AUTH_TOKEN:-${SENTRY_ACCESS_TOKEN:-}}}
+      OPENHANDS_POSTGRES_URI: ${OPENHANDS_POSTGRES_URI:-}
+      MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-sqlite:////home/openhands/.openhands/mlflow/tracking.db}
       OPENHANDS_ALLOW_COMMANDS: ${OPENHANDS_ALLOW_COMMANDS:-true}
       OPENHANDS_READ_ONLY_ROOT: ${OPENHANDS_READ_ONLY_ROOT:-false}
       OPENHANDS_REQUIRE_APPROVAL: ${OPENHANDS_REQUIRE_APPROVAL:-false}
       NPM_CONFIG_CACHE: /home/openhands/.npm
       NPM_CONFIG_PREFIX: /home/openhands/.local/npm
+      UV_TOOL_DIR: /home/openhands/.local/python-tools/share/uv/tools
+      UV_TOOL_BIN_DIR: /home/openhands/.local/python-tools/bin
+      SERENA_HOME: /home/openhands/.openhands/serena
       BROWSER_MCP_HOME: /home/openhands/.openhands/browsermcp
+      PLAYWRIGHT_BROWSERS_PATH: /home/openhands/.cache/ms-playwright
       DO_NOT_TRACK: "1"
     volumes:
       - openhands-state:/home/openhands/.openhands
+      - openhands-worktrees:/tmp/conversation-worktrees
+      - ./config/openhands-skills:/home/openhands/.agents/skills:ro
       - ${WORKSPACE_DIR:-./workspace}:/projects:${OPENHANDS_WORKSPACE_MODE:-rw}
       - ${WORKSPACE_DIR:-./workspace}:${OPENHANDS_WORKSPACE_PATH:-/projects}:${OPENHANDS_WORKSPACE_MODE:-rw}
       - ./runtime/openhands-host:/run/openhands-host:ro
@@ -267,6 +281,8 @@ services:
       - /dev/null:${OPENHANDS_WORKSPACE_PATH:-/projects}/.env:ro
       - ./runtime/openhands-npm-cache:/home/openhands/.npm
       - ./runtime/openhands-npm-global:/home/openhands/.local/npm
+      - ./runtime/openhands-python-tools:/home/openhands/.local/python-tools
+      - ./runtime/openhands-playwright-cache:/home/openhands/.cache/ms-playwright
       - ./runtime/mcp-packages.json:/home/openhands/.local/mcp-packages.json:ro
       - ./config/models.tsv:/opt/local-models/models.tsv:ro
       - ./models:/models:ro
@@ -541,7 +557,7 @@ services:
       PARALLEL: "1"
       KV: int8
       DRAFTING: ${STRATA_DRAFTING:-auto}
-      TUNE: thorough
+      TUNE: ${STRATA_TUNE:-quick}
       RETUNE: "0"
       VISION: "off"
     volumes:
@@ -559,6 +575,7 @@ volumes:
   open-webui-data:
   litellm-db-data:
   openhands-state:
+  openhands-worktrees:
   qdrant-data:
   searxng-cache:
 

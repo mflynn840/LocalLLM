@@ -5,6 +5,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 mkdir -p runtime
 sample="$(mktemp "$ROOT/runtime/openhands-eval-XXXXXXXX.txt")"
+chmod 0666 "$sample"
 host_fixture_dir="$(mktemp -d "${TMPDIR:-/tmp}/openhands-wsl-eval-XXXXXXXX")"
 host_fixture="$host_fixture_dir/wsl-file.txt"
 host_token="WSL_FILE_$(python3 -c 'import secrets; print(secrets.token_hex(8))')"

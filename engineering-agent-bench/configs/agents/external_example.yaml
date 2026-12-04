@@ -1,0 +1,4 @@
+id: external_example
+kind: external
+# Replace this with an installed agent in a task image. Read PROMPT.md from the workspace.
+command: 'cat PROMPT.md'

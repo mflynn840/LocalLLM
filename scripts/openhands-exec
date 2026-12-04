@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Run a command with durable full output, bounded previews and process cleanup."""
+import argparse
+import hashlib
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+from uuid import UUID,uuid4
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/'services/openhands'))
+from openhands_runtime import EvidenceJournal,atomic_json
+
+
+def main():
+ p=argparse.ArgumentParser(description=__doc__)
+ p.add_argument('--state-dir',type=Path,default=Path.home()/'.local/state/localllm-openhands/executions')
+ p.add_argument('--timeout',type=float,default=300)
+ p.add_argument('--read',type=UUID);p.add_argument('--artifact');p.add_argument('--start-line',type=int,default=1);p.add_argument('--lines',type=int,default=100)
+ p.add_argument('command',nargs=argparse.REMAINDER);a=p.parse_args()
+ if a.read:
+  if not a.artifact:p.error('--read requires --artifact SHA256')
+  try:print(EvidenceJournal(a.state_dir/a.read.hex).read(a.artifact,a.start_line,a.lines),end='')
+  except (ValueError,OSError) as exc:p.error(str(exc))
+  return 0
+ command=a.command[1:] if a.command[:1]==['--'] else a.command
+ if not command or not 0<a.timeout<=86400:p.error('Supply a command after -- and timeout in (0,86400] seconds')
+ cid=uuid4();directory=a.state_dir.resolve()/cid.hex
+ secrets=[value for key,value in os.environ.items() if any(t in key.lower() for t in ('token','password','secret','api_key'))]
+ journal=EvidenceJournal(directory,secrets=secrets)
+ started=time.monotonic();process=None;interrupted=False;timed_out=False;handlers={}
+ def stop(signum=None,frame=None):
+  nonlocal interrupted
+  interrupted=interrupted or signum is not None
+  if process is not None:
+   try:os.killpg(process.pid,signal.SIGTERM)
+   except ProcessLookupError:pass
+ for sig in (signal.SIGINT,signal.SIGTERM):handlers[sig]=signal.signal(sig,stop)
+ paths={name:directory/(name+'.pending') for name in ('stdout','stderr')}
+ try:
+  streams={name:os.fdopen(os.open(path,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600),'wb') for name,path in paths.items()}
+  try:
+   try:process=subprocess.Popen(command,stdout=streams['stdout'],stderr=streams['stderr'],start_new_session=True)
+   except OSError as exc:
+    streams['stderr'].write(str(exc).encode());code=127
+   if process is not None:
+    while True:
+     try:code=process.wait(timeout=.2);break
+     except subprocess.TimeoutExpired:
+      timed_out=time.monotonic()-started>=a.timeout
+      if timed_out or interrupted:
+       stop()
+       try:code=process.wait(timeout=2)
+       except subprocess.TimeoutExpired:os.killpg(process.pid,signal.SIGKILL);code=process.wait()
+       break
+    # The leader can exit before its children. Stop the owned group as well.
+    try:os.killpg(process.pid,signal.SIGKILL)
+    except ProcessLookupError:pass
+  finally:
+   for stream in streams.values():stream.close()
+  artifacts={}
+  for name,path in paths.items():
+   digest=hashlib.sha256()
+   with path.open('rb') as stream:
+    for chunk in iter(lambda:stream.read(1024*1024),b''):digest.update(chunk)
+   target=journal.artifacts/(digest.hexdigest()+'.txt');os.replace(path,target)
+   artifacts[name]={'sha256':digest.hexdigest(),'bytes':target.stat().st_size}
+  report={'execution_id':str(cid),'command':[journal.redact(c) for c in command],'cwd':str(Path.cwd()),
+          'exit_code':code,'seconds':round(time.monotonic()-started,6),'timeout':timed_out,'interrupted':interrupted,
+          'artifacts':artifacts,'stdout_preview':journal.redact(journal.read(artifacts['stdout']['sha256'],1,15))[:3000],
+          'stderr_preview':journal.redact(journal.read(artifacts['stderr']['sha256'],1,15))[:1000]}
+  atomic_json(directory/'execution.json',report);print(json.dumps(report),flush=True)
+  return 124 if timed_out else 130 if interrupted else code if code>=0 else 128-code
+ finally:
+  for sig,handler in handlers.items():signal.signal(sig,handler)
+
+if __name__=='__main__':raise SystemExit(main())

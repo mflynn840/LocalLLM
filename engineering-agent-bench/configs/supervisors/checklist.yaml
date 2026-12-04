@@ -1,0 +1,4 @@
+mode: checklist
+checklist_path: CHECKLIST.md
+max_reprompts: 2
+max_feedback_chars: 4000

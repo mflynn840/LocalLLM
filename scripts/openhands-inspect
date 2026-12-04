@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Bounded local data and code inspection for OpenHands terminal sessions."""
+import argparse
+import ast
+import csv
+import json
+import sqlite3
+import time
+import tomllib
+import zipfile
+from contextlib import closing
+from itertools import islice
+from pathlib import Path
+
+
+def inspect(args):
+    path = args.path.resolve(strict=True)
+    if args.kind == "database":
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=2)) as db:
+            db.execute("PRAGMA query_only=ON")
+            db.execute("PRAGMA trusted_schema=OFF")
+            allowed = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_RECURSIVE}
+            functions = {"count", "min", "max", "avg", "sum", "length", "typeof", "coalesce", "substr"}
+            db.set_authorizer(lambda op, a, b, *rest: sqlite3.SQLITE_OK if op in allowed or (op == sqlite3.SQLITE_FUNCTION and b in functions) else sqlite3.SQLITE_DENY)
+            deadline = time.monotonic() + 3
+            db.set_progress_handler(lambda: time.monotonic() > deadline, 1000)
+            db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 1048576)
+            cursor = db.execute(args.query or "SELECT type,name,tbl_name FROM sqlite_schema ORDER BY name")
+            return {"columns": [c[0] for c in cursor.description], "rows": list(islice(cursor, args.limit))}
+    if path.stat().st_size > 16_000_000:
+        raise ValueError("Input exceeds 16 MB. Select a smaller fixture or use a streaming reader.")
+    if args.kind == "archive":
+        with zipfile.ZipFile(path) as archive:
+            return [{"name": entry.filename, "size": entry.file_size} for entry in archive.infolist()[:args.limit]]
+    if args.kind == "csv":
+        with path.open(encoding="utf-8-sig", newline="") as stream:
+            return list(islice(csv.reader(stream), args.limit))
+    source = path.read_text(encoding="utf-8-sig")
+    if args.kind == "symbols":
+        tree = ast.parse(source)
+        return [{"name": node.name, "line": node.lineno, "kind": type(node).__name__}
+                for node in islice((n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))), args.limit)]
+    if args.kind == "imports":
+        return [ast.unparse(node) for node in islice((n for n in ast.walk(ast.parse(source)) if isinstance(n, (ast.Import, ast.ImportFrom))), args.limit)]
+    if args.kind == "toml":
+        value = tomllib.loads(source)
+    else:
+        value = json.loads(source)
+    for key in args.key:
+        value = value[int(key)] if isinstance(value, list) else value[key]
+    if isinstance(value, dict):
+        return {"keys": list(islice(value.keys(), args.limit)), "count": len(value)}
+    return value[:args.limit] if isinstance(value, list) else value
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("kind", choices=["database", "json", "toml", "csv", "archive", "symbols", "imports"])
+    parser.add_argument("path", type=Path)
+    parser.add_argument("--key", action="append", default=[])
+    parser.add_argument("--query", help="Read-only SQLite SELECT")
+    parser.add_argument("--limit", type=int, choices=range(1, 201), metavar="1..200", default=30)
+    args = parser.parse_args()
+    try:
+        output = json.dumps(inspect(args), ensure_ascii=False, default=str)
+        print(output if len(output) <= 16000 else json.dumps({"truncated": True, "preview": output[:15000]}))
+    except (OSError, ValueError, KeyError, TypeError, IndexError, SyntaxError, sqlite3.Error, csv.Error, zipfile.BadZipFile) as error:
+        parser.exit(2, f"{error}\n")

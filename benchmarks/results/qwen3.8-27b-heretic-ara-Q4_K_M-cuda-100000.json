@@ -1,0 +1,34 @@
+{
+  "model": "qwen3.8-27b-heretic-ara",
+  "configuredContextTokens": 100000,
+  "warmup": {
+    "label": "warmup",
+    "promptTokens": 62,
+    "completionTokens": 12,
+    "timeToFirstTokenMs": 6874,
+    "prefillTokensPerSecond": 9.02,
+    "generationTokensPerSecond": 2.87,
+    "totalMs": 11054,
+    "outputCharacters": 63
+  },
+  "short": {
+    "label": "short-prompt",
+    "promptTokens": 69,
+    "completionTokens": 60,
+    "timeToFirstTokenMs": 678,
+    "prefillTokensPerSecond": 101.73,
+    "generationTokensPerSecond": 0.74,
+    "totalMs": 81864,
+    "outputCharacters": 290
+  },
+  "long": {
+    "label": "long-prompt",
+    "promptTokens": 95051,
+    "completionTokens": 48,
+    "timeToFirstTokenMs": 272557,
+    "prefillTokensPerSecond": 348.74,
+    "generationTokensPerSecond": 2.47,
+    "totalMs": 291971,
+    "outputCharacters": 244
+  }
+}

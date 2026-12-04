@@ -1,0 +1,5 @@
+# Default examples. Individual task/model/profile files are the source of run settings.
+execution_backend: docker
+model: fake
+task: smoke
+profile: standard

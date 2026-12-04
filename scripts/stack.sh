@@ -233,8 +233,13 @@ up() {
         exit 2
     }
     if [[ "$backend" == "basalt" || "$backend" == "strata" ]]; then
-        [[ "$model" == "qwen3.8-flash-next" && "${quant:-${DEFAULT_QUANT:-IQ3_XXS}}" == "IQ3_XXS" ]] || {
-            echo "The $backend backend is currently configured for qwen3.8-flash-next:IQ3_XXS." >&2
+        quant="${quant:-IQ3_XXS}"
+        [[ "$model" == "qwen3.8-flash-next" && "$quant" == "IQ3_XXS" ]] || {
+            if [[ "$backend" == "basalt" ]]; then
+                echo "Basalt 0.6.0 in this stack supports qwen3.8-flash-next:IQ3_XXS only; it cannot load $model:$quant." >&2
+            else
+                echo "Strata's pinned engine supports qwen3.8-flash-next:IQ3_XXS only in this stack; it cannot load $model:$quant." >&2
+            fi
             exit 2
         }
     fi
@@ -329,12 +334,15 @@ up() {
     export MODEL_QUEUE_UPSTREAM_MODEL
     python3 "$ROOT/scripts/prepare-llama-router.py" \
         --model "$model" --quant "$quant" --context "$context" \
+        --kv-cache-type "${LLAMA_KV_CACHE_TYPE:-q8_0}" \
+        --fit-target-mib "${LLAMA_FIT_TARGET_MIB:-1024}" \
         --model-root /models --output "$ROOT/runtime/llama-router.ini"
     python3 "$ROOT/scripts/prepare-litellm-router.py" \
         --context "$context" "${single_model_args[@]}" --output "$ROOT/runtime/litellm-router.yaml"
     python3 "$ROOT/scripts/prepare-openwebui-router.py" \
         --context "$context" --default-model "$model" --default-quant "$quant" \
-        "${webui_model_args[@]}" --output "$ROOT/runtime/openwebui-router.yaml"
+        "${webui_model_args[@]}" --output "$ROOT/runtime/openwebui-router.yaml" \
+        --selector-output "$ROOT/runtime/openwebui-contexts.json"
 
     if [[ "$backend" == "metal" ]]; then
         stop_container_model_servers
@@ -348,6 +356,8 @@ up() {
         export LLAMA_API_BASE
         python3 "$ROOT/scripts/prepare-llama-router.py" \
             --model "$model" --quant "$quant" --context "$context" \
+            --kv-cache-type "${LLAMA_KV_CACHE_TYPE:-q8_0}" \
+            --fit-target-mib "${LLAMA_FIT_TARGET_MIB:-1024}" \
             --model-root "$ROOT/models" --output "$ROOT/runtime/llama-router-host.ini"
         "$ROOT/scripts/serve-model-router.sh" >"$RUNTIME_DIR/llama-server.log" 2>&1 &
         echo "$!" > "$PID_FILE"

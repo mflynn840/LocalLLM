@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import difflib
+import fcntl
+import functools
 import hashlib
 import json
 import os
 import re
 import stat
 import tempfile
+import threading
 from difflib import SequenceMatcher
 from pathlib import Path
 
@@ -25,6 +28,22 @@ SENSITIVE_NAMES = {".env", ".npmrc", "id_rsa", "id_ed25519", "credentials.json"}
 SENSITIVE_SUFFIXES = {".pem", ".key"}
 
 server = FastMCP("Safe file editing", host="0.0.0.0", port=8000)
+_mutation_lock = threading.RLock()
+
+
+def serialized_mutation(function):
+    """Serialize cooperating service writes before checking file revisions."""
+    @functools.wraps(function)
+    def wrapped(*args, **kwargs):
+        with _mutation_lock:
+            lock_path = Path(tempfile.gettempdir()) / f"localllm-file-edit-{os.getuid()}.lock"
+            fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+                return function(*args, **kwargs)
+            finally:
+                os.close(fd)
+    return wrapped
 
 
 class FileTextEdit(BaseModel):
@@ -37,6 +56,8 @@ class FileTextEdit(BaseModel):
 
 
 def find_text_spans(text: str, old_text: str, ignore_whitespace: bool) -> list[tuple[int, int]]:
+    if not old_text:
+        raise ValueError("old_text must not be empty.")
     if not ignore_whitespace:
         spans = []
         offset = 0
@@ -145,7 +166,8 @@ def matches_revision(expected: str, digest: str) -> bool:
 
 
 def load_text(path: Path) -> tuple[bytes, str, str]:
-    raw = path.read_bytes()
+    with path.open("rb") as stream:
+        raw = stream.read(MAX_FILE_BYTES + 1)
     if len(raw) > MAX_FILE_BYTES:
         raise ValueError(f"File is larger than the {MAX_FILE_BYTES}-byte edit limit.")
     text = raw.decode("utf-8")
@@ -201,16 +223,23 @@ def search_files(root: str, query: str, pattern: str = "**/*", max_results: int 
         dirs[:] = sorted(d for d in dirs if d not in excluded and not (Path(current) / d).is_symlink())
         for name in sorted(files):
             candidate = Path(current) / name
+            # Do not follow a workspace symlink to a file outside the allowed
+            # roots (or to a credential file under a different name).
+            if candidate.is_symlink():
+                continue
             if candidate.name in SENSITIVE_NAMES or candidate.suffix.lower() in SENSITIVE_SUFFIXES:
                 continue
             rel = candidate.relative_to(base)
-            if not rel.match(pattern):
+            if not (rel.match(pattern) or (pattern.startswith("**/") and rel.match(pattern[3:]))):
                 continue
             scanned += 1
             if scanned > 10000:
                 return json.dumps({"results": found, "truncated": True, "error": "Scan limit of 10,000 files reached; narrow the pattern."}, ensure_ascii=False)
             try:
-                raw = candidate.read_bytes()
+                if candidate.stat().st_size > MAX_FILE_BYTES:
+                    continue
+                with candidate.open("rb") as stream:
+                    raw = stream.read(MAX_FILE_BYTES + 1)
                 if len(raw) > MAX_FILE_BYTES or b"\0" in raw:
                     continue
                 text = raw.decode("utf-8")
@@ -235,6 +264,7 @@ def search_files(root: str, query: str, pattern: str = "**/*", max_results: int 
 
 
 @server.tool()
+@serialized_mutation
 def replace_file_lines(
     path: str,
     start_line: int,
@@ -304,6 +334,7 @@ def replace_file_lines(
 
 
 @server.tool()
+@serialized_mutation
 def replace_text(
     path: str,
     old_text: str,
@@ -380,6 +411,7 @@ def replace_text(
 
 
 @server.tool()
+@serialized_mutation
 def bulk_edit(edits: list[FileTextEdit]) -> str:
     """Apply hash-guarded text replacements across up to 50 files.
 
@@ -499,6 +531,7 @@ def bulk_edit(edits: list[FileTextEdit]) -> str:
 
 
 @server.tool()
+@serialized_mutation
 def create_file(path: str, content: str) -> str:
     """Create a new UTF-8 text file; refuses to overwrite an existing file.
 
@@ -527,6 +560,7 @@ def create_file(path: str, content: str) -> str:
 
 
 @server.tool()
+@serialized_mutation
 def create_directory(path: str) -> str:
     """Create a directory and any missing parents inside the project workspace."""
     target = resolve_allowed_path(path)

@@ -1,0 +1,9 @@
+mode: model
+review_model: frontier_example
+checklist_path: CHECKLIST.md
+max_reprompts: 2
+max_review_requests: 3
+max_review_input_tokens: 30000
+max_review_generated_tokens: 1500
+review_timeout_seconds: 60
+max_feedback_chars: 4000

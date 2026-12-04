@@ -1,6 +1,8 @@
 const endpoint = process.env.PROFILE_ENDPOINT || "http://127.0.0.1:8080/v1/chat/completions";
 const apiKey = process.env.LLAMA_API_KEY || "";
-const model = process.env.MODEL_QUEUE_BACKEND_ALIAS || "qwen3.8-flash-next";
+const model = process.env.MODEL_QUEUE_BACKEND_ALIAS || process.env.LOCAL_MODEL_ALIAS || "qwen3.8-flash-next";
+const contextTokens = Number(process.env.PROFILE_CONTEXT_TOKENS || 0);
+const runTag = process.env.PROFILE_TAG || "local-profile";
 async function measure(label, prompt, maxTokens) {
   const started = performance.now();
   const response = await fetch(endpoint, {
@@ -40,7 +42,8 @@ async function measure(label, prompt, maxTokens) {
       if (!line || line === "data: [DONE]") continue;
       const chunk = JSON.parse(line.slice(6));
       if (chunk.usage) usage = chunk.usage;
-      const delta = chunk.choices?.[0]?.delta?.content;
+      const messageDelta = chunk.choices?.[0]?.delta;
+      const delta = messageDelta?.content ?? messageDelta?.reasoning ?? messageDelta?.reasoning_content;
       if (typeof delta === "string" && delta.length) {
         if (!firstTokenAt) firstTokenAt = performance.now();
         content += delta;
@@ -68,19 +71,20 @@ async function measure(label, prompt, maxTokens) {
 const warmup = await measure("warmup", "Reply with one short sentence confirming you are ready.", 12);
 const short = await measure("short-prompt", "In one sentence, explain why a queue helps serialize access to a single model server.", 128);
 const entries = [];
-for (let i = 1; i <= 9000; i += 1) {
-  entries.push(`Record ${String(i).padStart(5, "0")}: The local service reports normal operation across every region.\n`);
+const initialRecords = contextTokens > 0 ? Math.ceil(contextTokens / 20) : 9000;
+for (let i = 1; i <= initialRecords; i += 1) {
+  entries.push(`${runTag} record ${String(i).padStart(5, "0")}: The local service reports normal operation across every region.\n`);
 }
 let long;
 let count = entries.length;
-while (count >= 2500) {
+while (count >= 1000) {
   try {
     long = await measure("long-prompt", entries.slice(0, count).join(""), 48);
     break;
   } catch (error) {
     if (!/context|too long|maximum|exceed/i.test(String(error))) throw error;
-    count = Math.floor(count * 0.9);
+    count = Math.floor(count * 0.98);
   }
 }
 if (!long) throw new Error("Could not fit a long benchmark prompt within the configured context.");
-console.log(JSON.stringify({ model, warmup, short, long }, null, 2));
+console.log(JSON.stringify({ model, configuredContextTokens: contextTokens || null, profileTag: runTag, warmup, short, long }, null, 2));

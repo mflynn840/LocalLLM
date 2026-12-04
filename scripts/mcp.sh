@@ -189,7 +189,9 @@ print(f"Registered {server_id} -> {record['command']}")
 PY
 
         running="$(docker compose --env-file "$ENV_FILE" --profile openhands ps --status running --services)"
-        if printf '%s\n' "$running" | grep -qx openhands; then
+        if [[ "${MCP_SKIP_CONFIG:-0}" == "1" ]]; then
+            echo "Registered; caller will configure the stack after all packages are installed."
+        elif printf '%s\n' "$running" | grep -qx openhands; then
             bash "$ROOT/scripts/configure-openhands-defaults.sh"
         else
             echo "This MCP will be tested and registered automatically the next time OpenHands starts."

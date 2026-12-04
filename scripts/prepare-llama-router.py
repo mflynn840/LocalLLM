@@ -14,10 +14,10 @@ def read_catalog():
         if not line or line.startswith("#"):
             continue
         fields = line.split("|")
-        if len(fields) not in (5, 6):
+        if len(fields) not in (5, 6, 7):
             raise ValueError(f"Invalid model catalog row: {line!r}")
         alias, label, repo, folder, quant = fields[:5]
-        quants = fields[5].split(",") if len(fields) == 6 and fields[5] else [quant]
+        quants = fields[5].split(",") if len(fields) >= 6 and fields[5] else [quant]
         items.append((alias, label, repo, folder, quant, quants))
     return items
 
@@ -45,6 +45,8 @@ def main():
     parser.add_argument("--model", required=True, help="Selected default catalog alias")
     parser.add_argument("--quant", default="", help="Selected default quantization")
     parser.add_argument("--context", type=int, required=True, help="Router context ceiling")
+    parser.add_argument("--kv-cache-type", default="", help="Optional K/V cache quantization for the selected model")
+    parser.add_argument("--fit-target-mib", type=int, default=1024, help="llama.cpp memory margin for automatic GPU fitting")
     parser.add_argument("--model-root", default="/models", help="Model path visible to llama-server")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
@@ -69,6 +71,13 @@ def main():
         lines.append(f"model = {args.model_root.rstrip('/')}/{selected_file.relative_to(ROOT / 'models')}")
     else:
         lines.append(f"hf-repo = {selected[2]}:{selected_quant}")
+    if args.model == "qwen3.8-27b-heretic-ara" and selected_quant == "Q4_K_M":
+        cache_type = args.kv_cache_type or "q8_0"
+        if cache_type not in {"f16", "q8_0", "q4_0", "q4_1", "q5_0", "q5_1", "iq4_nl"}:
+            raise SystemExit(f"Unsupported llama.cpp KV cache type: {cache_type}")
+        if args.fit_target_mib < 128:
+            raise SystemExit("llama.cpp fit target must be at least 128 MiB.")
+        lines.extend([f"cache-type-k = {cache_type}", f"cache-type-v = {cache_type}", f"fit-target = {args.fit_target_mib}"])
     lines.append("")
 
     for alias, _label, repo, folder, default_quant, quants in models:

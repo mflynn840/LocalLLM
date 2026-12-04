@@ -140,3 +140,41 @@ test("rejects model selections unavailable on a single-model backend", async (t)
   assert.equal(response.status, 400);
   assert.match(await response.text(), /only serves its configured model/);
 });
+
+test("context selection preserves the model and quantization, strips the control, and keeps the queue usable after invalid input", async (t) => {
+  const received = [];
+  const backend = createServer((req, res) => {
+    let body = "";
+    req.on("data", (chunk) => { body += chunk; });
+    req.on("end", () => {
+      received.push(JSON.parse(body));
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(received.at(-1)));
+    });
+  });
+  const backendPort = await listen(backend);
+  const queue = createModelQueueServer({ upstreamBase: `http://127.0.0.1:${backendPort}`, contextCeiling: 50000 });
+  const queuePort = await listen(queue);
+  t.after(async () => { await Promise.all([close(queue), close(backend)]); });
+  const model = "openhands-deepseek-v4-pro-qwen3.5-9b-heretic-qQ4_K_M-ctx50000";
+  const send = (selection) => fetch(`http://127.0.0.1:${queuePort}/v1/chat/completions`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model, messages: [{ role: "user", content: "Preserve this prompt." }], ...selection }),
+  });
+  for (const size of [65536, 100000, 12345, "16384", 16384.5]) {
+    const response = await send({ local_context_size: size });
+    assert.equal(response.status, 400);
+    await response.text();
+  }
+  assert.equal(received.length, 0);
+  for (const selection of [{ local_context_size: 16384 }, { extra_body: { local_context_size: 16384, top_k: 20 } }]) {
+    const response = await send(selection);
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.model, "openhands-deepseek-v4-pro-qwen3.5-9b-heretic-qQ4_K_M-ctx16384");
+    assert.equal(body.messages[0].content, "Preserve this prompt.");
+    assert.equal(body.local_context_size, undefined);
+    assert.equal(body.extra_body?.local_context_size, undefined);
+    if (selection.extra_body) assert.equal(body.extra_body.top_k, 20);
+  }
+});

@@ -7,11 +7,11 @@ const catalogPath = process.env.OPENHANDS_MODEL_CATALOG_PATH || "/opt/local-mode
 const modelsRoot = process.env.OPENHANDS_MODELS_ROOT || "/models";
 const serverUrl = process.env.OPENHANDS_MODEL_SERVER_URL || "http://llama-server:8080";
 const sessionKey = process.env.LOCAL_BACKEND_API_KEY || "";
-const serverContext = Math.max(16384, Number.parseInt(process.env.CONTEXT_SIZE || "100000", 10));
-const contextLimit = Math.min(serverContext, Math.max(16384,
+const serverContext = Math.max(8192, Number.parseInt(process.env.CONTEXT_SIZE || "100000", 10));
+const contextLimit = Math.min(serverContext, Math.max(8192,
   Number.parseInt(process.env.OPENHANDS_MODEL_CONTEXT_MAX || String(serverContext), 10)));
 const defaultAlias = process.env.OPENHANDS_DEFAULT_MODEL_ALIAS || "";
-const contextSteps = [16384, 32768, 65536, 100000, 131072, 262144]
+const contextSteps = [8192, 16384, 32768, 65536, 100000, 131072, 262144]
   .filter((value) => value <= contextLimit);
 if (contextLimit > 0 && !contextSteps.includes(contextLimit)) contextSteps.push(contextLimit);
 

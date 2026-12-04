@@ -27,7 +27,10 @@ def catalog() -> dict[str, tuple[str, str, str]]:
     for line in (ROOT / "config/models.tsv").read_text().splitlines():
         if not line or line.startswith("#"):
             continue
-        alias, label, _repo, folder, default_quant = line.split("|")
+        fields = line.split("|")
+        if len(fields) < 5:
+            raise ValueError(f"Invalid model catalog row: {line!r}")
+        alias, label, _repo, folder, default_quant = fields[:5]
         entries[alias] = (label, folder, default_quant)
     return entries
 

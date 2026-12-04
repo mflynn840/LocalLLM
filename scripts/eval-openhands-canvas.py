@@ -8,14 +8,22 @@ import shlex
 import sys
 import tempfile
 import time
+import threading
 import urllib.error
 import urllib.request
 from contextlib import nullcontext
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from functools import partial
 from pathlib import Path
 
 
 ROOT = Path(os.environ["OPENHANDS_WORKSPACE_PATH"]).resolve()
-KEY = Path("/home/openhands/.openhands/agent-canvas/api-key.txt").read_text().strip()
+KEY = os.environ.get("SESSION_API_KEY", "").strip()
+if not KEY:
+    key_path = Path("/home/openhands/.openhands/agent-canvas/api-key.txt")
+    if not key_path.is_file():
+        raise RuntimeError("Set SESSION_API_KEY or provide the Canvas session key file.")
+    KEY = key_path.read_text().strip()
 CASE_SUITE = runpy.run_path(str(ROOT / "scripts/eval-openhands-repo.py"))
 CASES = CASE_SUITE["CASES"]
 match_answer = CASE_SUITE["match_answer"]
@@ -34,13 +42,14 @@ def request(path, method="GET", data=None, extra_headers=None, canvas_proxy=Fals
         raise RuntimeError(f"Canvas {method} {path}: HTTP {exc.code}") from exc
 
 
-def chat(question, tags=None, wsl_mode=False, timeout_seconds=95):
+def chat(question, tags=None, wsl_mode=False, timeout_seconds=None):
+    timeout_seconds = timeout_seconds or int(os.environ.get("EVAL_TIMEOUT_SECONDS", "240"))
     settings = request("/settings", extra_headers={"X-Expose-Secrets": "encrypted"})
     payload = {
         "agent_settings": settings["agent_settings"],
         "secrets_encrypted": True,
         "workspace": {"working_dir": str(ROOT)},
-        "max_iterations": 6,
+        "max_iterations": int(os.environ.get("EVAL_MAX_ITERATIONS", "16")),
         "autotitle": False,
         "tags": tags or {"purpose": "local-repo-verification"},
         "initial_message": {"role": "user", "content": [{"type": "text", "text": question}]},
@@ -61,6 +70,14 @@ def chat(question, tags=None, wsl_mode=False, timeout_seconds=95):
             time.sleep(0.4)
         else:
             request(path + "/interrupt", "POST")
+            # Interrupt is asynchronous. Wait for the server to persist the
+            # terminal state before collecting the answer and events.
+            interrupt_deadline = time.monotonic() + 20
+            while time.monotonic() < interrupt_deadline:
+                status = request(path)["execution_status"]
+                if status in {"finished", "error", "stuck", "paused", "waiting_for_confirmation"}:
+                    break
+                time.sleep(0.4)
         response = request(path + "/agent_final_response")["response"]
         raw = request(path + "/events/search?limit=100")
         events = raw.get("items", raw.get("events", [])) if isinstance(raw, dict) else raw
@@ -205,9 +222,78 @@ def main():
         )
         capabilities.append(summarize("wsl-files", result, passed))
 
+    specialized = []
+    if not selected or "skill-script" in selected:
+        with tempfile.TemporaryDirectory(prefix="openhands-cap-eval-", dir=ROOT) as directory:
+            splits = Path(directory) / "splits.csv"
+            splits.write_text("id,split,label\nA,train,cat\nA,test,cat\nB,train,dog\n", encoding="utf-8")
+            result = chat(
+                f"Audit this ML dataset split file: {splits}. Use the installed `openhands-cap split-check` "
+                "script with the id and split columns. Report the structured leakage_count and the leaked ID. "
+                "Do not edit the file or infer the result without running the command."
+            )
+            names = [event.get("tool_name", "") for event in result["actions"]]
+            observations = [event for event in result["observations"] if event.get("tool_name") == "terminal"]
+            evidence = json.dumps(observations)
+            passed = (result["status"] == "finished" and any("terminal" in name for name in names)
+                      and "openhands-cap split-check" in evidence and "leakage_count" in evidence
+                      and "A" in result["answer"] and "1" in result["answer"])
+            specialized.append(summarize("skill-script", result, passed))
+
+    if not selected or "context7" in selected:
+        result = chat(
+            "Use Context7 to resolve the FastAPI library and query its current official documentation about "
+            "application lifespan handlers. State the recommended mechanism and whether startup/shutdown "
+            "event decorators are deprecated. Do not answer from memory."
+        )
+        names = [event.get("tool_name", "").lower() for event in result["actions"]]
+        passed = (result["status"] == "finished" and any("context7" in name and "resolve" in name for name in names)
+                  and any("context7" in name and "query" in name for name in names)
+                  and bool(re.search(r"lifespan", result["answer"], re.I)))
+        specialized.append(summarize("context7", result, passed))
+
+    if not selected or "serena" in selected:
+        result = chat(
+            "Use Serena's semantic code navigation on this repository. First read Serena's initial instructions, "
+            "then use its semantic references operation to find callers/references of `save_memory`. Report the "
+            "relevant file paths returned by Serena; do not substitute text search."
+        )
+        names = [event.get("tool_name", "").lower() for event in result["actions"]]
+        passed = (result["status"] == "finished" and any("serena" in name and "initial" in name for name in names)
+                  and any("serena" in name and ("repl" in name or "reference" in name) for name in names)
+                  and "mcp_server.py" in result["answer"])
+        specialized.append(summarize("serena", result, passed))
+
+    if not selected or "playwright" in selected:
+        with tempfile.TemporaryDirectory(prefix="openhands-browser-eval-", dir=ROOT) as directory:
+            page = Path(directory) / "index.html"
+            page.write_text("""<!doctype html><html><body><h1>Browser fixture</h1>
+<button id='continue' onclick=\"document.querySelector('#state').textContent='Ready'\">Continue</button>
+<p id='state'>Waiting</p></body></html>""", encoding="utf-8")
+            handler = partial(SimpleHTTPRequestHandler, directory=directory)
+            server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                url = f"http://127.0.0.1:{server.server_address[1]}/index.html"
+                result = chat(
+                    f"Use Playwright MCP to open {url}, inspect the page, click the Continue button, and verify "
+                    "that the state text changes from Waiting to Ready. Report the final state and the page title."
+                )
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=3)
+        names = [event.get("tool_name", "").lower() for event in result["actions"]]
+        passed = (result["status"] == "finished" and any("playwright" in name and "navigate" in name for name in names)
+                  and any("playwright" in name and "click" in name for name in names)
+                  and "ready" in result["answer"].lower())
+        specialized.append(summarize("playwright", result, passed))
+
     print("SUMMARY " + json.dumps({"repo": [sum(repo_results), len(repo_results)],
-                                   "capabilities": [sum(capabilities), len(capabilities)]}), flush=True)
-    return int(not all(repo_results + capabilities))
+                                   "capabilities": [sum(capabilities), len(capabilities)],
+                                   "specialized": [sum(specialized), len(specialized)]}), flush=True)
+    return int(not all(repo_results + capabilities + specialized))
 
 
 if __name__ == "__main__":

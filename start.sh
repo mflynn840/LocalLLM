@@ -33,7 +33,7 @@ fi
 
 backend="${BACKEND:-basalt}"
 agent="${AGENT:-openhands}"
-model="${MODEL:-${DEFAULT_MODEL:-qwen3.8-flash-next}}"
+model="${MODEL:-${DEFAULT_MODEL:-qwen3-coder-30b-a3b-heretic}}"
 quant_explicit=0
 if [[ -n "${QUANT:-}" ]]; then
     quant="$QUANT"
@@ -41,7 +41,7 @@ if [[ -n "${QUANT:-}" ]]; then
 elif [[ -n "${MODEL:-}" ]]; then
     quant=""
 else
-    quant="${DEFAULT_QUANT-IQ3_XXS}"
+    quant="${DEFAULT_QUANT-Q3_K_S}"
 fi
 context="${CONTEXT_SIZE_OVERRIDE:-}"
 web_search=""

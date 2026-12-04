@@ -29,7 +29,7 @@
     try { storedKey = JSON.parse(localStorage.getItem("openhands-agent-server-config") || "{}").sessionApiKey || ""; } catch { /* clean setup */ }
     return { "X-Session-API-Key": window.__AGENT_CANVAS_SESSION_API_KEY__ || storedKey };
   };
-  let contexts = [16384, 32768, 65536, 100000, 131072, 262144];
+  let contexts = [8192, 16384, 32768, 65536, 100000, 131072, 262144];
   let models = [];
   let contextLimit = 16384;
   let selected = "";
@@ -112,7 +112,7 @@
       saveSelection();
     }).catch((error) => {
       if (version !== selectionVersion) return;
-      contextSelect.replaceChildren(...contexts.filter((value) => value >= 16384 && value <= Math.min(contextLimit, 16384)).map((value) => new Option(`${value.toLocaleString()} tokens`, String(value))));
+      contextSelect.replaceChildren(...contexts.filter((value) => value >= 8192 && value <= Math.min(contextLimit, 16384)).map((value) => new Option(`${value.toLocaleString()} tokens`, String(value))));
       contextSelect.value = String(Math.min(16384, contextLimit));
       contextSelect.disabled = false;
       effortLabel.hidden = true;

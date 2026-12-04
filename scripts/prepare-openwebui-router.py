@@ -1,10 +1,28 @@
 #!/usr/bin/env python3
 """Generate LiteLLM routes for Open WebUI's selectable local models."""
 import argparse
+import json
 import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+CONTEXT_STEPS = (4096, 8192, 16384, 32768, 65536, 100000, 131072, 262144)
+
+
+def context_sizes(context):
+    return sorted({value for value in CONTEXT_STEPS if value <= context} | {context})
+
+
+def selector_config(context, default_model, single_model=False):
+    models = read_catalog()
+    if single_model:
+        models = [entry for entry in models if entry[0] == default_model]
+    contexts = [context] if single_model else context_sizes(context)
+    return {
+        "default_context": context,
+        "contexts": contexts,
+        "models": {alias: {"label": label} for alias, label, _quant, _quants in models},
+    }
 
 
 def read_catalog():
@@ -13,12 +31,12 @@ def read_catalog():
         if not line or line.startswith("#"):
             continue
         fields = line.split("|")
-        if len(fields) not in (5, 6):
+        if len(fields) not in (5, 6, 7):
             raise ValueError(f"Invalid model catalog row: {line!r}")
         alias, label, _repo, _folder, default_quant = fields[:5]
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", alias):
             raise ValueError(f"Invalid model alias in catalog: {alias!r}")
-        quantizations = fields[5].split(",") if len(fields) == 6 and fields[5] else [default_quant]
+        quantizations = fields[5].split(",") if len(fields) >= 6 and fields[5] else [default_quant]
         models.append((alias, label, default_quant, quantizations))
     if not models:
         raise ValueError("The model catalog is empty.")
@@ -83,10 +101,16 @@ def main():
     parser.add_argument("--default-quant", default="", help="Selected quantization for the startup model")
     parser.add_argument("--single-model", action="store_true", help="Expose only the startup model")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--selector-output", type=Path, help="Browser context selector configuration")
     args = parser.parse_args()
     config = generate_config(args.context, args.default_model, args.default_quant, args.single_model)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(config, encoding="utf-8")
+    if args.selector_output:
+        args.selector_output.parent.mkdir(parents=True, exist_ok=True)
+        args.selector_output.write_text(json.dumps(
+            selector_config(args.context, args.default_model, args.single_model), indent=2
+        ) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

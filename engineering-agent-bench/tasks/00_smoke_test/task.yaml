@@ -1,0 +1,9 @@
+id: smoke
+version: '1.0'
+evaluator: smoke
+name: Shopping calculation repair
+description: Repair interacting arithmetic and reporting defects.
+timeout_seconds: 60
+max_generated_tokens: 10000
+max_tool_calls: 30
+expected_artifacts: [results.json]

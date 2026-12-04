@@ -1,0 +1,11 @@
+{
+  "browser": {
+    "browserName": "chromium",
+    "isolated": true,
+    "launchOptions": {
+      "headless": true,
+      "args": ["--no-sandbox"]
+    }
+  },
+  "outputDir": "/tmp/openhands-playwright"
+}

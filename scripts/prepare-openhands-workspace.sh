@@ -62,9 +62,9 @@ if [[ "${OPENHANDS_WORKSPACE_GID:-$host_gid}" != "$host_gid" ]]; then
     exit 1
 fi
 
-mkdir -p "$ROOT/runtime/openhands-npm-cache" "$ROOT/runtime/openhands-npm-global"
-chgrp "$host_gid" "$ROOT/runtime/openhands-npm-cache" "$ROOT/runtime/openhands-npm-global"
-chmod 2770 "$ROOT/runtime/openhands-npm-cache" "$ROOT/runtime/openhands-npm-global"
+mkdir -p "$ROOT/runtime/openhands-npm-cache" "$ROOT/runtime/openhands-npm-global" "$ROOT/runtime/openhands-playwright-cache"
+chgrp "$host_gid" "$ROOT/runtime/openhands-npm-cache" "$ROOT/runtime/openhands-npm-global" "$ROOT/runtime/openhands-playwright-cache"
+chmod 2770 "$ROOT/runtime/openhands-npm-cache" "$ROOT/runtime/openhands-npm-global" "$ROOT/runtime/openhands-playwright-cache"
 manifest="$ROOT/runtime/mcp-packages.json"
 if [[ ! -e "$manifest" ]]; then
     printf '[]\n' > "$manifest"

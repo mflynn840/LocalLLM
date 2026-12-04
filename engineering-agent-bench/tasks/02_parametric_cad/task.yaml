@@ -1,0 +1,10 @@
+id: parametric_cad
+version: draft-1
+name: Parametric robotics sensor assembly
+description: Draft task imported from task-benchmark/3d_printing; implementation and
+  independent evaluator are not yet prepared.
+ready: false
+required_hardware: []
+timeout_seconds: 28800
+max_generated_tokens: 100000
+max_tool_calls: 1000
