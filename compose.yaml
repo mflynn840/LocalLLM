@@ -11,7 +11,7 @@ services:
       LLAMA_API_BASE: ${LLAMA_API_BASE:-http://llama-server:8080/v1}
       OPENWEBUI_QUEUE_API_BASE: http://openhands-model-queue:8080/v1
       LLAMA_API_KEY: ${LLAMA_API_KEY:-local-no-auth}
-      LOCAL_MODEL_ALIAS: ${LOCAL_MODEL_ALIAS:-${DEFAULT_MODEL:-qwen3.8-flash-next}}
+      LOCAL_MODEL_ALIAS: ${LOCAL_MODEL_ALIAS:-${DEFAULT_MODEL:-qwen4-35b-a3b-heretic}}
     volumes:
       - ./runtime/openwebui-router.yaml:/app/config.yaml:ro
       - ./config/openhands_chat.py:/app/openhands_chat.py:ro
@@ -35,7 +35,7 @@ services:
       LLAMA_API_KEY: ${LLAMA_API_KEY:-}
     volumes:
       - ./services/openhands/model-queue.mjs:/app/model-queue.mjs:ro
-      - ./scripts/profile-model.mjs:/app/profile-model.mjs:ro
+      - ./scripts/models/profile-model.mjs:/app/profile-model.mjs:ro
     networks:
       - local
     restart: unless-stopped
@@ -89,7 +89,7 @@ services:
       LLAMA_API_BASE: ${LLAMA_API_BASE:-http://llama-server:8080/v1}
       LLAMA_API_KEY: ${LLAMA_API_KEY:-local-no-auth}
       OPENHANDS_QUEUE_API_BASE: http://openhands-model-queue:8080/v1
-      LOCAL_MODEL_ALIAS: ${LOCAL_MODEL_ALIAS:-${DEFAULT_MODEL:-qwen3.8-flash-next}}
+      LOCAL_MODEL_ALIAS: ${LOCAL_MODEL_ALIAS:-${DEFAULT_MODEL:-qwen4-35b-a3b-heretic}}
     volumes:
       - ./runtime/litellm-router.yaml:/app/config.yaml:ro
       - ./config/openhands_chat.py:/app/openhands_chat.py:ro
@@ -128,7 +128,7 @@ services:
       OPENAI_API_BASE_URLS: http://litellm:4000/v1
       OPENAI_API_KEYS: ${LITELLM_MASTER_KEY:-sk-local-dev-change-me}
       OPENAI_API_CONFIGS: '{"0":{"enable":true}}'
-      DEFAULT_MODELS: ${OPENWEBUI_DEFAULT_MODEL_ID:-${DEFAULT_MODEL:-qwen3.8-flash-next}}
+      DEFAULT_MODELS: ${OPENWEBUI_DEFAULT_MODEL_ID:-${DEFAULT_MODEL:-qwen4-35b-a3b-heretic}}
       VECTOR_DB: qdrant
       QDRANT_URI: http://qdrant:6333
       RAG_EMBEDDING_ENGINE: openai
@@ -248,7 +248,7 @@ services:
       # users can still select a smaller per-conversation window in Canvas.
       OPENHANDS_MODEL_CONTEXT_MAX: ${OPENHANDS_MODEL_CONTEXT_MAX:-${CONTEXT_SIZE:-120000}}
       OPENHANDS_LLM_TIMEOUT: ${OPENHANDS_LLM_TIMEOUT:-500}
-      OPENHANDS_DEFAULT_MODEL_ALIAS: ${OPENHANDS_DEFAULT_MODEL_ALIAS:-qwen3.8-flash-next}
+      OPENHANDS_DEFAULT_MODEL_ALIAS: ${OPENHANDS_DEFAULT_MODEL_ALIAS:-qwen4-35b-a3b-heretic}
       LOCAL_BACKEND_API_KEY: ${LOCAL_BACKEND_API_KEY:?Set LOCAL_BACKEND_API_KEY in .env}
       SESSION_API_KEY: ${LOCAL_BACKEND_API_KEY:?Set LOCAL_BACKEND_API_KEY in .env}
       AGENT_CANVAS_ALLOW_LAN_SESSION_KEY: "1"
@@ -523,7 +523,7 @@ services:
     restart: unless-stopped
 
   basalt-server:
-    image: local-ai-basalt:0.6.0
+    image: local-ai-basalt:qwen4
     build:
       context: ./services/basalt
     profiles: ["basalt"]
@@ -546,18 +546,19 @@ services:
     restart: unless-stopped
 
   strata-server:
-    image: ghcr.io/niko1221/strata:0.2.20-cuda13
+    image: local-ai-strata:qwen4-heretic
     profiles: ["strata"]
     environment:
       FAMILY: qwen
-      MODEL: IQ3_XXS
-      MODEL_PATH: /models/qwen3.8-flash-next/Qwen3.8-Flash-Next-IQ3_XXS
+      MODEL: Q4_K_M
+      MODEL_PATH: /models/qwen4-35b-a3b-heretic/Qwen4-35B-A3B-heretic-Q4_K_M.gguf
+      CUSTOM_LABEL: qwen4-35b-a3b-heretic
       API_KEY: ${LLAMA_API_KEY:?Set LLAMA_API_KEY in .env}
-      CONTEXT: ${CONTEXT_SIZE:-120000}
+      CONTEXT: ${CONTEXT_SIZE:-32768}
       PARALLEL: "1"
       KV: int8
-      DRAFTING: ${STRATA_DRAFTING:-auto}
-      TUNE: ${STRATA_TUNE:-quick}
+      DRAFTING: ${STRATA_DRAFTING:-off}
+      TUNE: ${STRATA_TUNE:-skip}
       RETUNE: "0"
       VISION: "off"
     volumes:

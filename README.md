@@ -12,7 +12,7 @@ Local web search is enabled by default and reaches public search providers throu
 
 ## Requirements
 
-The one-command installer targets **Linux with an NVIDIA GPU**, including Ubuntu in WSL2. llama.cpp is the default for the Qwen3-Coder-30B-A3B Q3_K_M GGUF; Basalt and Strata are available where their model formats and architectures are supported:
+The one-command installer targets **Linux with an NVIDIA GPU**, including Ubuntu in WSL2. Strata is the default for the Qwen4-35B-A3B Heretic Q4_K_M GGUF; Basalt remains available with the smaller IQ4_XS fallback, and llama.cpp is available for models its formats and architectures support:
 
 - Docker Engine with Docker Compose v2 and NVIDIA GPU support. For WSL2, install Docker Desktop, enable Ubuntu WSL integration, and ensure the NVIDIA GPU is visible to Docker.
 - Python 3 and internet access for initial container, model, and MCP package downloads.
@@ -20,7 +20,7 @@ The one-command installer targets **Linux with an NVIDIA GPU**, including Ubuntu
 
 `install.sh` does not install Docker Desktop, GPU drivers, or the NVIDIA container runtime. If the Hugging Face `hf` CLI is missing, it installs `huggingface_hub` into this project’s `.venv`.
 
-The default Qwen3-Coder-30B-A3B Q3_K_M model is about 14 GB. The configured context is 100,000 tokens; memory use depends on available VRAM and system RAM. If it does not fit on another machine, lower `CONTEXT_SIZE` in `.env` or pass `--context` to `start.sh`.
+The default Qwen4-35B-A3B Heretic Q4_K_M GGUF is about 36 GB. Strata needs additional disk space for its native pack and at least 32 GB of system RAM; the configured context is 32,768 tokens. Memory use depends on available VRAM and system RAM. If it does not fit on another machine, lower `CONTEXT_SIZE` in `.env` or pass `--context` to `start.sh`.
 
 ## Install and start
 
@@ -63,14 +63,14 @@ The backend shares its model gateway and Open WebUI. Each person runs a separate
 2. After WSL starts, refresh the Windows port forwarding and LocalSubnet firewall rules:
 
    ```sh
-   powershell.exe -ExecutionPolicy Bypass -File scripts/backend-lan.ps1
+   powershell.exe -ExecutionPolicy Bypass -File scripts/backend/backend-lan.ps1
    ```
 
    This forwards Windows TCP 3000 and 4000 to WSL TCP 3001 and 4001, avoiding conflicts with Docker Desktop's published ports. It removes the old OpenHands TCP 8000 forwarding. Rerun after WSL restarts because its NAT IP can change.
    To start backend mode and refresh forwarding automatically at Windows sign-in, install the scheduled task once:
 
    ```powershell
-   powershell.exe -ExecutionPolicy Bypass -File scripts/install-backend-autostart.ps1
+   powershell.exe -ExecutionPolicy Bypass -File scripts/backend/install-backend-autostart.ps1
    ```
 
    Windows will request administrator approval. One task starts `./start.sh` as your normal WSL user; a separate elevated task refreshes NAT forwarding. The start task waits for Docker Desktop and retries if it is still starting; its output is logged at `runtime/backend-boot.log`.
@@ -112,10 +112,10 @@ For a worker that needs your WSL user, shell, or files outside the mounted proje
 
 Open WebUI is a chat interface; use OpenHands when you want an agent to inspect or edit files. In Docker mode, the owner agent sees only the project checkout at `/projects` and its original WSL path. The WSL home and filesystem root are not mounted, and the project's `.env` is masked inside the container. OpenHands runs as an unprivileged container user; its persistent settings remain in the state volume. Process count is limited to 512, and memory/CPU default to 16 GiB / 8 CPUs (`OPENHANDS_MEMORY_LIMIT` and `OPENHANDS_CPU_LIMIT` in `.env`).
 
-Open WebUI lists the configured models in its selector. Each request goes through a shared FIFO queue. With CUDA/llama.cpp, the selected model and chat history are sent to llama.cpp, which loads one model at a time; you can switch models during a conversation. Basalt and Strata are currently configured for Qwen3.8 Flash Next IQ3_XXS. The selector defaults to `DEFAULT_MODEL` from `.env` (or the `--model` passed to `start.sh`) each time the stack starts. OpenHands also has a LocalLLM picker with per-conversation quantization and context options.
+Open WebUI lists the configured models in its selector. Each request goes through a shared FIFO queue. With CUDA/llama.cpp, the selected model and chat history are sent to llama.cpp, which loads one model at a time; you can switch models during a conversation. Strata serves Qwen4 Heretic Q4_K_M by default; Basalt uses Qwen4 Heretic IQ4_XS. The selector defaults to `DEFAULT_MODEL` from `.env` (or the `--model` passed to `start.sh`) each time the stack starts. OpenHands also has a LocalLLM picker with per-conversation quantization and context options.
 
 Open WebUI has a **Context** dropdown above the message input. With CUDA/llama.cpp,
-it offers 4k, 8k, 16k, 32k, 64k, and the configured ceiling (100k by default).
+it offers 4k, 8k, 16k, 32k, 64k, and the configured ceiling (32k by default).
 The selection controls the model server's context allocation for the next message
 and is remembered per chat in this browser; new chats reuse the latest selection.
 Changing windows can reload the model. Smaller windows leave more GPU memory
@@ -197,7 +197,7 @@ For uploaded documents, use Open WebUI's **Workspace > Knowledge** feature to cr
 
 ### Repository evidence for OpenHands
 
-Backend startup registers `local-repo-context` with a read-only mount of the configured Git workspace. The owner backend default LLM profile is created and activated by [the OpenHands startup configuration](scripts/configure-openhands-defaults.sh). The portable client has its own startup script and Compose configuration under `client/`.
+Backend startup registers `local-repo-context` with a read-only mount of the configured Git workspace. The owner backend default LLM profile is created and activated by [the OpenHands startup configuration](scripts/openhands/configure-openhands-defaults.sh). The portable client has its own startup script and Compose configuration under `client/`.
 
 | Tool | Evidence returned |
 |---|---|
@@ -215,11 +215,11 @@ For owner OpenHands requests using `gpt-oss-20b`, the LiteLLM compatibility hook
 Run the MCP integration checks and verify the running Canvas agent from this checkout:
 
 ```sh
-docker compose --profile openhands exec -T openhands python - < scripts/verify-openhands-tools.py
-./scripts/verify-openhands-canvas.sh
+docker compose --profile openhands exec -T openhands python - < scripts/openhands/verify-openhands-tools.py
+./scripts/openhands/verify-openhands-canvas.sh
 ```
 
-The Canvas check runs ten repository tasks, then verifies search and fetch, reading and editing a host-owned file, and running commands in the mounted checkout. The SDK comparison is also available in `scripts/eval-openhands-repo.py`.
+The Canvas check runs ten repository tasks, then verifies search and fetch, reading and editing a host-owned file, and running commands in the mounted checkout. The SDK comparison is also available in `scripts/openhands/eval-openhands-repo.py`.
 
 For coding evaluations, [the agent benchmark suite](benchmarks/code_eval/README.md) runs disposable algorithm, bug-fixing, OpenCV, and robotics tasks against the configured local model, saves its work and transcript, and runs independent behavioral checks for later review.
 
@@ -283,11 +283,11 @@ Set `BACKEND` in `.env` or pass `--backend` to `start.sh`:
 ./start.sh --backend metal
 ```
 
-`cuda` (llama.cpp) is the default for Qwen3-Coder-30B-A3B Q3_K_M. The Basalt image is built from the pinned upstream release when selected; `strata` uses its published CUDA container. `cuda` supports the GGUF catalog and queued model switching. `metal` runs a Metal-enabled llama.cpp server on the host. Model support depends on each engine: the pinned Basalt converter rejects this dense Q4_K_M GGUF, and the pinned Strata engine supports Flash Next but not dense Qwen3.8. Set `BACKEND` in `.env` to choose another supported backend.
+Basalt is built from a pinned upstream commit with Qwen4 support. It converts the Heretic IQ4_XS GGUF into a Basalt pack on startup. Strata is built locally from a pinned experimental Qwen4 branch, compiled for Q4_K_M on CUDA 13, and packs the Heretic GGUF directly; this has been verified on an RTX 5080. `metal` runs a Metal-enabled llama.cpp server on the host. Set `BACKEND=basalt` in `.env` to use the IQ4_XS fallback, or pass `--backend basalt --quant IQ4_XS` to `start.sh`.
 
 Hugging Face downloads go into the host `models/` directory. CUDA, Strata, and Basalt containers mount that directory at `/models`; they do not download another GGUF copy. Basalt needs a converted `.basalt` pack, stored beside the GGUF in the same host directory. Strata keeps its smaller prepared engine cache under `runtime/strata/`.
 
-Strata's draft mode defaults to `auto`. Set `STRATA_DRAFTING=mtp`, `dflash2`, or `off` in `.env` to choose a different mode. The Qwen DFlash2 drafter is downloaded into `runtime/strata/` when explicitly requested and available for the GPU.
+Strata's draft mode defaults to `off` for the Qwen4 Q4_K_M route. Set `STRATA_DRAFTING=mtp`, `dflash2`, or `auto` in `.env` to choose a different mode. The Qwen DFlash2 drafter is downloaded into `runtime/strata/` when explicitly requested and available for the GPU.
 
 ## Download and switch models
 
@@ -296,6 +296,7 @@ List the catalog and download one or more GGUFs. Downloads run sequentially; use
 ```sh
 ./scripts/models.sh list
 ./scripts/models.sh download \
+  --model qwen4-35b-a3b-heretic \
   --model qwen3-coder-30b-a3b:Q3_K_M \
   --model qwen3.5-9b:Q4_K_M \
   --model qwen3.8-27b \
@@ -303,7 +304,7 @@ List the catalog and download one or more GGUFs. Downloads run sequentially; use
   --model qwen3.8-flash-next:IQ3_XXS
 ```
 
-The catalog's Qwen3.8 entry downloads the 27B GGUF from Unsloth, using `UD-Q4_K_M` by default (about 16.6 GB). The Heretic ARA entry uses a Q4_K_M GGUF conversion (about 16.8 GB). Qwen3.8 Flash Next IQ3_XXS is downloaded from bartowski’s GGUF repository (about 88 GB). Basalt converts supported Flash Next GGUFs into `.basalt` packs on startup; llama.cpp reads the Heretic ARA GGUF directly.
+The default entry downloads only the Q4_K_M GGUF from `aimeri/Qwen4-35B-A3B-heretic-GGUF` (about 36 GB), not the Transformers checkpoint. For the Basalt fallback, download `qwen4-35b-a3b-heretic:IQ4_XS` (about 31 GB); Basalt converts that file into a `.basalt` pack on startup. Strata's Qwen4 support is experimental and vision is disabled in this configuration.
 
 For a model not in the catalog, select an exact GGUF pattern from its Hugging Face repository:
 
@@ -392,6 +393,36 @@ Complete model downloads, container image pulls/builds, and package installation
 
 `down` stops the services but preserves downloaded models and named Docker volumes. Local environment settings are in `.env`; model metadata is in `config/models.tsv`. Generated credentials, downloaded models, the workspace, Python environments, and runtime files are excluded by [.gitignore](./.gitignore).
 
+## Tests
+
+Install the root Python test dependencies into the selected `.venv` interpreter,
+then run the suite by category:
+
+```sh
+uv pip install --python .venv/bin/python -r requirements-test.txt
+./scripts/test.sh unit
+./scripts/test.sh integration
+./scripts/test.sh smoke
+./scripts/test.sh system
+./scripts/test.sh all
+./scripts/test.sh coverage
+```
+
+Python tests use pytest and are discovered by the VS Code Python extension from
+`tests/`. The Node model queue tests run with Node's built-in test runner. The
+OpenHands SDK tests use MCP 2.x, while the file editor service tests use MCP
+1.x, so run the SDK group in a separate Python 3.13 environment installed from
+`requirements-sdk-test.txt`:
+
+```sh
+uv pip install --python runtime/openhands-native/venv/bin/python -r requirements-sdk-test.txt
+OPENHANDS_SDK_PYTHON=runtime/openhands-native/venv/bin/python ./scripts/test.sh sdk
+```
+
+CI runs the root Python, SDK, and Node suites in separate jobs and publishes a
+Python coverage report. Test categories and shared fixtures are configured in
+`pyproject.toml` and `tests/conftest.py`.
+
 ### OpenHands skill catalog and native CLI
 
 The [inventory](config/openhands-skill-inventory.json) lists 141 requested workflows in seven groups.
@@ -408,7 +439,7 @@ OpenAI-compatible endpoint, set OH_BASE_URL, OH_API_KEY and OH_MODEL.
 ./scripts/openhands-native --workspace . --skill cmake "Inspect the available build presets"
 ./scripts/openhands-native --workspace . --resume SESSION_UUID --condense "Continue from the last observation"
 ./scripts/openhands-native --workspace . --context-size 8192 "Run one focused check"
-./scripts/openhands-exec --timeout 60 -- python3 -m unittest discover -s tests
+./scripts/openhands-exec --timeout 60 -- ./scripts/test.sh all
 ./scripts/openhands-inspect --help
 ~~~
 

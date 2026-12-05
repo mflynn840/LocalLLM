@@ -1,0 +1,11 @@
+dataset:
+  name: coco2017
+  root: data/coco2017
+  train_images: train2017
+  validation_images: val2017
+  train_annotations: annotations/instances_train2017.json
+  validation_annotations: annotations/instances_val2017.json
+  official_validation_is_final: true
+  download_enabled: false
+  subset_fraction: 0.01
+  calibration_count: 1024

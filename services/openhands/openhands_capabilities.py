@@ -113,7 +113,7 @@ def dependency_graph(root: Path) -> dict[str, Any]:
                 cycle = stack[stack.index(child):] + [child]
                 rotations = [tuple(cycle[i:-1] + cycle[:i] + [cycle[i]]) for i in range(len(cycle) - 1)]
                 canonical = min(rotations)
-                if canonical not in seen_cycles:
+                if canonical not in seen_cycles:  # pragma: no branch - each DFS back edge yields one simple cycle.
                     seen_cycles.add(canonical)
                     cycles.append(cycle)
         stack.pop()
@@ -487,7 +487,7 @@ def main() -> int:
             cmd = args.cmd[1:] if args.cmd[:1] == ["--"] else args.cmd
             result = benchmark(cmd, args.repeats, args.timeout)
         elif args.command == "quaternion": result = quaternion(*args.xyzw)
-        else: raise AssertionError(args.command)
+        else: raise AssertionError(args.command)  # pragma: no cover - argparse restricts command choices.
         emit(result)
         return int(args.command == "benchmark" and not result["all_passed"])
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, csv.Error) as exc:

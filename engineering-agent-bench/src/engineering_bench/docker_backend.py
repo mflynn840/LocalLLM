@@ -60,6 +60,10 @@ class DockerProcessManager(ProcessManager):
         gpu_devices: list[str] | None = None,
         devices: list[str] | None = None,
         mounts: list[ReadOnlyMount] | None = None,
+        container_environment: dict[str, str] | None = None,
+        scratch_limit_bytes: int = 134217728,
+        scratch_executable: bool = False,
+        shared_memory_bytes: int = 67108864,
     ):
         super().__init__(workspace, output)
         self.image = image
@@ -69,6 +73,12 @@ class DockerProcessManager(ProcessManager):
         self.gpu_devices = gpu_devices or []
         self.devices = devices or []
         self.mounts = mounts or []
+        self.container_environment = container_environment or {}
+        if scratch_limit_bytes <= 0 or shared_memory_bytes <= 0:
+            raise ValueError("container scratch and shared memory limits must be positive")
+        self.scratch_limit_bytes = scratch_limit_bytes
+        self.scratch_executable = scratch_executable
+        self.shared_memory_bytes = shared_memory_bytes
         self.containers: dict[int, str] = {}
         result = subprocess.run(
             ["docker", "image", "inspect", image], capture_output=True, timeout=15, check=False
@@ -117,9 +127,20 @@ class DockerProcessManager(ProcessManager):
             self.memory,
             "--cpus",
             str(self.cpus),
+            "--shm-size",
+            str(self.shared_memory_bytes),
             "--read-only",
             "--tmpfs",
-            "/tmp:rw,noexec,nosuid,size=128m",
+            "/tmp:rw,nosuid,size="
+            + str(self.scratch_limit_bytes)
+            + (",exec" if self.scratch_executable else ",noexec"),
+            "--env",
+            "HOME=/tmp",
+            *(
+                arg
+                for key, value in self.container_environment.items()
+                for arg in ("--env", f"{key}={value}")
+            ),
             *(["--env", f"BENCH_SEED={self.task_seed}"] if self.task_seed is not None else []),
             *(arg for key, value in self.agent_env.items() for arg in ("--env", f"{key}={value}")),
             "--user",
@@ -129,9 +150,9 @@ class DockerProcessManager(ProcessManager):
             *(
                 [
                     "--gpus",
-                    ('"device=' + ",".join(self.gpu_devices) + '"')
-                    if len(self.gpu_devices) > 1
-                    else "device=" + self.gpu_devices[0],
+                    "device=" + ",".join(self.gpu_devices),
+                    "--env",
+                    "NVIDIA_DRIVER_CAPABILITIES=all",
                 ]
                 if self.gpu_devices
                 else []
@@ -147,8 +168,9 @@ class DockerProcessManager(ProcessManager):
             ),
             "--workdir",
             str(Path("/workspace") / relative),
-            self.image,
+            "--entrypoint",
             "/bin/sh",
+            self.image,
             "-c",
             command,
         ]

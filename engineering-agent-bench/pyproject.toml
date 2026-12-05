@@ -17,6 +17,21 @@ python_version = "3.12"
 ignore_missing_imports = true
 [tool.hatch.build.targets.wheel]
 packages = ["src/engineering_bench"]
+
+[tool.hatch.build.targets.sdist]
+only-include = [
+  "src",
+  "configs",
+  "docs",
+  "scripts",
+  "tasks",
+  "tests",
+  "README.md",
+  "TASK_SOURCES.md",
+  "benchmark.yaml",
+  "pyproject.toml",
+  "uv.lock",
+]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 

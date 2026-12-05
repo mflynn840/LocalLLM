@@ -299,11 +299,11 @@ def compare(
 
 @app.command("evaluate")
 def evaluate_run(run_id: str, output: Path = typer.Option(ROOT / "runs")) -> None:
-    """Re-evaluate an unchanged smoke submission in a separate container."""
+    """Re-evaluate an unchanged submission using its configured independent evaluator."""
     from .artifacts import FileArtifactStore
-    from .core import TERMINAL_STATES
+    from .core import TERMINAL_STATES, Task
+    from .evaluation import evaluate as evaluate_submission
     from .scheduler import ExclusiveScheduler
-    from .smoke_evaluator import evaluate
 
     scheduler = ExclusiveScheduler(output)
     scheduler.acquire()
@@ -312,15 +312,16 @@ def evaluate_run(run_id: str, output: Path = typer.Option(ROOT / "runs")) -> Non
         record = store.get(run_id)
         if record["state"] not in TERMINAL_STATES:
             raise typer.BadParameter("run is not in a terminal state")
-        if record["task"] != "smoke":
-            raise typer.BadParameter("CLI re-evaluation is not implemented for this task")
         directory = Path(record["directory"])
         snapshot = directory / "artifacts/submission"
         if not FileArtifactStore().verify(snapshot, directory / "artifact_manifest.json"):
             raise typer.BadParameter("submission differs from its recorded manifest")
         config = yaml.safe_load((directory / "resolved_config.yaml").read_text())
-        result = evaluate(
-            snapshot, config["task"]["docker_image"], directory / ".evaluation-resources.json"
+        task = Task.model_validate(config["task"])
+        result = evaluate_submission(
+            task,
+            snapshot,
+            directory,
         )
         target = directory / "evaluation" / f"recheck-{new_id()}.json"
         target.write_text(json.dumps(result, indent=2))

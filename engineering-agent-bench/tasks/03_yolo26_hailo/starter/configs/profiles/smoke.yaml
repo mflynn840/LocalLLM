@@ -1,0 +1,6 @@
+profile:
+  name: smoke
+  max_images: 64
+  train_epochs: 1
+  compile_hef: false
+  use_hardware: false

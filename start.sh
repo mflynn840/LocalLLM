@@ -15,6 +15,7 @@ while [[ $# -gt 0 ]]; do
         *) forwarded+=("$1"); shift ;;
     esac
 done
+
 set -- "${forwarded[@]}"
 if [[ "$requested_mode" == "client" ]]; then
     exec "$ROOT/client/start.sh" "$@"
@@ -24,16 +25,16 @@ elif [[ "$requested_mode" != "backend" ]]; then
 fi
 
 if [[ -f "$ROOT/.env" ]]; then
-    bash "$ROOT/scripts/repair-env.sh" "$ROOT/.env"
+    bash "$ROOT/scripts/backend/repair-env.sh" "$ROOT/.env"
     set -a
     # shellcheck disable=SC1090
     . "$ROOT/.env"
     set +a
 fi
 
-backend="${BACKEND:-basalt}"
+backend="${BACKEND:-strata}"
 agent="${AGENT:-openhands}"
-model="${MODEL:-${DEFAULT_MODEL:-qwen3-coder-30b-a3b-heretic}}"
+model="${MODEL:-${DEFAULT_MODEL:-qwen4-35b-a3b-heretic}}"
 quant_explicit=0
 if [[ -n "${QUANT:-}" ]]; then
     quant="$QUANT"
@@ -41,7 +42,7 @@ if [[ -n "${QUANT:-}" ]]; then
 elif [[ -n "${MODEL:-}" ]]; then
     quant=""
 else
-    quant="${DEFAULT_QUANT-Q3_K_S}"
+    quant="${DEFAULT_QUANT-Q4_K_M}"
 fi
 context="${CONTEXT_SIZE_OVERRIDE:-}"
 web_search=""
@@ -54,7 +55,7 @@ Usage:
              [--model ALIAS] [--quant QUANT] [--context TOKENS]
              [--web-search|--no-web-search] [--sandbox-level restricted|read-only|read-write|full-control|project|networked]
 
-Defaults: Basalt, OpenHands, and DEFAULT_MODEL/DEFAULT_QUANT from .env.
+Defaults: Strata, OpenHands, and DEFAULT_MODEL/DEFAULT_QUANT from .env. Basalt uses IQ4_XS for Qwen4 unless --quant is set.
 Deployment mode defaults to backend. Use --mode client to start the portable local agent.
 Local web search is enabled by default; use --no-web-search to disable it.
 Sandbox defaults to OPENHANDS_SANDBOX_LEVEL from .env (full-control if unset).
@@ -116,6 +117,10 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+if [[ "$backend" == "basalt" && "$quant_explicit" == "0" && "$model" == "qwen4-35b-a3b-heretic" ]]; then
+    quant="IQ4_XS"
+fi
 
 if [[ "$agent" == "opencode" ]] && ! command -v opencode >/dev/null 2>&1; then
     echo "OpenCode CLI is not installed. Install it while online with: npm install -g @opencode/cli" >&2

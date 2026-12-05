@@ -1,0 +1,6 @@
+profile:
+  name: standard
+  max_images: 50000
+  train_epochs: 30
+  compile_hef: true
+  use_hardware: true

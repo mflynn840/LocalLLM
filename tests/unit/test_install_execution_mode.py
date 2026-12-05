@@ -1,0 +1,110 @@
+"""Filesystem-isolated tests for the OpenHands image installation script."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from tests.support import REPO_ROOT, load_repo_module
+
+
+service_dir = REPO_ROOT / "services/openhands"
+with patch.object(sys, "path", [str(service_dir), *sys.path]):
+    installer = load_repo_module("install_execution_mode_tests", "services", "openhands", "install-execution-mode.py")
+
+
+EDITOR_BEFORE = '''            # Preserve the original file's permission bits when it already exists.
+            if path.exists():
+                os.chmod(tmp_path, os.stat(path).st_mode & 0o7777)
+            Path.replace(tmp_path, path)
+if command == "create" and path.exists():
+    if path.is_dir():
+        raise EditorToolParameterInvalidError(
+            "path",
+            str(path),
+            f"Path is an existing directory: {path}",
+        )
+'''
+
+
+class InstallExecutionModeTests(unittest.TestCase):
+    @staticmethod
+    def prepare_tree(root: Path, editor_source=EDITOR_BEFORE, env_source='        "SESSION_API_KEY",\n'):
+        site, app = root / "site" / "openhands", root / "app"
+        for path in (
+            site / "agent_server", site / "tools/file_editor", site / "sdk/utils", app / "frontend",
+        ):
+            path.mkdir(parents=True, exist_ok=True)
+        (site / "agent_server/launch.py").write_text("original launch")
+        (app / "entrypoint.sh").write_text("original entrypoint")
+        (site / "tools/file_editor/editor.py").write_text(editor_source)
+        (site / "sdk/utils/command.py").write_text(env_source)
+        index = app / "frontend/index.html"
+        index.write_text("<!doctype html><head></head>")
+        return site, app, index
+
+    def run_installer(self, site, app, index=None):
+        output = io.StringIO()
+        with patch.object(installer, "SITE", site), patch.object(installer, "APP", app), \
+             patch.object(installer, "patch_launch_source", return_value="patched launch"), \
+             patch.object(installer, "patch_entrypoint", return_value="patched entrypoint"), \
+             contextlib.redirect_stdout(output):
+            installer.main()
+        return output.getvalue()
+
+    def test_installs_patches_shared_files_frontend_assets_and_secret_allowlist(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            site, app, index = self.prepare_tree(Path(tmp))
+            output = self.run_installer(site, app)
+            self.assertEqual((site / "agent_server/launch.py").read_text(), "patched launch")
+            self.assertEqual((app / "entrypoint.sh").read_text(), "patched entrypoint")
+            editor = (site / "tools/file_editor/editor.py").read_text()
+            self.assertIn("parent_stat = path.parent.stat()", editor)
+            self.assertIn("create_directory or mkdir -p", editor)
+            env_source = (site / "sdk/utils/command.py").read_text()
+            for key in ("LLM_API_KEY", "WEB_LOADER_API_KEY", "WEBUI_ADMIN_PASSWORD", "SENTRY_ACCESS_TOKEN"):
+                self.assertIn(f'"{key}"', env_source)
+            self.assertIn("local-execution-mode.css", index.read_text())
+            self.assertIn("local-model-selector.js", index.read_text())
+            self.assertTrue((site / "agent_server/local_execution.py").is_file())
+            self.assertTrue((app / "frontend/local-model-selector.js").is_file())
+            self.assertIn("Installed OpenHands", output)
+
+    def test_install_is_idempotent_and_adds_only_a_missing_model_selector(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            site, app, index = self.prepare_tree(Path(tmp))
+            index.write_text('<head><script defer src="/canvas/local-execution-mode.js"></script></head>')
+            self.run_installer(site, app)
+            text = index.read_text()
+            self.assertEqual(text.count("local-execution-mode.js"), 1)
+            self.assertEqual(text.count("local-model-selector.js"), 1)
+            updated = (site / "tools/file_editor/editor.py").read_text()
+            self.run_installer(site, app)
+            self.assertEqual((site / "tools/file_editor/editor.py").read_text(), updated)
+
+    def test_install_rejects_unknown_editor_layout_and_environment_allowlist(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            site, app, _ = self.prepare_tree(root, editor_source="unsupported editor")
+            with patch.object(installer, "SITE", site), patch.object(installer, "APP", app), \
+                 patch.object(installer, "patch_launch_source", return_value="launch"), \
+                 patch.object(installer, "patch_entrypoint", return_value="entrypoint"), \
+                 self.assertRaisesRegex(SystemExit, "Unsupported OpenHands FileEditor"):
+                installer.main()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            site, app, _ = self.prepare_tree(Path(tmp), env_source="unsupported allowlist")
+            with patch.object(installer, "SITE", site), patch.object(installer, "APP", app), \
+                 patch.object(installer, "patch_launch_source", return_value="launch"), \
+                 patch.object(installer, "patch_entrypoint", return_value="entrypoint"), \
+                 self.assertRaisesRegex(SystemExit, "Unsupported OpenHands sanitized environment"):
+                installer.main()
+
+
+if __name__ == "__main__":
+    unittest.main()

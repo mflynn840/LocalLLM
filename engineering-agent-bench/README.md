@@ -1,8 +1,8 @@
 # Engineering Agent Benchmark Harness
 
-This repository is an evolving benchmark harness for engineering agents. The imported robotics, CAD, YOLO/Hailo, debugging, and factory-game task specifications are **drafts**; no implementation of those five tasks is supplied. The deterministic smoke task exercises the implemented path without a model server or accelerator.
+This repository is an engineering-agent benchmark harness with five task packages based on the supplied robotics, CAD, YOLO/Hailo, debugging, and factory-game source material. Each package includes a runnable starter, public checklist, contract tests, independent evaluator, and YAML scoring rubric. The deterministic smoke task exercises the harness without a model server or accelerator.
 
-The harness remains **pre-production**. Docker and evaluator isolation have been tested for the smoke workflow, but complete resource attribution, hardened VM isolation, comprehensive execution and evaluation backends, and several reporting and scheduling requirements remain open. See [limitations](docs/reproducibility.md) before relying on results.
+Task-package readiness and runtime readiness are separate. The software-only debugging and game checks can run with the supplied local images; CAD physical fit and printability still need a real print review; YOLO/Hailo needs private vendor packages and a Hailo-8 device. Robotics is configured for the official Isaac Lab 3.0 container and NVIDIA GPU path; use the reproducible setup and verification scripts under `tasks/01_robotics_isaac/environment/` after accepting NVIDIA's terms. See [limitations](docs/reproducibility.md) before comparing results.
 
 ## Install and smoke test
 
@@ -11,7 +11,7 @@ Requires Python 3.12, [uv](https://docs.astral.sh/uv/), and a working Docker dae
 ```bash
 cd /home/michael/AI/LocalLLM/engineering-agent-bench
 uv sync --extra dev
-docker pull python:3.12-slim
+tasks/00_smoke_test/environment/setup.sh
 uv run bench environment doctor
 uv run bench tasks list
 uv run bench tasks validate smoke
@@ -51,7 +51,7 @@ The native agent has workspace file tools, command execution, and background-pro
 
 Docker runs use a size-limited tmpfs workspace volume, non-root host UID, read-only container root, dropped capabilities, no-new-privileges, a PID limit, CPU and memory limits, and no network by default. No Docker socket is mounted. Task authors can explicitly permit networking, devices, GPUs, and read-only dataset mounts; these choices widen access. Agent containers are removed before snapshotting. The smoke verifier runs submitted Python in separate network-disabled containers with a read-only submission; expected outputs and verifier files stay on the host. Docker shares the host kernel: use a hardened VM or other stronger boundary for hostile workloads. Docker daemon access itself is privileged.
 
-`--backend local` runs commands and the smoke evaluator with the user's host permissions and network access. It is **only for trusted workloads** and cannot protect private evaluators or other files. File-tool path checks alone do not constrain shell commands. The Docker workspace volume has a hard size limit and command logs have per-process caps; separate container scratch tmpfs, snapshots, monitoring files, and reports are not included in a single total disk quota. The local backend has no hard workspace quota. Review [architecture](docs/architecture.md) and [reproducibility and limitations](docs/reproducibility.md).
+`--backend local` runs commands and the smoke evaluator with the user's host permissions and network access. It is **only for trusted workloads** and cannot protect private evaluators or other files. File-tool path checks alone do not constrain shell commands. The Docker workspace volume has a hard size limit and command logs have per-process caps; separate container scratch tmpfs, snapshots, monitoring files, and reports are not included in a single total disk quota. The local backend has no hard workspace quota. Vendor simulators and accelerator passthrough increase the trusted computing base; use only environments whose licenses and hardware you control. Review [architecture](docs/architecture.md) and [reproducibility and limitations](docs/reproducibility.md).
 
 ## Development checks
 
@@ -63,4 +63,6 @@ uv run ruff format --check src tests
 uv run mypy src
 ```
 
-See [supervision and reprompting](docs/supervision.md), [task authoring](docs/task_authoring.md), [model adapters](docs/model_adapters.md), [agent adapters](docs/agent_adapters.md), [evaluation](docs/evaluation.md), and [task sources](TASK_SOURCES.md).
+See [benchmarking a model](docs/benchmarking.md), [supervision and reprompting](docs/supervision.md), [task authoring](docs/task_authoring.md), [model adapters](docs/model_adapters.md), [agent adapters](docs/agent_adapters.md), [evaluation](docs/evaluation.md), [reproducible environments](docs/environments.md), and [task sources](TASK_SOURCES.md).
+
+Prepare the task images with the checked-in [environment setup guide](docs/environments.md). Images and private vendor packages stay outside Git; every downloadable base image is pinned and each setup has a shell script.

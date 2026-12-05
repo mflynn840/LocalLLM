@@ -26,7 +26,7 @@ Observed installations on 2026-12-01:
 | SearXNG | Running image snapshot | AGPL-3.0-or-later; searxng/searxng | Search terms reach configured public engines; pages are untrusted input. |
 
 `config/openhands-native-requirements.lock` pins all 180 distributions observed
-in the verified native Python 3.13 environment. `scripts/audit-openhands-runtime.py`
+in the verified native Python 3.13 environment. `scripts/openhands/audit-openhands-runtime.py`
 exports their installed versions, declared licenses and upstream URLs without
 credentials. The npm/provider snapshot and image build evidence are in
 `runtime/phase7/`. Existing mutable service image tags, ranged requirements,

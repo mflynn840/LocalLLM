@@ -52,7 +52,7 @@ EOF
 chmod 600 .env
 unset api_key local_key
 
-bash "$ROOT/../scripts/openhands-host-terminal.sh" "$ROOT/workspace" start
+bash "$ROOT/../scripts/openhands/openhands-host-terminal.sh" "$ROOT/workspace" start
 
 docker compose --env-file .env -f compose.yaml up -d --wait
 docker compose --env-file .env -f compose.yaml exec -T openhands python - <<'PY'

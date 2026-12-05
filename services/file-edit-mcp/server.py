@@ -22,6 +22,9 @@ from pydantic import BaseModel
 MAX_FILE_BYTES = 2_000_000
 MAX_READ_LINES = 300
 REVISION_LENGTH = 12
+MAX_SEARCH_FILES = 10_000
+MAX_BULK_FILES = 50
+MAX_BULK_INPUT_BYTES = 20_000_000
 WORKSPACE_ROOT = Path(os.environ.get("OPENHANDS_WORKSPACE_PATH", "/projects"))
 ALLOWED_ROOTS = (Path("/projects"), WORKSPACE_ROOT)
 SENSITIVE_NAMES = {".env", ".npmrc", "id_rsa", "id_ed25519", "credentials.json"}
@@ -68,8 +71,6 @@ def find_text_spans(text: str, old_text: str, ignore_whitespace: bool) -> list[t
 
     source_lines = text.splitlines(keepends=True)
     query_lines = old_text.splitlines(keepends=True)
-    if not query_lines:
-        return []
 
     def normalize(line: str) -> str:
         return re.sub(r"[ \t]+", " ", line.rstrip("\r\n").strip())
@@ -225,7 +226,11 @@ def search_files(root: str, query: str, pattern: str = "**/*", max_results: int 
             candidate = Path(current) / name
             # Do not follow a workspace symlink to a file outside the allowed
             # roots (or to a credential file under a different name).
-            if candidate.is_symlink():
+            try:
+                is_symlink = candidate.is_symlink()
+            except OSError:
+                continue
+            if is_symlink:
                 continue
             if candidate.name in SENSITIVE_NAMES or candidate.suffix.lower() in SENSITIVE_SUFFIXES:
                 continue
@@ -233,8 +238,12 @@ def search_files(root: str, query: str, pattern: str = "**/*", max_results: int 
             if not (rel.match(pattern) or (pattern.startswith("**/") and rel.match(pattern[3:]))):
                 continue
             scanned += 1
-            if scanned > 10000:
-                return json.dumps({"results": found, "truncated": True, "error": "Scan limit of 10,000 files reached; narrow the pattern."}, ensure_ascii=False)
+            if scanned > MAX_SEARCH_FILES:
+                return json.dumps({
+                    "results": found,
+                    "truncated": True,
+                    "error": f"Scan limit of {MAX_SEARCH_FILES:,} files reached; narrow the pattern.",
+                }, ensure_ascii=False)
             try:
                 if candidate.stat().st_size > MAX_FILE_BYTES:
                     continue
@@ -421,8 +430,8 @@ def bulk_edit(edits: list[FileTextEdit]) -> str:
     """
     if not edits:
         raise ValueError("Provide at least one edit.")
-    if len(edits) > 50:
-        raise ValueError("A bulk_edit request can include at most 50 files.")
+    if len(edits) > MAX_BULK_FILES:
+        raise ValueError(f"A bulk_edit request can include at most {MAX_BULK_FILES} files.")
 
     prepared = []
     seen = set()
@@ -436,7 +445,7 @@ def bulk_edit(edits: list[FileTextEdit]) -> str:
             raise ValueError(f"Not an existing regular file: {target}")
         raw, text, _ = load_text(target)
         total_size += len(raw)
-        if total_size > 20_000_000:
+        if total_size > MAX_BULK_INPUT_BYTES:
             raise ValueError("Combined bulk edit input exceeds 20 MB.")
         actual_hash = hashlib.sha256(raw).hexdigest()
         if not matches_revision(edit.expected_sha256, actual_hash):
@@ -564,6 +573,8 @@ def create_file(path: str, content: str) -> str:
 def create_directory(path: str) -> str:
     """Create a directory and any missing parents inside the project workspace."""
     target = resolve_allowed_path(path)
+    if target.exists() and not target.is_dir():
+        raise ValueError(f"Path exists and is not a directory: {target}")
     missing = []
     cursor = target
     while not cursor.exists():
@@ -571,8 +582,6 @@ def create_directory(path: str) -> str:
         cursor = cursor.parent
     owner = cursor.stat()
     target.mkdir(parents=True, exist_ok=True)
-    if not target.is_dir():
-        raise ValueError(f"Path exists and is not a directory: {target}")
     for directory in missing:
         if os.geteuid() == 0:
             os.chown(directory, owner.st_uid, owner.st_gid)

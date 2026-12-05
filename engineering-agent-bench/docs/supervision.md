@@ -20,6 +20,7 @@ The imported `private_evaluation/` checklists and debugging answer key are inten
 uv run bench run --task smoke --model fake --supervisor checklist
 # Equivalent custom configuration:
 uv run bench run --task smoke --model fake --supervisor path/to/supervisor.yaml
+uv run bench experiment run configs/experiments/supervised_smoke.yaml
 ```
 
 ## Model reviewer
@@ -54,14 +55,17 @@ supervisor:
   manual_wait_seconds: 300
 ```
 
-Start a run with `--supervisor manual`. The CLI prints the run ID as soon as it is created. When the agent attempts to finish, inspect `runs/RUN_ID/supervisor/request.json` and the public run logs, then respond from another terminal:
+Start a run with `--supervisor manual`. The CLI prints the run ID as soon as it is created. When the agent attempts to finish, inspect the request with the CLI or read `runs/RUN_ID/supervisor/request.json` and the public run logs, then respond from another terminal:
 
 ```bash
+uv run bench run review RUN_ID
 uv run bench run supervise RUN_ID --message 'Continue by testing and fixing the remaining requirements.'
 # Or accept the current submission for independent evaluation:
 uv run bench run supervise RUN_ID --finish
 ```
 
 Exactly one of `--message` or `--finish` is required. A review waits for at most the smaller of `manual_wait_seconds` and the remaining agent wall time. Cancellation is supported. An unanswered review fails or times out and preserves partial work; conversation resumption after an interruption is not supported. Do not put credentials in review messages.
+
+The request file includes bounded, redacted public task-prompt and final-response excerpts, checklist content when configured, truncation flags, and recent tool names and success states. Use the run workspace and logs for additional context.
 
 External agents are restarted after a reprompt. The instruction is written to `SUPERVISOR_FEEDBACK.md` in their workspace and `BENCH_SUPERVISOR_FEEDBACK` names that file. Configure `resume_command` in the agent YAML if the external CLI supports resuming its session; otherwise the original command runs again and must read the feedback file. External-agent internal telemetry remains unavailable, and such runs require a productivity profile.

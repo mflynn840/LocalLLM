@@ -115,9 +115,18 @@ class Supervisor:
                 json.dumps(
                     {
                         "request_id": request_id,
+                        "task_prompt": prompt[: config.max_feedback_chars],
+                        "task_prompt_truncated": len(prompt) > config.max_feedback_chars,
                         "final_response": final[: config.max_feedback_chars],
                         "final_response_truncated": len(final) > config.max_feedback_chars,
                         "checklist": checklist[: config.max_feedback_chars] if checklist else None,
+                        "checklist_truncated": bool(
+                            checklist and len(checklist) > config.max_feedback_chars
+                        ),
+                        "recent_tools": [
+                            {"name": item.get("name"), "success": item.get("success")}
+                            for item in trace[-8:]
+                        ],
                     },
                     indent=2,
                 )
@@ -195,7 +204,7 @@ class Supervisor:
                 if source not in ("server", "estimate"):
                     raise ValueError("supervisor backend must label usage as server or estimate")
                 self.usage_sources.add(source)
-            except Exception:  # noqa: BLE001 - missing usage makes accounting incomplete
+            except Exception:
                 self.token_counts_complete = False
                 raise
             self.input_tokens += usage.prompt_tokens

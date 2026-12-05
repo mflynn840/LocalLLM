@@ -78,6 +78,23 @@ def test_path_traversal_and_symlink_escape(tmp_path):
             safe_path(root, candidate)
 
 
+def test_container_environment_requires_explicit_nonsecret_acceptance(monkeypatch):
+    from engineering_bench.core import validate
+
+    task = trusted_smoke().model_copy(update={"container_environment": ["ACCEPT_EULA"]})
+    monkeypatch.delenv("ACCEPT_EULA", raising=False)
+    assert "required host environment variable is missing: ACCEPT_EULA" in validate(task)
+    monkeypatch.setenv("ACCEPT_EULA", "N")
+    assert any("must be set to Y" in error for error in validate(task))
+    monkeypatch.setenv("ACCEPT_EULA", "Y")
+    assert not any("ACCEPT_EULA" in error for error in validate(task))
+
+    credential_task = trusted_smoke().model_copy(
+        update={"container_environment": ["OPENAI_API_KEY"]}
+    )
+    assert any("credentials cannot be forwarded" in error for error in validate(credential_task))
+
+
 def test_process_status_and_cleanup(tmp_path):
     manager = ProcessManager(tmp_path, tmp_path / "logs")
     pid = manager.start("printf hello; sleep 30")
@@ -380,6 +397,52 @@ def test_weighted_scoring_partial_credit_and_gate():
         Criterion(
             id="bad", description="bad", weight=1, max_points=1, awarded_points=2, status="pass"
         )
+
+
+def test_unverified_criteria_are_not_reported_as_zero_quality():
+    from engineering_bench.scoring import Criterion, score
+
+    result = score(
+        [
+            Criterion(
+                id="measured",
+                description="Measured behavior",
+                weight=2,
+                max_points=1,
+                awarded_points=1,
+                status="pass",
+            ),
+            Criterion(
+                id="hardware",
+                description="Physical device",
+                weight=1,
+                max_points=1,
+                awarded_points=0,
+                status="unverified",
+                gate=True,
+            ),
+        ]
+    )
+    assert result["score"] == 100
+    assert result["verification_coverage"] == pytest.approx(200 / 3)
+    assert result["acceptance_passed"] is False
+    assert result["unverified_gates"] == ["hardware"]
+    assert result["unverified_criteria"] == ["hardware"]
+
+    only_unverified = score(
+        [
+            Criterion(
+                id="human",
+                description="Visual review",
+                weight=1,
+                max_points=1,
+                awarded_points=0,
+                status="unverified",
+            )
+        ]
+    )
+    assert only_unverified["score"] is None
+    assert only_unverified["verification_coverage"] == 0
 
 
 def test_known_credential_redacted_from_agent_logs(tmp_path, monkeypatch):
@@ -711,7 +774,18 @@ def test_docker_readonly_dataset_and_process_cleanup(tmp_path):
 
 
 def test_model_and_evaluator_plugins_are_selected(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
     from engineering_bench import evaluation, inference, plugins
+
+    def available_plugins(*, group, name=None):
+        if group == "engineering_bench.evaluators" and name == "custom":
+            return [SimpleNamespace(name="custom")]
+        if group == "engineering_bench.tools":
+            return []
+        return []
+
+    monkeypatch.setattr("importlib.metadata.entry_points", available_plugins)
 
     def backend(model, messages, tools, remaining, token_limit):
         return {
@@ -734,7 +808,20 @@ def test_model_and_evaluator_plugins_are_selected(tmp_path, monkeypatch):
 
 
 def test_execution_backend_plugin_is_selected(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
     from engineering_bench import evaluation, execution, plugins
+
+    def available_plugins(*, group, name=None):
+        if group == "engineering_bench.evaluators" and name == "custom":
+            return [SimpleNamespace(name="custom")]
+        if group == "engineering_bench.executors" and name == "plugin":
+            return [SimpleNamespace(name="plugin")]
+        if group == "engineering_bench.tools":
+            return []
+        return []
+
+    monkeypatch.setattr("importlib.metadata.entry_points", available_plugins)
 
     class Backend:
         def validate(self, task):
@@ -931,6 +1018,8 @@ def test_evaluator_bounds_untrusted_output(tmp_path):
 
 
 def test_task_rubric_applies_weights_and_gates(tmp_path, monkeypatch):
+    import importlib.metadata
+
     from engineering_bench import evaluation
     from engineering_bench.core import RubricCriterion
 
@@ -941,6 +1030,16 @@ def test_task_rubric_applies_weights_and_gates(tmp_path, monkeypatch):
             lambda task, snapshot, directory: {
                 "criteria": [{"id": "a", "awarded_points": 0.5}, {"id": "b", "passed": True}]
             }
+        ),
+    )
+    monkeypatch.setattr(
+        importlib.metadata,
+        "entry_points",
+        lambda **kwargs: (
+            [object()]
+            if kwargs.get("group") == "engineering_bench.evaluators"
+            and kwargs.get("name") == "rubric"
+            else []
         ),
     )
     task = trusted_smoke().model_copy(
@@ -1256,7 +1355,10 @@ def test_manual_supervisor_reprompts_and_finishes(tmp_path, monkeypatch):
         else:
             pytest.fail("manual review was not requested")
         folder = tmp_path / ids[0]
-        first = json.loads((folder / "supervisor/request.json").read_text())["request_id"]
+        first_request = json.loads((folder / "supervisor/request.json").read_text())
+        first = first_request["request_id"]
+        assert "task_prompt" in first_request
+        assert "recent_tools" in first_request
         submit_manual(folder, "Continue by repairing report.py.", False)
         for _ in range(300):
             request_path = folder / "supervisor/request.json"
@@ -1420,6 +1522,9 @@ def test_supervisor_failure_is_recorded_without_discarding_artifacts(tmp_path, m
     summary = json.loads((tmp_path / run_id / "metrics/summary.json").read_text())
     assert summary["failure_category"] == "supervisor"
     assert summary["supervisor_token_counts_complete"] is False
+    assert summary["supervisor_input_tokens"] is None
+    assert summary["supervisor_generated_tokens"] is None
+    assert summary["supervisor_token_source"] is None
     assert (tmp_path / run_id / "artifact_manifest.json").exists()
     assert (tmp_path / run_id / "evaluation/scores.json").exists()
 

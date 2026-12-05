@@ -1,0 +1,267 @@
+import os
+import json
+import runpy
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from urllib.error import HTTPError
+from unittest.mock import Mock, patch
+from io import BytesIO
+from tests.support import load_repo_module
+
+
+mcp = load_repo_module(
+    "configure_openhands_mcp", "scripts", "openhands", "configure-openhands-mcp.py"
+)
+
+
+class MCPConfigurationTests(unittest.TestCase):
+    def test_optional_failure_disables_existing_server_and_continues(self):
+        with patch.object(mcp, "save_server", side_effect=mcp.MCPUnavailable("offline")), \
+             patch.object(mcp, "persist_server") as disable:
+            mcp.save_optional_server("optional", {"transport": "stdio"})
+        disable.assert_called_once_with("optional", {"transport": "stdio", "enabled": False})
+
+    def test_configuration_api_failure_is_not_suppressed(self):
+        with patch.object(mcp, "save_server", side_effect=RuntimeError("API failure")), \
+             patch.object(mcp, "persist_server") as disable:
+            with self.assertRaisesRegex(RuntimeError, "API failure"):
+                mcp.save_optional_server("optional", {"transport": "stdio"})
+        disable.assert_not_called()
+
+    def test_server_failure_does_not_log_provider_error_or_secrets(self):
+        with patch.object(mcp, "request_json", return_value={"ok": False, "error": "secret-token"}):
+            with self.assertRaises(mcp.MCPUnavailable) as error:
+                mcp.test_server("example", {"transport": "stdio"})
+        self.assertNotIn("secret-token", str(error.exception))
+
+    def test_duplicate_manifest_ids_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            executable = root / "server"
+            executable.touch()
+            manifest = root / "manifest.json"
+            manifest.write_text(json.dumps([{"id": "x", "command": str(executable)}] * 2))
+            with patch.object(mcp, "MCP_MANIFEST", manifest), patch.object(mcp, "NPM_BIN_DIR", root):
+                with self.assertRaisesRegex(RuntimeError, "duplicate"):
+                    mcp.load_installed_servers()
+
+    def test_invalid_manifest_fails_before_settings_change(self):
+        with patch.object(mcp, "load_installed_servers", side_effect=RuntimeError("invalid")), \
+             patch.object(mcp, "save_server") as save:
+            with self.assertRaisesRegex(RuntimeError, "invalid"):
+                mcp.configure()
+        save.assert_not_called()
+
+    def test_serena_enables_python_only_for_empty_language_configuration(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".serena").mkdir()
+            (root / ".serena/project.yml").write_text("language_servers: []\n")
+            local = root / ".serena/project.local.yml"
+            local.write_text("encoding: utf-8\n")
+            mcp.ensure_serena_python_project(Path("/unused/serena"), root)
+            self.assertIn("python", local.read_text())
+            self.assertIn("encoding", local.read_text())
+            local.write_text("language_servers: [rust]\n")
+            mcp.ensure_serena_python_project(Path("/unused/serena"), root)
+            self.assertEqual(local.read_text(), "language_servers: [rust]\n")
+
+    def test_session_headers_reads_environment_or_private_key_file(self):
+        with patch.dict(os.environ, {"SESSION_API_KEY": " env-key \n"}):
+            self.assertEqual(mcp.session_headers(), {"X-Session-API-Key": "env-key"})
+        with tempfile.TemporaryDirectory() as tmp:
+            key_file = Path(tmp) / "api-key.txt"
+            key_file.write_text("file-key\n")
+            with patch.dict(os.environ, {}, clear=True), patch.object(mcp, "SESSION_KEY_PATH", key_file):
+                self.assertEqual(mcp.session_headers(), {"X-Session-API-Key": "file-key"})
+        with patch.dict(os.environ, {}, clear=True), patch.object(mcp, "SESSION_KEY_PATH", Path("/missing/key")):
+            with self.assertRaisesRegex(RuntimeError, "SESSION_API_KEY is unavailable"):
+                mcp.session_headers()
+
+    def test_request_json_sets_headers_and_sanitizes_http_errors(self):
+        payload = {"enabled": True}
+        response = BytesIO(b'{"ok": true}')
+        with patch.object(mcp, "session_headers", return_value={"X-Session-API-Key": "key"}), \
+             patch.object(mcp.urllib.request, "urlopen", return_value=response) as urlopen:
+            self.assertEqual(mcp.request_json("/api/test", method="PATCH", payload=payload), {"ok": True})
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.method, "PATCH")
+        self.assertEqual(json.loads(request.data), payload)
+        self.assertEqual(request.get_header("Content-type"), "application/json")
+        error = HTTPError("http://local", 503, "private endpoint", {}, None)
+        with patch.object(mcp, "session_headers", return_value={}), \
+             patch.object(mcp.urllib.request, "urlopen", side_effect=error):
+            with self.assertRaisesRegex(RuntimeError, "HTTP 503") as caught:
+                mcp.request_json("/api/secret", method="GET")
+        self.assertNotIn("private endpoint", str(caught.exception))
+
+    def test_current_servers_uses_the_settings_mcp_configuration(self):
+        with patch.object(mcp, "request_json", return_value={"agent_settings": {"mcp_config": {"one": {}}}}):
+            self.assertEqual(mcp.current_servers(), {"one": {}})
+        with patch.object(mcp, "request_json", return_value={}):
+            self.assertEqual(mcp.current_servers(), {})
+
+    def test_save_server_tests_the_provider_then_persists_and_reports_tools(self):
+        with patch.object(mcp, "test_server", return_value=["one", "two"]) as test_server, \
+             patch.object(mcp, "persist_server") as persist:
+            mcp.save_server("local", {"transport": "stdio"})
+        test_server.assert_called_once_with("local", {"transport": "stdio"}, wait=False)
+        persist.assert_called_once_with("local", {"transport": "stdio"})
+
+    def test_server_testing_retries_remote_and_persists_existing_or_new_configs(self):
+        with patch.object(mcp, "request_json", side_effect=[{"ok": False}, {"ok": True, "tools": ["one"]}]) as request, \
+             patch.object(mcp.time, "sleep") as sleep:
+            self.assertEqual(mcp.test_server("remote", {"transport": "streamable-http", "timeout": 30}, wait=True), ["one"])
+        self.assertEqual(request.call_count, 2)
+        self.assertEqual(request.call_args.kwargs["payload"]["server"]["type"], "streamable-http")
+        sleep.assert_called_once_with(1)
+
+        with patch.object(mcp, "current_servers", return_value={"name/with space": {}}), \
+             patch.object(mcp, "request_json") as request:
+            mcp.persist_server("name/with space", {"enabled": True})
+        self.assertEqual(request.call_args.args[0], "/api/settings/mcp/name%2Fwith%20space")
+        self.assertEqual(request.call_args.kwargs["method"], "PATCH")
+        with patch.object(mcp, "current_servers", return_value={}), patch.object(mcp, "request_json") as request:
+            mcp.persist_server("fresh", {"enabled": True})
+        self.assertEqual(request.call_args.kwargs["method"], "POST")
+
+    def test_enabled_server_changes_are_skipped_when_missing(self):
+        with patch.object(mcp, "current_servers", return_value={}), patch.object(mcp, "request_json") as request:
+            mcp.set_enabled("optional", False)
+        request.assert_not_called()
+        with patch.object(mcp, "current_servers", return_value={"optional/name": {}}), patch.object(mcp, "request_json") as request:
+            mcp.set_enabled("optional/name", True)
+        self.assertEqual(request.call_args.args[0], "/api/settings/mcp/optional%2Fname")
+
+    def test_serena_project_creation_and_empty_base_configuration(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def create_project(_argv, **_kwargs):
+                project = root / ".serena/project.yml"
+                project.parent.mkdir(parents=True, exist_ok=True)
+                project.write_text("language_servers: []\n")
+
+            with patch.object(mcp.subprocess, "run", side_effect=create_project) as run:
+                mcp.ensure_serena_python_project(Path("/serena"), root)
+            run.assert_called_once()
+            self.assertIn("python", (root / ".serena/project.local.yml").read_text())
+
+            (root / ".serena/project.yml").write_text("language_servers: []\n")
+            local = root / ".serena/project.local.yml"
+            with patch.object(mcp.subprocess, "run") as run:
+                mcp.ensure_serena_python_project(Path("/serena"), root)
+            run.assert_not_called()
+            self.assertIn("python", local.read_text())
+
+    def test_installed_manifest_validates_records_and_returns_executable_specs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            binary_dir = root / "npm/bin"
+            binary_dir.mkdir(parents=True)
+            executable = binary_dir / "server"
+            executable.touch()
+            manifest = root / "manifest.json"
+            with patch.object(mcp, "MCP_MANIFEST", manifest), patch.object(mcp, "NPM_BIN_DIR", binary_dir):
+                self.assertEqual(mcp.load_installed_servers(), [])
+                manifest.write_text("{}")
+                with self.assertRaisesRegex(RuntimeError, "must contain a list"):
+                    mcp.load_installed_servers()
+                manifest.write_text(json.dumps(["bad entry"]))
+                with self.assertRaisesRegex(RuntimeError, "invalid entry"):
+                    mcp.load_installed_servers()
+                for record, message in (
+                    ({"id": "BAD", "command": str(executable)}, "invalid server ID"),
+                    ({"id": "local-memory", "command": str(executable)}, "duplicate or reserved"),
+                    ({"id": "good", "command": str(executable), "args": "bad"}, "entry good is invalid"),
+                    ({"id": "good", "command": "relative", "args": []}, "missing or outside"),
+                ):
+                    manifest.write_text(json.dumps([record]))
+                    with self.subTest(record=record), self.assertRaisesRegex(RuntimeError, message):
+                        mcp.load_installed_servers()
+                manifest.write_text(json.dumps([{"id": "good", "command": str(executable), "args": ["--flag"], "package": "pkg@1"}]))
+                loaded = mcp.load_installed_servers()
+        self.assertEqual(loaded[0]["id"], "good")
+        self.assertEqual(loaded[0]["server"]["args"], ["--flag"])
+        self.assertEqual(loaded[0]["server"]["description"], "pkg@1")
+
+    def test_configure_respects_search_serena_and_installed_playwright_options(self):
+        installed = [
+            {"id": "npm-playwright-mcp", "server": {"args": ["serve"], "transport": "stdio"}},
+            {"id": "example", "server": {"args": ["run"], "transport": "stdio"}},
+        ]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(mcp, "load_installed_servers", return_value=installed), \
+             patch.object(mcp, "PYTHON_BIN_DIR", Path(tmp)), patch.dict(os.environ, {"OPENHANDS_WEB_SEARCH_MCP_ENABLED": "false"}), \
+             patch.object(mcp, "save_server") as save, patch.object(mcp, "save_optional_server") as optional, \
+             patch.object(mcp, "set_enabled") as set_enabled, patch.object(mcp, "configure_stack_addons"):
+            mcp.configure()
+        self.assertTrue(any(call.args[0] == "local-memory" for call in save.call_args_list))
+        self.assertTrue(any(call.args[0] == "local-file-edit" for call in save.call_args_list))
+        self.assertTrue(any(call.args[0] == "local-repo-context" for call in save.call_args_list))
+        self.assertTrue(any(call.args[0] == "context7" for call in save.call_args_list))
+        set_enabled.assert_any_call("local-web-search", False)
+        set_enabled.assert_any_call("serena", False)
+        self.assertIn(
+            ["serve", "--config", "/opt/agent-canvas/playwright-mcp.json", "--headless"],
+            [call.args[1]["args"] for call in optional.call_args_list],
+        )
+        self.assertIn(["run"], [call.args[1]["args"] for call in optional.call_args_list])
+
+    def test_configure_runs_with_search_and_serena_enabled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            serena = root / "serena"
+            serena.touch()
+            with patch.object(mcp, "load_installed_servers", return_value=[]), \
+                 patch.object(mcp, "PYTHON_BIN_DIR", root), patch.dict(os.environ, {"OPENHANDS_WEB_SEARCH_MCP_ENABLED": "yes"}), \
+                 patch.object(mcp, "ensure_serena_python_project") as prepare, \
+                 patch.object(mcp, "save_server") as save, patch.object(mcp, "save_optional_server") as optional, \
+                 patch.object(mcp, "set_enabled"), patch.object(mcp, "configure_stack_addons"):
+                mcp.configure()
+        prepare.assert_called_once_with(serena)
+        self.assertTrue(any(call.args[0] == "serena" for call in save.call_args_list))
+        self.assertTrue(any(call.args[0] == "local-web-search" for call in optional.call_args_list))
+
+    def test_stack_addons_configures_available_local_servers_and_optional_remotes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("arxiv-mcp-server", "mlflow", "postgres-mcp"):
+                (root / name).touch()
+            home = root / "home"
+            with patch.object(mcp, "PYTHON_BIN_DIR", root), patch.object(mcp.Path, "home", return_value=home), \
+                 patch.dict(os.environ, {"OPENHANDS_POSTGRES_URI": "postgresql://readonly", "OPENHANDS_GITHUB_TOKEN": "gh", "OPENHANDS_SENTRY_TOKEN": "sentry"}), \
+                 patch.object(mcp, "save_optional_server") as optional, patch.object(mcp, "persist_server") as persist:
+                mcp.configure_stack_addons()
+            self.assertTrue((home / ".openhands/mlflow").is_dir())
+        self.assertEqual(optional.call_count, 5)
+        self.assertEqual(persist.call_count, 0)
+
+    def test_stack_addons_disables_missing_credentials_and_binaries(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(mcp, "PYTHON_BIN_DIR", Path(tmp)), \
+             patch.dict(os.environ, {}, clear=True), patch.object(mcp, "save_optional_server") as optional, \
+             patch.object(mcp, "persist_server") as persist:
+            mcp.configure_stack_addons()
+        optional.assert_not_called()
+        self.assertEqual(persist.call_count, 5)
+
+    def test_script_entrypoint_calls_configure_with_external_api_mocked(self):
+        def fake_urlopen(request, timeout):
+            if request.full_url.endswith("/api/settings"):
+                response = {"agent_settings": {"mcp_config": {}}}
+            elif request.full_url.endswith("/api/mcp/test"):
+                response = {"ok": True, "tools": ["mock-tool"]}
+            else:
+                response = {}
+            return BytesIO(json.dumps(response).encode())
+
+        with patch.dict(os.environ, {"SESSION_API_KEY": "test-key"}, clear=True), \
+             patch.object(mcp.Path, "exists", return_value=False), patch.object(mcp.Path, "is_file", return_value=False), \
+             patch.object(mcp.urllib.request, "urlopen", side_effect=fake_urlopen), \
+             patch.object(sys, "argv", [str(mcp.__file__)]):
+            runpy.run_path(str(mcp.__file__), run_name="__main__")
+
+
+if __name__ == "__main__":
+    unittest.main()

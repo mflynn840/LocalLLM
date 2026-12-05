@@ -23,6 +23,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from .supervisor_config import SupervisorConfig
 
 ROOT = Path(__file__).resolve().parents[2]
+DOCKER_HELPER_IMAGE = (
+    "python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"
+)
 
 
 class State(StrEnum):
@@ -107,6 +110,9 @@ class Task(BaseModel):
     network_policy: Literal["none", "allowed"] = "none"
     cpu_cores: float = Field(default=2, gt=0)
     memory_limit: str = Field(default="1g", pattern=r"^[1-9][0-9]*[kKmMgG]$")
+    scratch_limit_bytes: int = Field(default=134217728, gt=0)
+    scratch_executable: bool = False
+    shared_memory_bytes: int = Field(default=67108864, gt=0)
     gpu_devices: list[str] = []
     device_paths: list[str] = []
     read_only_mounts: list[ReadOnlyMount] = []
@@ -123,6 +129,9 @@ class Task(BaseModel):
     benchmark_mode: Literal["capability", "productivity"] = "capability"
     execution_backend: str = Field(default="docker", pattern=r"^[a-zA-Z0-9_-]+$")
     docker_image: str = "python:3.12-slim"
+    evaluator_image: str | None = None
+    container_environment: list[str] = Field(default_factory=list)
+    container_environment_values: dict[str, str] = Field(default_factory=dict)
     path: Path = Path(".")
 
 
@@ -234,6 +243,19 @@ def validate(task: Task) -> list[str]:
             errors.append(f"invalid artifact path: {artifact}")
     if task.evaluator == "smoke" and task.evaluator_config:
         errors.append("the smoke evaluator does not support evaluator_config")
+    built_in_evaluators = {
+        "smoke",
+        "multifile_debugging",
+        "parametric_cad",
+        "robotics_navigation",
+        "yolo26_hailo",
+        "factory_game",
+    }
+    if task.evaluator and task.evaluator not in built_in_evaluators:
+        from importlib.metadata import entry_points
+
+        if not list(entry_points(group="engineering_bench.evaluators", name=task.evaluator)):
+            errors.append(f"independent evaluator is not installed: {task.evaluator}")
     for asset in task.required_assets:
         try:
             path = safe_path(task.path / "assets", asset)
@@ -242,20 +264,26 @@ def validate(task: Task) -> list[str]:
         except ValueError:
             errors.append(f"invalid asset path: {asset}")
     if task.execution_backend == "docker":
-        try:
-            image_check = subprocess.run(
-                ["docker", "image", "inspect", task.docker_image],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=10,
-                check=False,
-            )
-            image_available = image_check.returncode == 0
-        except (OSError, subprocess.SubprocessError):
-            image_available = False
-        if not image_available:
-            errors.append(f"Docker image or daemon unavailable: {task.docker_image}")
-        if image_available:
+        images = [task.docker_image]
+        images.append(DOCKER_HELPER_IMAGE)
+        if task.evaluator_image:
+            images.append(task.evaluator_image)
+        available_images: dict[str, bool] = {}
+        for image in dict.fromkeys(images):
+            try:
+                image_check = subprocess.run(
+                    ["docker", "image", "inspect", image],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=10,
+                    check=False,
+                )
+                available_images[image] = image_check.returncode == 0
+            except (OSError, subprocess.SubprocessError):
+                available_images[image] = False
+            if not available_images[image]:
+                errors.append(f"Docker image or daemon unavailable: {image}")
+        if available_images.get(task.docker_image):
             for dependency in task.dependencies:
                 try:
                     check = subprocess.run(
@@ -303,6 +331,28 @@ def validate(task: Task) -> list[str]:
             errors.extend(backend.validate(task))
         except (ValueError, AttributeError) as exc:
             errors.append(f"execution backend unavailable or invalid: {exc}")
+    for name in task.container_environment:
+        if not re.fullmatch(r"[A-Z][A-Z0-9_]*", name):
+            errors.append(f"invalid container environment variable name: {name}")
+        elif re.search(r"(KEY|TOKEN|PASSWORD|SECRET|CREDENTIAL)", name):
+            errors.append(f"credentials cannot be forwarded into task containers: {name}")
+        elif name not in os.environ:
+            errors.append(f"required host environment variable is missing: {name}")
+        elif name in {"ACCEPT_EULA", "PRIVACY_CONSENT"} and os.environ[name] != "Y":
+            errors.append(f"{name} must be set to Y after accepting the applicable terms")
+    for name, value in task.container_environment_values.items():
+        if not re.fullmatch(r"[A-Z][A-Z0-9_]*", name):
+            errors.append(f"invalid fixed container environment variable name: {name}")
+        elif re.search(r"(KEY|TOKEN|PASSWORD|SECRET|CREDENTIAL)", name):
+            errors.append(f"secret-like values cannot be stored in task configuration: {name}")
+        elif not isinstance(value, str) or "\x00" in value:
+            errors.append(f"invalid fixed container environment value: {name}")
+        elif name in task.container_environment:
+            errors.append(f"container environment variable is configured twice: {name}")
+    if task.shared_memory_bytes > 64 * 1024**3:
+        errors.append("shared memory limit cannot exceed 64 GiB")
+    if task.scratch_limit_bytes > 64 * 1024**3:
+        errors.append("scratch limit cannot exceed 64 GiB")
     from importlib.metadata import entry_points
 
     from .tool_registry import BUILTINS

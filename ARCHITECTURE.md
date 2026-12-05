@@ -21,7 +21,7 @@ do not change the inference server's context allocation.
 The existing SDK creates one connection per MCP provider, isolates failed
 startup and runtime calls, reconciles tools/list_changed notifications and
 accepts runtime additions. This behavior is reused. Canvas registration is
-centralized in `scripts/configure-openhands-mcp.py`; the native CLI accepts
+centralized in `scripts/openhands/configure-openhands-mcp.py`; the native CLI accepts
 independent schema-validated `--mcp-config` files. Invalid manifests and API
 failures are fatal. Optional providers remain configured but disabled after a
 failed probe, and are retried by the next configuration run. FastMCP server

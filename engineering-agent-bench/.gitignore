@@ -1,7 +1,46 @@
+# Local Python development and benchmark output
 .venv/
+__pycache__/
+*.py[cod]
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
-__pycache__/
-*.py[cod]
+coverage.xml
+.coverage*
 runs/
+**/runs/
+
+# Agent-installed web dependencies and build output
+**/node_modules/
+**/dist/
+**/coverage/
+
+# Generated CAD, simulation, ML, and browser artifacts
+**/output/
+**/checkpoints/
+**/videos/
+**/tensorboard/
+**/wandb/
+**/.cache/
+**/*.stl
+**/*.step
+**/*.3mf
+**/*.gcode
+**/*.onnx
+**/*.engine
+**/*.hef
+**/*.pt
+**/*.pth
+**/*.ckpt
+**/*.safetensors
+**/*.mp4
+**/*.webm
+**/*.tar
+**/*.tar.gz
+**/*.deb
+**/*.whl
+
+# Temporary vendor wheel staging and local environment locks
+tasks/03_yolo26_hailo/environment/wheels/
+tasks/03_yolo26_hailo/environment/private-build-context/
+*.local.lock

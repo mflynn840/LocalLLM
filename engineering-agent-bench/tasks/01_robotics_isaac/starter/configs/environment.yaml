@@ -1,0 +1,9 @@
+environment:
+  scene: indoor_navigation
+  num_envs: 256
+  episode_length_seconds: 30.0
+  control_decimation: 4
+  headless: true
+  seed: 12345
+  held_out_seed_start: 100000
+  held_out_episodes: 100

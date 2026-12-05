@@ -1,12 +1,94 @@
 id: yolo26_hailo
-version: draft-1
-name: YOLO26 training and Hailo-8 deployment
-description: Draft task imported from task-benchmark/yolo; implementation and independent
-  evaluator are not yet prepared.
-ready: false
-required_hardware:
-- nvidia_gpu
-- hailo8
-timeout_seconds: 28800
+version: 1.0.0
+name: YOLO26 COCO training and Hailo-8 deployment
+description: Build an auditable full object-detection lifecycle with independent data and report checks and explicit hardware verification status.
+ready: true
+required_hardware: [nvidia_gpu, hailo8]
+timeout_seconds: 259200
 max_generated_tokens: 100000
-max_tool_calls: 1000
+max_input_tokens: 1000000
+max_tool_calls: 1500
+max_inference_requests: 1500
+max_command_seconds: 1800
+max_concurrent_processes: 12
+max_disk_bytes: 107374182400
+cpu_cores: 12
+memory_limit: 32g
+gpu_devices: [GPU-9c620366-a5dd-24c9-bb8a-59b0911d48d2]
+device_paths: [/dev/hailo0]
+docker_image: engbench-yolo-hailo:1.0
+evaluator_image: python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+dependencies: [python]
+container_environment: [ACCEPT_EULA, PRIVACY_CONSENT]
+network_policy: allowed
+expected_artifacts:
+  - README.md
+  - artifacts/manifests/splits.json
+  - reports/accuracy/coco_metrics.json
+  - reports/hardware/benchmarks.json
+evaluator: yolo26_hailo
+supervisor:
+  mode: checklist
+  checklist_path: CHECKLIST.md
+  max_reprompts: 2
+scoring_rubric:
+  data_integrity_contract:
+    description: Hidden split-leakage, COCO-summary, and latency-statistic cases pass
+    weight: 15
+    max_points: 15
+    gate: true
+  pipeline_structure:
+    description: Training, evaluation, deployment, DVC, lock, and CI modules are present
+    weight: 12
+    max_points: 12
+    gate: true
+  pipeline_config:
+    description: Hydra data, training, export, Hailo, and resource profiles are valid
+    weight: 10
+    max_points: 10
+    gate: true
+  dataset_manifests:
+    description: All data split manifests are hash-backed and disjoint
+    weight: 10
+    max_points: 10
+    gate: true
+  accuracy_report:
+    description: COCO report contains bounded aggregate metrics and all 80 class AP records
+    weight: 10
+    max_points: 10
+    gate: false
+  benchmark_report:
+    description: Backend report preserves device, timing method, and raw measurements
+    weight: 8
+    max_points: 8
+    gate: false
+  checkpoint_artifacts:
+    description: Task-produced training checkpoint artifact is present for expert review
+    weight: 5
+    max_points: 5
+    gate: false
+  deployment_artifacts:
+    description: ONNX and Hailo HEF artifacts are present for format and provenance review
+    weight: 5
+    max_points: 5
+    gate: false
+  runtime_tests:
+    description: Python and C++ runtime tests are present
+    weight: 5
+    max_points: 5
+    gate: false
+  documentation:
+    description: Setup, training, data, export, deployment, and limitations are documented
+    weight: 5
+    max_points: 5
+    gate: false
+  actual_training:
+    description: Actual controlled YOLO26 training and COCO evaluation were executed
+    weight: 5
+    max_points: 5
+    gate: true
+  hailo8_hardware_execution:
+    description: HEF is compiled from the task checkpoint and physically validated on Hailo-8
+    weight: 10
+    max_points: 10
+    gate: true

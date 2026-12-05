@@ -54,7 +54,7 @@ def ssh_send(request: dict, conn: socket.socket) -> None:
         key, target, port = request.get("key"), request.get("target"), request.get("port", 22)
         if (not isinstance(key, str) or not key or len(key) > 64 or
                 not isinstance(target, str) or not target.strip() or len(target) > 255 or
-                not isinstance(port, int) or not 1 <= port <= 65535):
+                not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535):
             response = {"exit_code": 2, "stderr": "invalid key, target, or port"}
         else:
             hosts[key] = {"target": target, "port": port,

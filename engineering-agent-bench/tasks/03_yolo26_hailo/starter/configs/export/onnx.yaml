@@ -1,0 +1,6 @@
+onnx:
+  opset: 20
+  image_size: 640
+  static: true
+  nms: false
+  verify_parity: true

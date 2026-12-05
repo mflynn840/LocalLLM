@@ -30,7 +30,7 @@ ensure_env() {
     # Auto-detect LAN IP for BACKEND_PUBLIC_URL when it is missing or still a placeholder.
     lan_ip=""
     if ! grep -qE '^BACKEND_PUBLIC_URL=http://[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+:' "$ROOT/.env" 2>/dev/null; then
-        lan_ip="$(bash "$ROOT/scripts/detect-lan-ip.sh" 2>/dev/null || true)"
+        lan_ip="$(bash "$ROOT/scripts/backend/detect-lan-ip.sh" 2>/dev/null || true)"
     fi
     python3 - "$ROOT/.env" "$lan_ip" <<'PY'
 import os
@@ -155,7 +155,9 @@ preload() {
     . "$ROOT/.env"
     set +a
     docker compose --env-file "$ROOT/.env" --profile cuda pull llama-server
-    docker compose --env-file "$ROOT/.env" --profile strata pull strata-server
+    if ! docker image inspect local-ai-strata:qwen4-heretic >/dev/null 2>&1; then
+        bash "$ROOT/scripts/backend/build-strata-qwen4.sh"
+    fi
     docker compose --env-file "$ROOT/.env" --profile basalt build basalt-server
     docker compose --env-file "$ROOT/.env" --profile web-search pull searxng
     docker compose --env-file "$ROOT/.env" --profile mcp-install pull mcp-installer
@@ -232,14 +234,20 @@ up() {
         echo "--model is required." >&2
         exit 2
     }
-    if [[ "$backend" == "basalt" || "$backend" == "strata" ]]; then
-        quant="${quant:-IQ3_XXS}"
-        [[ "$model" == "qwen3.8-flash-next" && "$quant" == "IQ3_XXS" ]] || {
-            if [[ "$backend" == "basalt" ]]; then
-                echo "Basalt 0.6.0 in this stack supports qwen3.8-flash-next:IQ3_XXS only; it cannot load $model:$quant." >&2
-            else
-                echo "Strata's pinned engine supports qwen3.8-flash-next:IQ3_XXS only in this stack; it cannot load $model:$quant." >&2
-            fi
+    if [[ "$backend" == "basalt" ]]; then
+        if [[ "$model" == "qwen4-35b-a3b-heretic" ]]; then
+            quant="${quant:-IQ4_XS}"
+        else
+            quant="${quant:-IQ3_XXS}"
+        fi
+        [[ ( "$model" == "qwen3.8-flash-next" && "$quant" == "IQ3_XXS" ) || ( "$model" == "qwen4-35b-a3b-heretic" && "$quant" == "IQ4_XS" ) ]] || {
+            echo "Basalt in this stack supports qwen3.8-flash-next:IQ3_XXS and qwen4-35b-a3b-heretic:IQ4_XS; it cannot load $model:$quant." >&2
+            exit 2
+        }
+    elif [[ "$backend" == "strata" ]]; then
+        quant="${quant:-Q4_K_M}"
+        [[ ( "$model" == "qwen3.8-flash-next" && "$quant" == "IQ3_XXS" ) || ( "$model" == "qwen4-35b-a3b-heretic" && "$quant" == "Q4_K_M" ) ]] || {
+            echo "Strata in this stack supports qwen3.8-flash-next:IQ3_XXS and qwen4-35b-a3b-heretic:Q4_K_M; it cannot load $model:$quant." >&2
             exit 2
         }
     fi
@@ -285,10 +293,10 @@ up() {
     export OPENHANDS_SANDBOX_LEVEL="$sandbox_level"
     export OPENHANDS_HOST_TERMINAL_ENABLED=false
     if [[ "$agent" == "openhands" && ( "$sandbox_level" == "full-control" || "$sandbox_level" == "networked" ) ]]; then
-        bash "$ROOT/scripts/openhands-host-terminal.sh" "${OPENHANDS_WORKSPACE_PATH:-$ROOT}" start
+        bash "$ROOT/scripts/openhands/openhands-host-terminal.sh" "${OPENHANDS_WORKSPACE_PATH:-$ROOT}" start
         export OPENHANDS_HOST_TERMINAL_ENABLED=true
     else
-        bash "$ROOT/scripts/openhands-host-terminal.sh" "${OPENHANDS_WORKSPACE_PATH:-$ROOT}" stop
+        bash "$ROOT/scripts/openhands/openhands-host-terminal.sh" "${OPENHANDS_WORKSPACE_PATH:-$ROOT}" stop
     fi
     if [[ -z "$web_search" ]]; then
         local configured_web_search="${WEB_SEARCH_ENABLED:-true}"
@@ -332,14 +340,14 @@ up() {
     local model_server_url="http://llama-server:8080"
     MODEL_QUEUE_UPSTREAM_MODEL=""
     export MODEL_QUEUE_UPSTREAM_MODEL
-    python3 "$ROOT/scripts/prepare-llama-router.py" \
+    python3 "$ROOT/scripts/models/prepare-llama-router.py" \
         --model "$model" --quant "$quant" --context "$context" \
         --kv-cache-type "${LLAMA_KV_CACHE_TYPE:-q8_0}" \
         --fit-target-mib "${LLAMA_FIT_TARGET_MIB:-1024}" \
         --model-root /models --output "$ROOT/runtime/llama-router.ini"
-    python3 "$ROOT/scripts/prepare-litellm-router.py" \
+    python3 "$ROOT/scripts/models/prepare-litellm-router.py" \
         --context "$context" "${single_model_args[@]}" --output "$ROOT/runtime/litellm-router.yaml"
-    python3 "$ROOT/scripts/prepare-openwebui-router.py" \
+    python3 "$ROOT/scripts/models/prepare-openwebui-router.py" \
         --context "$context" --default-model "$model" --default-quant "$quant" \
         "${webui_model_args[@]}" --output "$ROOT/runtime/openwebui-router.yaml" \
         --selector-output "$ROOT/runtime/openwebui-contexts.json"
@@ -354,12 +362,12 @@ up() {
         LLAMA_API_BASE="http://host.docker.internal:8080/v1"
         model_server_url="http://host.docker.internal:8080"
         export LLAMA_API_BASE
-        python3 "$ROOT/scripts/prepare-llama-router.py" \
+        python3 "$ROOT/scripts/models/prepare-llama-router.py" \
             --model "$model" --quant "$quant" --context "$context" \
             --kv-cache-type "${LLAMA_KV_CACHE_TYPE:-q8_0}" \
             --fit-target-mib "${LLAMA_FIT_TARGET_MIB:-1024}" \
             --model-root "$ROOT/models" --output "$ROOT/runtime/llama-router-host.ini"
-        "$ROOT/scripts/serve-model-router.sh" >"$RUNTIME_DIR/llama-server.log" 2>&1 &
+        "$ROOT/scripts/models/serve-model-router.sh" >"$RUNTIME_DIR/llama-server.log" 2>&1 &
         echo "$!" > "$PID_FILE"
 
         local ready=0 attempt
@@ -385,18 +393,30 @@ up() {
         stop_local_model
         stop_container_model_servers
         if [[ "$backend" == "basalt" ]]; then
-            quant="${quant:-${DEFAULT_QUANT:-IQ3_XXS}}"
+            quant="${quant:-${DEFAULT_QUANT:-Q4_K_M}}"
             docker compose --env-file "$ROOT/.env" --profile basalt build basalt-server
-            bash "$ROOT/scripts/prepare-basalt-model.sh" "$model" "$quant"
-            python3 "$ROOT/scripts/prepare-basalt-config.py" \
+            bash "$ROOT/scripts/models/prepare-basalt-model.sh" "$model" "$quant"
+            if [[ "$model" == "qwen4-35b-a3b-heretic" ]]; then
+                pack_name="Qwen4-35B-A3B-heretic-IQ4_XS"
+            else
+                pack_name="Qwen3.8-Flash-Next-IQ3_XXS"
+            fi
+            python3 "$ROOT/scripts/models/prepare-basalt-config.py" \
                 --model "$model" --quant "$quant" --context "$context" \
-                --model-path "/models/$model/Qwen3.8-Flash-Next-IQ3_XXS.basalt" \
+                --model-path "/models/$model/$pack_name.basalt" \
                 --output "$ROOT/runtime/basalt/basalt_config.json"
             model_server_url="http://basalt-server:8080"
             MODEL_QUEUE_UPSTREAM_MODEL="$model"
         else
+            if ! docker image inspect local-ai-strata:qwen4-heretic >/dev/null 2>&1; then
+                bash "$ROOT/scripts/backend/build-strata-qwen4.sh"
+            fi
             model_server_url="http://strata-server:8080"
-            MODEL_QUEUE_UPSTREAM_MODEL="iq3_xxs"
+            if [[ "$model" == "qwen4-35b-a3b-heretic" ]]; then
+                MODEL_QUEUE_UPSTREAM_MODEL="qwen3.8-flash-next-custom-qwen4-35b-a3b-heretic"
+            else
+                MODEL_QUEUE_UPSTREAM_MODEL="iq3_xxs"
+            fi
         fi
         LLAMA_API_BASE="$model_server_url/v1"
         export LLAMA_API_BASE MODEL_QUEUE_UPSTREAM_MODEL
@@ -418,7 +438,7 @@ up() {
     if [[ "$agent" == "openhands" ]]; then
         profiles+=(--profile openhands)
         services+=(openhands-llm-gateway openhands)
-        bash "$ROOT/scripts/prepare-openhands-workspace.sh"
+        bash "$ROOT/scripts/openhands/prepare-openhands-workspace.sh"
     fi
     [[ "$backend" == "cuda" ]] && services+=(llama-server)
     [[ "$backend" == "basalt" ]] && services+=(basalt-server)
@@ -452,9 +472,9 @@ up() {
     # LiteLLM reads its generated model catalog only at startup.
     docker compose --env-file "$ROOT/.env" restart litellm
     if [[ "$agent" == "openhands" ]]; then
-        bash "$ROOT/scripts/configure-openhands-defaults.sh"
+        bash "$ROOT/scripts/openhands/configure-openhands-defaults.sh"
     fi
-    bash "$ROOT/scripts/configure-openwebui-defaults.sh" "$web_search"
+    bash "$ROOT/scripts/backend/configure-openwebui-defaults.sh" "$web_search"
     printf '%s\n' "$agent" > "$MODE_FILE"
     echo "Stack ready. Model: $model${quant:+ ($quant)}; agent mode: $agent."
     echo "Open WebUI: http://localhost:${OPEN_WEBUI_PORT:-3000}"
@@ -487,7 +507,7 @@ down() {
     ensure_env
     docker compose --env-file "$ROOT/.env" --profile cuda --profile openhands --profile web-search --profile mcp-install down
     stop_local_model
-    bash "$ROOT/scripts/openhands-host-terminal.sh" "${OPENHANDS_WORKSPACE_PATH:-$ROOT}" stop
+    bash "$ROOT/scripts/openhands/openhands-host-terminal.sh" "${OPENHANDS_WORKSPACE_PATH:-$ROOT}" stop
     rm -f "$MODE_FILE"
 }
 

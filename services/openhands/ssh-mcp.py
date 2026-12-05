@@ -6,6 +6,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 SOCKET_PATH = "/run/openhands-host/terminal.sock"
+MAX_RESPONSE_BYTES = 256 * 1024 * 1024
 server = MCPServer("SSH hosts")
 
 
@@ -16,14 +17,14 @@ def host_request(request: dict[str, Any]) -> dict[str, Any]:
         connection.connect(SOCKET_PATH)
         connection.sendall(payload)
         response = bytearray()
-        while len(response) <= 256 * 1024 * 1024:
+        while len(response) <= MAX_RESPONSE_BYTES:
             chunk = connection.recv(65536)
             if not chunk:
                 break
             response.extend(chunk)
             if b"\n" in chunk:
                 break
-    if not response or len(response) > 256 * 1024 * 1024:
+    if not response or len(response) > MAX_RESPONSE_BYTES:
         raise RuntimeError("The SSH host bridge returned an empty or oversized response.")
     return json.loads(bytes(response).split(b"\n", 1)[0])
 

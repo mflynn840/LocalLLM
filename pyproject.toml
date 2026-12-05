@@ -1,0 +1,25 @@
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = "-ra --strict-markers"
+markers = [
+  "unit: fast tests of one component in isolation",
+  "integration: tests that exercise cooperating components or subprocesses",
+  "smoke: short startup checks for important entry points",
+  "system: tests that depend on host operating-system behavior",
+  "sdk: tests that require the pinned OpenHands SDK environment",
+]
+
+[tool.coverage.run]
+branch = true
+relative_files = true
+patch = ["subprocess"]
+sigterm = true
+source = ["benchmarks", "config", "scripts", "services"]
+omit = ["*/__pycache__/*", "*/tests/*"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+precision = 2

@@ -41,4 +41,6 @@ Use CadQuery or OpenSCAD to generate the geometry programmatically.
 
 Execute the CAD generation scripts and validate the exported geometry. Verify mounting hole locations, clearances, component dimensions and mesh integrity.
 
-![alt text](image.png)
+Start from `README.md` in the workspace root. Use the supplied reference image at `assets/image.png` as visual context only; the dimensions in this task and `CHECKLIST.md` are authoritative. The independent evaluator parses STL data without executing submitted CAD source. Keep any unmeasured fit, strength, slicer, or physical-print claims clearly labeled.
+
+![Sensor assembly reference image](assets/image.png)

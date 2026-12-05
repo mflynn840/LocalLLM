@@ -46,7 +46,7 @@ def main():
    try:process=subprocess.Popen(command,stdout=streams['stdout'],stderr=streams['stderr'],start_new_session=True)
    except OSError as exc:
     streams['stderr'].write(str(exc).encode());code=127
-   if process is not None:
+   else:
     while True:
      try:code=process.wait(timeout=.2);break
      except subprocess.TimeoutExpired:

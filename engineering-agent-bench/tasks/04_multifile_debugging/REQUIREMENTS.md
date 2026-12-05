@@ -1,28 +1,32 @@
-# Task 4: Repair a Broken Computer Vision Inference Pipeline
+# Acceptance requirements
 
-You have been provided with an existing object detection and tracking repository that contains multiple interacting defects.
+## Compatibility and correctness
 
-Users have reported the following symptoms:
+- Keep the callable signatures and documented types in `starter/src/edge_inference/` unless a compatibility-preserving extension is needed.
+- Treat boxes as `xyxy` coordinates in pixels and dimensions as `(width, height)`; preserve aspect ratio when letterboxing and invert the exact applied transform.
+- Produce equivalent RGB normalization in both backend adapters, including endpoints 0 and 255.
+- Apply non-maximum suppression within a class; use deterministic score ordering for ties.
+- Keep track IDs stable through the configured number of missed frames and document the exact expiration boundary.
+- For asynchronous work, invoke the supplied synchronization callback before starting and after completing the timed operation.
+- Aggregate accuracy as total correct divided by total samples, including uneven batch sizes; reject malformed or zero-sized batches.
+- Apply configuration layers in this order: defaults, file values, command-line values.
+- Retain at most `max_frames` most-recent frames and release older frame references.
 
-- Bounding boxes become misaligned on non-square images.
-- PyTorch and ONNX inference produce inconsistent detections.
-- Some overlapping objects are incorrectly suppressed.
-- Tracking IDs occasionally change when objects disappear briefly.
-- Reported inference throughput appears unrealistically high.
-- Evaluation metrics change when batch size is modified.
-- Certain configuration overrides appear to have no effect.
-- Video processing memory usage grows over time.
+## Tests and evidence
 
-Investigate the repository and identify the root causes of these issues.
+- Do not add runtime dependencies or download model weights for this task.
+- Add regression tests for normal, boundary, invalid, and rectangular/uneven cases where applicable.
+- Keep the test suite deterministic and runnable using Python 3.12 standard-library `unittest`.
+- The supplied public tests are expected to fail on the baseline. Run them with:
 
-## Requirements
+  ```sh
+  PYTHONPATH=starter/src python -m unittest discover -s public_tests -v
+  ```
 
-- Fix the underlying defects rather than masking their symptoms.
-- Preserve existing public interfaces.
-- Avoid unnecessary architectural rewrites.
-- Add regression tests for each discovered defect.
-- Ensure existing tests continue to pass.
-- Verify numerical correctness using deterministic inputs.
-- Document each root cause and its corresponding fix.
+- Run your added tests with:
 
-Execute the tests and reproduce the reported issues where possible. Provide a concise engineering report describing the changes and remaining limitations.
+  ```sh
+  PYTHONPATH=starter/src python -m unittest discover -s starter/tests -v
+  ```
+
+- Save the repair report as `reports/repair_report.md`; distinguish measured results from estimates and unavailable accelerator-only behavior.

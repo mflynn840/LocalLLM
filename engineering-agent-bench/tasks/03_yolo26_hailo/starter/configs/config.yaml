@@ -1,0 +1,12 @@
+defaults:
+  - data: coco2017
+  - training: baseline
+  - export: onnx
+  - hailo: compiler
+  - _self_
+
+seed: 26026
+profile: smoke
+tracking:
+  backend: mlflow
+  experiment: yolo26-coco2017

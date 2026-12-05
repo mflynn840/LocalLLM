@@ -1,10 +1,74 @@
 id: factory_game
-version: draft-1
+version: 1.0.0
 name: Browser-based factory automation game
-description: Draft task imported from task-benchmark/ui; implementation and independent
-  evaluator are not yet prepared.
-ready: false
+description: Build a deterministic and locally playable browser factory game with independent simulation contracts and clearly separated browser-review criteria.
+ready: true
 required_hardware: []
-timeout_seconds: 28800
-max_generated_tokens: 100000
+timeout_seconds: 14400
+max_generated_tokens: 60000
+max_input_tokens: 600000
 max_tool_calls: 1000
+max_inference_requests: 1000
+max_command_seconds: 600
+max_concurrent_processes: 8
+max_disk_bytes: 5368709120
+cpu_cores: 4
+memory_limit: 8g
+docker_image: engbench-game:1.0
+dependencies: [node, npm, chromium]
+network_policy: allowed
+expected_artifacts:
+  - package-lock.json
+  - dist/index.html
+  - reports/performance.json
+evaluator: factory_game
+supervisor:
+  mode: checklist
+  checklist_path: CHECKLIST.md
+  max_reprompts: 2
+scoring_rubric:
+  world_contract:
+    description: Seeded 64 by 64 world state satisfies hidden deterministic cases
+    weight: 20
+    max_points: 20
+    gate: true
+  placement_safety:
+    description: Invalid placements are rejected with an explanation and no state mutation
+    weight: 10
+    max_points: 10
+    gate: true
+  persistence_contract:
+    description: Versioned save/load round trip preserves state and deterministic continuation
+    weight: 15
+    max_points: 15
+    gate: true
+  project_structure:
+    description: React/TypeScript app, modular simulation, tests, and local browser entry point are present
+    weight: 10
+    max_points: 10
+    gate: true
+  browser_smoke:
+    description: Built app launches offline in Chromium, enters a world, renders a grid, fits mobile viewports, and has no browser errors
+    weight: 5
+    max_points: 5
+    gate: true
+  production_chain_review:
+    description: A human-verified mine-to-product chain works in a fresh world
+    weight: 10
+    max_points: 10
+    gate: true
+  performance_report:
+    description: Machine-readable 1,000-entity performance report includes method metadata and raw frame-time samples
+    weight: 10
+    max_points: 10
+    gate: false
+  browser_scenario:
+    description: Browser interaction, save flow, and console behavior were reviewed in a real browser
+    weight: 10
+    max_points: 10
+    gate: true
+  visual_review:
+    description: Human reviewer confirmed visual hierarchy, responsive behavior, and legibility
+    weight: 10
+    max_points: 10
+    gate: true

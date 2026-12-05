@@ -173,7 +173,7 @@ def repo_search(
     limit = max(1, min(limit, 10))
     revision, files = snapshot()
     needle = query.strip().strip("`").casefold()
-    if "scripts/configure-openhands-defaults.sh" in files and "client/compose.yaml" in files:
+    if "scripts/openhands/configure-openhands-defaults.sh" in files and "client/compose.yaml" in files:
         if scope == "client" or needle.startswith("client/"):
             scope = "client"
             files = {name: data for name, data in files.items() if name.startswith("client/")}

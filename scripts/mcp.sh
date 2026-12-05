@@ -192,7 +192,7 @@ PY
         if [[ "${MCP_SKIP_CONFIG:-0}" == "1" ]]; then
             echo "Registered; caller will configure the stack after all packages are installed."
         elif printf '%s\n' "$running" | grep -qx openhands; then
-            bash "$ROOT/scripts/configure-openhands-defaults.sh"
+            bash "$ROOT/scripts/openhands/configure-openhands-defaults.sh"
         else
             echo "This MCP will be tested and registered automatically the next time OpenHands starts."
         fi

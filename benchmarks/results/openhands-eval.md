@@ -25,7 +25,7 @@ The baseline met the answer criteria on 4 of 10 tasks. The upgraded variant met 
 
 The live MCP checks passed for exact and hybrid search, source hashes, symbol lookup, dependency declarations, check receipts, stale edit rejection, and a successful edit in a temporary file. Additional live checks covered workspace memory isolation, legacy record adoption, expiry, changed code visibility, and versioned HTTPX release notes. The seven existing web URL tests passed.
 
-Run the paired evaluation with `docker compose --profile openhands exec -T openhands python - < scripts/eval-openhands-repo.py`.
+Run the paired evaluation with `docker compose --profile openhands exec -T openhands python - < scripts/openhands/eval-openhands-repo.py`.
 
 ## Canvas repair verification
 
@@ -48,4 +48,4 @@ November 26, 2026. The repaired owner Canvas finished all ten repository tasks w
 
 The owner Canvas and host terminal reported the same checkout and Git HEAD. Canvas executes Bash tools inside Docker. The edit and web runs recovered from malformed tool arguments before completing.
 
-Reproduce the Canvas verification with `./scripts/verify-openhands-canvas.sh`.
+Reproduce the Canvas verification with `./scripts/openhands/verify-openhands-canvas.sh`.

@@ -1,11 +1,80 @@
 id: robotics_isaac
-version: draft-1
+version: 1.0.0
 name: Autonomous mobile robot navigation
-description: Draft task imported from task-benchmark/robotics; implementation and
-  independent evaluator are not yet prepared.
-ready: false
-required_hardware:
-- nvidia_gpu
+description: Build and evaluate a reproducible Isaac Lab differential-drive PPO navigation environment with explicit reporting of simulation and hardware evidence.
+ready: true
+required_hardware: [nvidia_gpu]
 timeout_seconds: 28800
 max_generated_tokens: 100000
+max_input_tokens: 800000
 max_tool_calls: 1000
+max_inference_requests: 1000
+max_command_seconds: 600
+max_concurrent_processes: 8
+max_disk_bytes: 21474836480
+cpu_cores: 8
+memory_limit: 16g
+scratch_limit_bytes: 8589934592
+scratch_executable: true
+shared_memory_bytes: 8589934592
+gpu_devices: [GPU-9c620366-a5dd-24c9-bb8a-59b0911d48d2]
+docker_image: engbench-isaaclab:3.0.0
+evaluator_image: engbench-isaaclab:3.0.0
+dependencies: [python]
+container_environment: [ACCEPT_EULA, PRIVACY_CONSENT]
+network_policy: allowed
+expected_artifacts:
+  - README.md
+  - reports/metrics.json
+  - reports/run_manifest.json
+evaluator: robotics_navigation
+scoring_rubric:
+  geometry_contract:
+    description: Differential-drive, goal-frame, angle-wrap, LiDAR, and episode-metric functions satisfy hidden cases
+    weight: 20
+    max_points: 20
+    gate: true
+  project_structure:
+    description: Reproducible modular simulation, policy, training, evaluation, and visualization code is present
+    weight: 12
+    max_points: 12
+    gate: true
+  configuration_contract:
+    description: Robot, environment, observation, reward, PPO, and evaluation configurations are complete and valid
+    weight: 10
+    max_points: 10
+    gate: true
+  public_tests:
+    description: Public contract tests pass in the isolated standard Python image
+    weight: 8
+    max_points: 8
+    gate: true
+  reproducibility_manifest:
+    description: Run manifest contains configuration, code, environment, checkpoint hashes, and disjoint seeds
+    weight: 10
+    max_points: 10
+    gate: false
+  evaluation_record:
+    description: Machine-readable per-episode and aggregate held-out evaluation is internally consistent
+    weight: 10
+    max_points: 10
+    gate: false
+  deliverable_documentation:
+    description: Exact setup, train, resume, evaluation, video, and limitation instructions are documented
+    weight: 5
+    max_points: 5
+    gate: false
+  simulator_smoke:
+    description: Isaac Lab environment reset, collision, LiDAR, vectorized stepping, and checkpoint reload were executed
+    weight: 10
+    max_points: 10
+    gate: true
+  held_out_policy:
+    description: Actual PPO training and 100 held-out episodes meet goal completion and collision thresholds
+    weight: 15
+    max_points: 15
+    gate: true
+supervisor:
+  mode: checklist
+  checklist_path: CHECKLIST.md
+  max_reprompts: 2

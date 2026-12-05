@@ -1,0 +1,12 @@
+model:
+  family: yolo26
+  size: n
+  pretrained: true
+training:
+  image_size: 640
+  batch_size: 16
+  epochs: 100
+  optimizer: auto
+  learning_rate: 0.01
+  mixed_precision: true
+  seed: ${seed}

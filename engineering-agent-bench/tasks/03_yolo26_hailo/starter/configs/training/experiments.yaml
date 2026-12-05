@@ -1,0 +1,13 @@
+experiments:
+  - name: baseline-640
+    image_size: 640
+    augmentation: medium
+    seed: 26026
+  - name: resolution-960
+    image_size: 960
+    augmentation: medium
+    seed: 26026
+  - name: augmentation-strong
+    image_size: 640
+    augmentation: strong
+    seed: 26026

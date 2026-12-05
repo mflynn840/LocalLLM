@@ -1,0 +1,11 @@
+ppo:
+  seed: 12345
+  total_timesteps: 20000000
+  rollout_steps: 24
+  learning_rate: 0.0003
+  gamma: 0.99
+  gae_lambda: 0.95
+  clip_range: 0.2
+  entropy_coefficient: 0.005
+  checkpoint_interval_steps: 100000
+  resume: null

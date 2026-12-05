@@ -55,7 +55,7 @@ def ensure_invitation_principal() -> None:
         base + "/user/info?user_id=" + user_id,
         headers={"Authorization": "Bearer " + os.environ["LITELLM_MASTER_KEY"]},
     )
-    for attempt in range(30):
+    for attempt in range(30):  # pragma: no branch -- the fixed retry budget is always nonempty.
         try:
             with urllib.request.urlopen(request, timeout=8):
                 return

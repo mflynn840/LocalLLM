@@ -1,0 +1,6 @@
+profile:
+  name: full
+  max_images: null
+  train_epochs: 100
+  compile_hef: true
+  use_hardware: true

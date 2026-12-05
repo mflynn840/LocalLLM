@@ -1,0 +1,24 @@
+:root {
+  --ink: #151d1d;
+  --cream: #e4e7d4;
+  --lime: #c2d28d;
+  --muted: #829084;
+  --line: #34413a;
+  --sans: ui-sans-serif, system-ui, sans-serif;
+  --display: ui-sans-serif, system-ui, sans-serif;
+  --mono: ui-monospace, 'SFMono-Regular', Consolas, monospace;
+  font-family: var(--sans);
+  color: var(--cream);
+  background: var(--ink);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-optical-sizing: auto;
+}
+
+* { box-sizing: border-box; }
+body { min-width: 320px; min-height: 100vh; margin: 0; }
+button { font: inherit; }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--lime); outline-offset: 4px; }
+::selection { color: var(--ink); background: var(--lime); }

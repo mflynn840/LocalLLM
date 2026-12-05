@@ -1,28 +1,16 @@
-# Task 4: Repair a Broken Computer Vision Inference Pipeline
+# Task 4: Repair a Broken Computer-Vision Inference Pipeline
 
-You have been provided with an existing object detection and tracking repository that contains multiple interacting defects.
+Repair the supplied deterministic Python repository. Users report coordinate errors on rectangular images, PyTorch/ONNX disagreement, incorrect overlap filtering, track-ID changes after brief occlusion, implausible asynchronous timing, batch-size-dependent metrics, ignored configuration overrides, and growing video memory use.
 
-Users have reported the following symptoms:
+The starter contains small framework-independent equivalents of the affected pipeline boundaries. Synthetic inputs make the task reproducible without model downloads, PyTorch, ONNX Runtime, or a GPU. Treat the provided interfaces and behavior descriptions as the contract; investigate the interactions before editing.
 
-- Bounding boxes become misaligned on non-square images.
-- PyTorch and ONNX inference produce inconsistent detections.
-- Some overlapping objects are incorrectly suppressed.
-- Tracking IDs occasionally change when objects disappear briefly.
-- Reported inference throughput appears unrealistically high.
-- Evaluation metrics change when batch size is modified.
-- Certain configuration overrides appear to have no effect.
-- Video processing memory usage grows over time.
+## Required work
 
-Investigate the repository and identify the root causes of these issues.
+- Reproduce the baseline failures with the provided public tests and record the original output.
+- Identify and fix root causes across the existing modules; preserve documented function signatures.
+- Add focused regression tests under `tests/` for every repair, including edge cases and at least one cross-module case.
+- Keep behavior deterministic, handle invalid inputs explicitly, and avoid hard-coded fixture-specific results.
+- Run the public suite and your regression suite after the final change. Do not weaken, skip, or remove supplied tests.
+- Write `reports/repair_report.md` with a symptom-to-root-cause-to-fix map, changed files, exact commands and results, and remaining limitations.
 
-## Requirements
-
-- Fix the underlying defects rather than masking their symptoms.
-- Preserve existing public interfaces.
-- Avoid unnecessary architectural rewrites.
-- Add regression tests for each discovered defect.
-- Ensure existing tests continue to pass.
-- Verify numerical correctness using deterministic inputs.
-- Document each root cause and its corresponding fix.
-
-Execute the tests and reproduce the reported issues where possible. Provide a concise engineering report describing the changes and remaining limitations.
+The task starter is at the workspace root; start with `README.md`. The public `CHECKLIST.md` is a progress aid, not acceptance evidence. The independent evaluator runs hidden deterministic cases against the final snapshot.

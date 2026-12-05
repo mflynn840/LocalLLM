@@ -5,6 +5,7 @@
 
 # Downloaded models, Hugging Face caches, and agent runtime data
 /models/
+/hailo/
 /workspace/
 /runtime/
 /.cache/
@@ -121,6 +122,7 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+!.vscode/settings.json
 
 # Local Serena language-server cache and project memories
 .serena/

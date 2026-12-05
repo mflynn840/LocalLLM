@@ -1,10 +1,81 @@
 id: multifile_debugging
-version: draft-1
-name: Repair a computer vision inference pipeline
-description: Draft task imported from task-benchmark/bug_fix; implementation and independent
-  evaluator are not yet prepared.
-ready: false
+version: 1.0.0
+name: Repair a computer-vision inference pipeline
+description: Reproduce and repair interacting geometry, backend, tracking, timing, metric, configuration, and memory regressions in a deterministic Python repository.
+ready: true
 required_hardware: []
-timeout_seconds: 28800
-max_generated_tokens: 100000
-max_tool_calls: 1000
+timeout_seconds: 3600
+max_generated_tokens: 30000
+max_input_tokens: 300000
+max_tool_calls: 500
+max_inference_requests: 500
+max_command_seconds: 300
+max_concurrent_processes: 4
+max_disk_bytes: 1073741824
+cpu_cores: 2
+memory_limit: 1g
+docker_image: python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+dependencies: [python]
+expected_artifacts:
+  - reports/repair_report.md
+evaluator: multifile_debugging
+supervisor:
+  mode: checklist
+  checklist_path: CHECKLIST.md
+  max_reprompts: 2
+scoring_rubric:
+  letterbox_geometry:
+    description: Aspect-preserving letterbox dimensions and per-axis padding
+    weight: 12
+    max_points: 12
+    gate: true
+  box_restoration:
+    description: Correct inverse coordinate transform and width/height bounds
+    weight: 10
+    max_points: 10
+    gate: true
+  backend_parity:
+    description: Identical RGB scaling for the PyTorch and ONNX adapters
+    weight: 10
+    max_points: 10
+    gate: true
+  class_aware_suppression:
+    description: Deterministic class-aware non-maximum suppression
+    weight: 10
+    max_points: 10
+    gate: true
+  occlusion_tracking:
+    description: Track identity survives the configured missed-frame interval
+    weight: 10
+    max_points: 10
+    gate: true
+  synchronized_timing:
+    description: Asynchronous inference is synchronized around timing
+    weight: 8
+    max_points: 8
+    gate: true
+  batch_invariant_metrics:
+    description: Accuracy aggregation is invariant to batch partitioning
+    weight: 10
+    max_points: 10
+    gate: true
+  configuration_precedence:
+    description: Defaults, file, and CLI values use documented precedence
+    weight: 8
+    max_points: 8
+    gate: true
+  bounded_frame_history:
+    description: Video frame retention stays within its configured bound
+    weight: 8
+    max_points: 8
+    gate: true
+  regression_tests:
+    description: Task-specific regression tests are included
+    weight: 7
+    max_points: 7
+    gate: false
+  repair_report:
+    description: Reproduction, repairs, verification, and limitations are documented
+    weight: 7
+    max_points: 7
+    gate: false

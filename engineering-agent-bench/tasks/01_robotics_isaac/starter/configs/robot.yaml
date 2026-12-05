@@ -1,0 +1,5 @@
+robot:
+  name: differential_drive
+  wheel_radius_m: 0.06
+  track_width_m: 0.34
+  max_wheel_speed_rad_s: 12.0

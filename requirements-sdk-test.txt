@@ -1,0 +1,2 @@
+pytest>=8.3,<9
+-r config/openhands-native-requirements.lock

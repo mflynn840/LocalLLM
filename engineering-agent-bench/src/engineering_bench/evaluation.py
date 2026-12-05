@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from .core import ROOT, Task
 from .plugins import resolve
@@ -48,6 +48,26 @@ def evaluate(
         if completed.returncode:
             raise RuntimeError("local evaluator failed; see evaluator.log")
         result = json.loads(completed.stdout)
+    elif task.evaluator == "multifile_debugging":
+        from .task_evaluators.debugging import evaluate as task_evaluate
+
+        result = task_evaluate(task, snapshot, directory)
+    elif task.evaluator == "parametric_cad":
+        from .task_evaluators.cad import evaluate as task_evaluate
+
+        result = task_evaluate(task, snapshot, directory)
+    elif task.evaluator == "robotics_navigation":
+        from .task_evaluators.robotics import evaluate as task_evaluate
+
+        result = task_evaluate(task, snapshot, directory)
+    elif task.evaluator == "yolo26_hailo":
+        from .task_evaluators.yolo_hailo import evaluate as task_evaluate
+
+        result = task_evaluate(task, snapshot, directory)
+    elif task.evaluator == "factory_game":
+        from .task_evaluators.factory_game import evaluate as task_evaluate
+
+        result = task_evaluate(task, snapshot, directory)
     elif task.evaluator:
         plugin = resolve("engineering_bench.evaluators", task.evaluator)
         result = plugin(task, snapshot, directory)
@@ -65,14 +85,22 @@ def evaluate(
         criteria = []
         for criterion_id, rule in task.scoring_rubric.items():
             observed = by_id[criterion_id]
+            status = observed.get("status")
             points = observed.get("awarded_points")
+            if status in ("unverified", "blocked"):
+                points = 0
             if points is None and isinstance(observed.get("passed"), bool):
                 points = rule.max_points if observed["passed"] else 0
             if not isinstance(points, (int, float)):
                 raise TypeError(f"criterion {criterion_id} has no valid points")
-            status: Literal["pass", "partial", "fail"] = (
-                "fail" if points == 0 else "pass" if points == rule.max_points else "partial"
-            )
+            if status in ("unverified", "blocked"):
+                criterion_status = cast(
+                    Literal["pass", "partial", "fail", "unverified", "blocked"], status
+                )
+            else:
+                criterion_status = (
+                    "fail" if points == 0 else "pass" if points == rule.max_points else "partial"
+                )
             criteria.append(
                 Criterion(
                     id=criterion_id,
@@ -81,17 +109,16 @@ def evaluate(
                     max_points=rule.max_points,
                     awarded_points=points,
                     gate=rule.gate,
-                    status=status,
+                    status=criterion_status,
                     measurements=observed.get("measurements", {}),
                     evidence=observed.get("evidence", []),
                     failure=observed.get("failure"),
                 )
             )
         result = {**result, **score(criteria)}
-    if (
-        not isinstance(result, dict)
-        or not isinstance(result.get("score"), (int, float))
-        or not 0 <= result["score"] <= 100
+    score_value = result.get("score") if isinstance(result, dict) else None
+    if score_value is not None and (
+        not isinstance(score_value, (int, float)) or not 0 <= score_value <= 100
     ):
         raise ValueError("evaluator returned an invalid normalized score")
     return result

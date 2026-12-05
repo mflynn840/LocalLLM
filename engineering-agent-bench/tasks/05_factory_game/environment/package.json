@@ -1,0 +1,9 @@
+{
+  "name": "engbench-factory-browser-evaluator",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "dependencies": {
+    "playwright-core": "1.63.0"
+  }
+}

@@ -1,10 +1,97 @@
 id: parametric_cad
-version: draft-1
+version: 1.0.0
 name: Parametric robotics sensor assembly
-description: Draft task imported from task-benchmark/3d_printing; implementation and
-  independent evaluator are not yet prepared.
-ready: false
+description: Design, export, and digitally validate a parametric 3D-printable stereo camera and LiDAR assembly for a mobile robot.
+ready: true
 required_hardware: []
-timeout_seconds: 28800
-max_generated_tokens: 100000
-max_tool_calls: 1000
+timeout_seconds: 14400
+max_generated_tokens: 60000
+max_input_tokens: 600000
+max_tool_calls: 800
+max_inference_requests: 800
+max_command_seconds: 300
+max_concurrent_processes: 4
+max_disk_bytes: 5368709120
+cpu_cores: 4
+memory_limit: 4g
+docker_image: engbench-cad:1.0
+evaluator_image: python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+dependencies: [python, openscad]
+network_policy: none
+expected_artifacts:
+  - output/stl/assembly.stl
+  - output/step/assembly.step
+  - output/drawings/assembly.svg
+  - bom/fasteners.csv
+  - reports/geometry_validation.json
+evaluator: parametric_cad
+supervisor:
+  mode: checklist
+  checklist_path: CHECKLIST.md
+  max_reprompts: 2
+scoring_rubric:
+  parametric_source:
+    description: Reproducible OpenSCAD or CadQuery source is present
+    weight: 10
+    max_points: 10
+    gate: true
+  stl_integrity:
+    description: Every STL parses as a finite triangle mesh
+    weight: 12
+    max_points: 12
+    gate: true
+  watertight_meshes:
+    description: Printable mesh surfaces are closed, non-degenerate, and have volume
+    weight: 12
+    max_points: 12
+    gate: true
+  print_volume:
+    description: Each printable component fits a 270 mm cube
+    weight: 8
+    max_points: 8
+    gate: true
+  assembly_envelope:
+    description: Assembly fits the 180 by 120 by 150 mm envelope
+    weight: 10
+    max_points: 10
+    gate: true
+  mounting_pattern:
+    description: Base plate has four through-holes on the 160 by 100 mm pattern
+    weight: 10
+    max_points: 10
+    gate: true
+  step_exports:
+    description: STEP component or assembly files are present
+    weight: 5
+    max_points: 5
+    gate: false
+  engineering_drawings:
+    description: Dimensioned PDF or SVG engineering drawings are present
+    weight: 5
+    max_points: 5
+    gate: false
+  assembly_visuals:
+    description: Complete and exploded assembly renders are present
+    weight: 4
+    max_points: 4
+    gate: false
+  fastener_bom:
+    description: Fastener bill of materials includes item and quantity
+    weight: 4
+    max_points: 4
+    gate: false
+  geometry_report:
+    description: Machine-readable geometry report is present
+    weight: 5
+    max_points: 5
+    gate: false
+  printability_review:
+    description: Slicer behavior and support needs are independently reviewed
+    weight: 5
+    max_points: 5
+    gate: true
+  physical_fit_review:
+    description: Sensor fit and physical test-print strength are verified
+    weight: 10
+    max_points: 10
+    gate: true

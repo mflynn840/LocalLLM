@@ -1,0 +1,7 @@
+rewards:
+  progress_scale: 1.0
+  goal_bonus: 20.0
+  collision_penalty: -10.0
+  time_penalty_per_step: -0.01
+  action_smoothness_scale: -0.001
+  goal_radius_m: 0.25

@@ -1,0 +1,17 @@
+name: supervised-smoke
+models: [fake]
+tasks: [smoke]
+backend: docker
+repetitions: 1
+supervisor:
+  mode: checklist
+  checklist_path: CHECKLIST.md
+  max_reprompts: 2
+  max_feedback_chars: 4000
+profile:
+  mode: capability
+  max_generated_tokens: 10000
+  max_input_tokens: 100000
+  max_wall_time_seconds: 60
+  max_tool_calls: 100
+  max_inference_requests: 100

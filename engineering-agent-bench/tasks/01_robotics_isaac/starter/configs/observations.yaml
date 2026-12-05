@@ -1,0 +1,9 @@
+observations:
+  lidar_rays: 64
+  lidar_field_of_view_rad: 6.283185307179586
+  lidar_max_range_m: 8.0
+  include_linear_velocity: true
+  include_angular_velocity: true
+  include_goal_distance: true
+  include_goal_heading: true
+  normalize: true

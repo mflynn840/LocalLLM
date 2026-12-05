@@ -1,0 +1,9 @@
+evaluation:
+  episodes: 100
+  seed_start: 100000
+  max_steps: 1500
+  require_seed_disjointness: true
+  success_threshold: 0.80
+  max_collision_rate: 0.10
+  record_trajectories: true
+  record_video: true

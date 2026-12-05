@@ -66,7 +66,7 @@ if [[ ! -f "$ENV_FILE" ]]; then
     echo "Created .env from .env.example."
 fi
 
-bash "$ROOT/scripts/repair-env.sh" "$ENV_FILE"
+bash "$ROOT/scripts/backend/repair-env.sh" "$ENV_FILE"
 set -a
 # shellcheck disable=SC1090
 . "$ENV_FILE"
@@ -76,15 +76,15 @@ set +a
 # reachable from client machines on the same LAN without manual editing.
 lan_ip=""
 if [[ -z "${BACKEND_LAN_IP:-}" ]] && command -v bash >/dev/null 2>&1; then
-    lan_ip="$(bash "$ROOT/scripts/detect-lan-ip.sh" 2>/dev/null || true)"
+    lan_ip="$(bash "$ROOT/scripts/backend/detect-lan-ip.sh" 2>/dev/null || true)"
 fi
 if [[ -z "${lan_ip:-}" ]]; then
     lan_ip="${BACKEND_LAN_IP:-}"
 fi
 litellm_port="${LITELLM_PORT:-4000}"
 
-default_model="${DEFAULT_MODEL-qwen3-coder-30b-a3b-heretic}"
-default_quant="${DEFAULT_QUANT-Q3_K_S}"
+default_model="${DEFAULT_MODEL-qwen4-35b-a3b-heretic}"
+default_quant="${DEFAULT_QUANT-Q4_K_M}"
 persist_defaults=0
 if [[ ${#model_specs[@]} -gt 0 ]]; then
     if [[ "${model_specs[0]}" =~ ^([A-Za-z0-9][A-Za-z0-9._-]*)(:([A-Za-z0-9._-]+))?$ ]]; then
@@ -234,7 +234,7 @@ echo "Installing Browser MCP into the persistent OpenHands runtime..."
 
 if command -v powershell.exe >/dev/null 2>&1 && ! powershell.exe -NoProfile -Command '$startup=Get-ScheduledTask -TaskName "Local AI Backend Startup" -ErrorAction SilentlyContinue; $forward=Get-ScheduledTask -TaskName "Local AI Backend" -ErrorAction SilentlyContinue; if ($startup -and $forward) { exit 0 } else { exit 1 }' >/dev/null 2>&1; then
     echo "Installing Windows logon tasks for backend startup and LAN forwarding..."
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ROOT/scripts/install-backend-autostart.ps1"
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ROOT/scripts/backend/install-backend-autostart.ps1"
 fi
 
 echo

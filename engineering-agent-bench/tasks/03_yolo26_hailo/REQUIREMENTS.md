@@ -248,3 +248,46 @@ Do not fabricate training results, hardware measurements, test results, or compi
 Do not claim successful hardware deployment unless inference has been executed on a physical Hailo-8 accelerator.
 
 If a dependency, hardware device, or required resource is unavailable, document the blocker, preserve completed work, and clearly distinguish verified functionality from unverified functionality.
+
+## Public code and evidence contract
+
+The harness copies `starter/` to the workspace root. Keep dependency-light data
+and measurement functions in `src/detection/contracts.py`:
+
+- `validate_split_manifests(splits) -> dict`: validate the four disjoint roles
+  `train`, `model_selection`, `calibration`, and `final_validation`. Each record
+  has a stable `image_id` and SHA-256. Return `valid`, `overlaps`, and
+  `duplicate_hashes`; reject duplicate IDs or content crossing roles.
+- `summarize_latency(samples_ms, duration_seconds, completed_frames) -> dict`:
+  validate positive finite samples and report mean, median, p95, p99, maximum,
+  and completed-frame throughput. Use a documented nearest-rank percentile.
+- `validate_coco_summary(metrics) -> dict`: validate the required COCO metrics,
+  all 80 class AP records, and the small/medium/large AP groups without
+  inventing values.
+
+Use `artifacts/manifests/splits.json` for split manifests,
+`reports/accuracy/coco_metrics.json` for evaluation, and
+`reports/hardware/benchmarks.json` for benchmark measurements. The split file
+contains the four role arrays. The accuracy file has `dataset_sha256`,
+`checkpoint_sha256`, `evaluator`, `map50`, `map75`, `map50_95`, `ap_small`,
+`ap_medium`, `ap_large`, `precision`, `recall`, and `per_class_ap` (80 entries).
+The benchmark file has `device`, `software`, `timing_boundary`, `resolution`,
+`warmup_count`, `sample_count`, and per-backend latency samples plus throughput.
+Keep measured data distinct from estimates and agent-reported values.
+
+The visible testable data contract does not establish that training, model
+conversion, or hardware execution occurred. The independent harness checks
+manifest integrity and report structure but must label actual training and
+Hailo measurements unverified unless a dedicated environment verifier executes
+them.
+
+## Compatibility notes
+
+As checked against official integration guidance on 2026-12-04, Ultralytics
+documents YOLO26 standard detection export for Hailo-8/8L and the Hailo-8
+compiler family uses DFC 3.x. The exporter/runtime path and NMS-free output mode
+must still be verified for the selected versions and target. The compiler runs
+on Linux x86_64 and the target requires matching HailoRT/firmware; physical
+execution is required for a hardware claim. See the [Ultralytics Hailo
+integration guide](https://github.com/ultralytics/ultralytics/blob/main/docs/en/integrations/hailo.md)
+and [YOLO26 ONNX export guide](https://docs.ultralytics.com/integrations/onnx).

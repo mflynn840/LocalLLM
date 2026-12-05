@@ -343,6 +343,7 @@ def _run(
         except (OSError, subprocess.SubprocessError):
             dirty = None
         image_id = None
+        evaluator_image_id = None
         if task.execution_backend == "docker":
             try:
                 image_id = subprocess.run(
@@ -354,6 +355,24 @@ def _run(
                 ).stdout.strip()
             except (OSError, subprocess.SubprocessError):
                 pass
+            if task.evaluator_image:
+                try:
+                    evaluator_image_id = subprocess.run(
+                        [
+                            "docker",
+                            "image",
+                            "inspect",
+                            "--format",
+                            "{{.Id}}",
+                            task.evaluator_image,
+                        ],
+                        capture_output=True,
+                        text=True,
+                        timeout=10,
+                        check=True,
+                    ).stdout.strip()
+                except (OSError, subprocess.SubprocessError):
+                    pass
         from .gpu import sample as gpu_sample
 
         provenance = {
@@ -361,6 +380,7 @@ def _run(
             "git_tracked_files_dirty": dirty,
             "starter_sha256": hash_tree(task.path / "starter"),
             "docker_image_id": image_id,
+            "evaluator_image_id": evaluator_image_id,
             "dependencies": {
                 name: importlib.metadata.version(name)
                 for name in ("pydantic", "typer", "httpx", "psutil", "plotly")
@@ -450,7 +470,7 @@ def _run(
                 )
             except InferenceCancelled:
                 raise
-            except Exception as exc:  # noqa: BLE001 - categorize review failures while preserving partial work
+            except Exception as exc:
                 safe_log(
                     directory / "logs/supervisor.jsonl",
                     {"event": "review_failed", "error": f"{type(exc).__name__}: {exc}"},
@@ -910,10 +930,10 @@ def _run(
             "supervisor_reprompts": supervisor.reprompts,
             "supervisor_last_decision": supervisor_decision,
             "supervisor_input_tokens": supervisor.input_tokens
-            if task.supervisor.mode == "model"
+            if task.supervisor.mode == "model" and supervisor.usage_sources
             else None,
             "supervisor_generated_tokens": supervisor.generated_tokens
-            if task.supervisor.mode == "model"
+            if task.supervisor.mode == "model" and supervisor.usage_sources
             else None,
             "supervisor_token_source": (
                 next(iter(supervisor.usage_sources))
@@ -922,7 +942,7 @@ def _run(
                 if supervisor.usage_sources
                 else "unavailable"
             )
-            if task.supervisor.mode == "model"
+            if task.supervisor.mode == "model" and supervisor.usage_sources
             else None,
             "supervisor_token_counts_complete": supervisor.token_counts_complete
             if task.supervisor.mode == "model"

@@ -122,8 +122,10 @@ hf_cli() {
 }
 
 download_repo() {
-    local repo="$1" alias="$2" pattern="$3" marker_suffix="$4" marker hf plan
+    local repo="$1" alias="$2" patterns="$3" marker_suffix="$4" marker hf plan pattern
+    local -a include_patterns=()
     local dest="$MODEL_ROOT/$alias"
+    IFS=',' read -r -a include_patterns <<< "$patterns"
     valid_alias "$alias" || {
         echo "Invalid local model alias: $alias" >&2
         return 2
@@ -133,23 +135,34 @@ download_repo() {
         return 2
     }
     marker="$dest/.download-complete-$marker_suffix"
-    if [[ -f "$marker" ]] && find "$dest" -type f -name "$pattern" -print -quit | grep -q .; then
-        echo "$alias ($marker_suffix) is already downloaded."
-        return
+    if [[ -f "$marker" ]]; then
+        local all_present=1
+        for pattern in "${include_patterns[@]}"; do
+            if ! find "$dest" -type f -name "$pattern" -print -quit | grep -q .; then
+                all_present=0
+                break
+            fi
+        done
+        if [[ "$all_present" == 1 ]]; then
+            echo "$alias ($marker_suffix) is already downloaded."
+            return
+        fi
     fi
     hf="$(hf_cli)"
-    plan="$("$hf" download "$repo" --include "$pattern" --dry-run --format json)"
-    if ! printf '%s\n' "$plan" | grep -q '"file"[[:space:]]*:'; then
-        echo "No files in $repo match '$pattern'; verify the repository and quantization." >&2
-        return 1
-    fi
     mkdir -p "$dest"
-    echo "Downloading $repo ($pattern) to $dest"
-    "$hf" download "$repo" --include "$pattern" --local-dir "$dest"
-    if ! find "$dest" -type f -name "$pattern" -print -quit | grep -q .; then
-        echo "Hugging Face download completed without a matching GGUF file; check the repository and include pattern." >&2
-        return 1
-    fi
+    for pattern in "${include_patterns[@]}"; do
+        plan="$("$hf" download "$repo" --include "$pattern" --dry-run --format json)"
+        if ! printf '%s\n' "$plan" | grep -q '"file"[[:space:]]*:'; then
+            echo "No files in $repo match '$pattern'; verify the repository and quantization." >&2
+            return 1
+        fi
+        echo "Downloading $repo ($pattern) to $dest"
+        "$hf" download "$repo" --include "$pattern" --local-dir "$dest"
+        if ! find "$dest" -type f -name "$pattern" -print -quit | grep -q .; then
+            echo "Hugging Face download completed without a file matching '$pattern'." >&2
+            return 1
+        fi
+    done
     touch "$marker"
 }
 
@@ -176,7 +189,11 @@ download_catalog_model() {
         echo "Quantization '$quant' is not listed for $alias. Available: $quantizations" >&2
         return 2
     fi
-    if [[ -n "$include_pattern" ]]; then
+    if [[ "$alias" == "qwen4-35b-a3b-heretic" && "$quant" == "Q4_K_M" ]]; then
+        pattern="Qwen4-35B-A3B-heretic-Q4_K_M.gguf"
+    elif [[ "$alias" == "qwen4-35b-a3b-heretic" && "$quant" == "IQ4_XS" ]]; then
+        pattern="Qwen4-35B-A3B-heretic-IQ4_XS.gguf,mmproj-Qwen4-35B-A3B-heretic-BF16.gguf"
+    elif [[ -n "$include_pattern" ]]; then
         pattern="$include_pattern"
     else
         pattern="$(quant_pattern "$quant")"

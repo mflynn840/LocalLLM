@@ -12,10 +12,10 @@ from pathlib import Path
 from typing import Any
 
 from . import workspace_files
-from .core import Task
+from .core import DOCKER_HELPER_IMAGE, Task
 from .docker_backend import DockerProcessManager, remove_container
 
-HELPER_IMAGE = "python:3.12-slim"
+HELPER_IMAGE = DOCKER_HELPER_IMAGE
 
 
 def _checked(
@@ -99,6 +99,17 @@ class DockerVolumeManager(DockerProcessManager):
             gpu_devices=task.gpu_devices,
             devices=task.device_paths,
             mounts=task.read_only_mounts,
+            container_environment={
+                **task.container_environment_values,
+                **{
+                    name: os.environ[name]
+                    for name in task.container_environment
+                    if name in os.environ
+                },
+            },
+            scratch_limit_bytes=task.scratch_limit_bytes,
+            scratch_executable=task.scratch_executable,
+            shared_memory_bytes=task.shared_memory_bytes,
         )
         uid = uuid.uuid4().hex
         self.volume = "engbench-volume-" + uid

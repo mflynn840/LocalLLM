@@ -60,16 +60,15 @@ def _validate_public_url(url: str) -> str:
         raise ValueError("Only standard HTTP and HTTPS ports are allowed.")
 
     host = parsed.hostname.rstrip(".").lower()
-    if (
-        host in {"localhost", "localhost.localdomain"}
-        or "." not in host
-        or host.endswith((".localhost", ".local", ".internal", ".test"))
-    ):
-        raise ValueError("Local and private network hosts are not allowed.")
-
     try:
         address = ipaddress.ip_address(host)
     except ValueError:
+        if (
+            host in {"localhost", "localhost.localdomain"}
+            or "." not in host
+            or host.endswith((".localhost", ".local", ".internal", ".test"))
+        ):
+            raise ValueError("Local and private network hosts are not allowed.") from None
         return url
     if not address.is_global:
         raise ValueError("URLs resolving to non-public IP addresses are not allowed.")
@@ -78,7 +77,7 @@ def _validate_public_url(url: str) -> str:
 
 async def fetch_page(url: str) -> dict[str, str]:
     current_url = url
-    for redirect_count in range(4):
+    for redirect_count in range(4):  # pragma: no branch - range(4) always enters once.
         _validate_public_url(current_url)
         connector = aiohttp.TCPConnector(
             resolver=PublicOnlyResolver(),
@@ -114,9 +113,6 @@ async def fetch_page(url: str) -> dict[str, str]:
                 raw = bytes(chunks)
                 text = raw.decode(response.charset or "utf-8", errors="replace")
                 break
-    else:
-        raise ValueError("The page redirected too many times.")
-
     if "text/html" in content_type or "application/xhtml+xml" in content_type:
         soup = BeautifulSoup(text, "html.parser")
         title = soup.title.get_text(" ", strip=True) if soup.title else current_url
