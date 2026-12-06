@@ -1,8 +1,13 @@
 {
   "python": [
     "arxiv-mcp-server==0.8.2",
-    "mlflow[mcp]==3.18.0",
     "postgres-mcp==0.3.0"
+  ],
+  "python_projects": [
+    {
+      "project": "/opt/agent-canvas/third_party/mlflow-mcp/upstream",
+      "environment": "/home/openhands/.local/python-tools/share/mlflow-mcp"
+    }
   ],
   "npm": [
     "@wonderwhy-er/desktop-commander@0.3.4"

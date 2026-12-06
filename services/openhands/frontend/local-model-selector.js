@@ -8,7 +8,7 @@
       <div class="local-model-heading"><strong>Model for new conversations</strong><button type="button" data-refresh aria-label="Refresh models">↻</button></div>
       <div class="local-model-list" role="list"></div>
       <p data-model-status role="status" aria-live="polite"></p>
-      <p class="local-model-help">A conversation keeps its selected model. The shared backend queues requests while it loads another model.</p>
+      <p class="local-model-help">Only models enabled by the active backend can be selected. Downloading a model does not add a route until the stack starts with it.</p>
     </div>`;
   const contextPicker = document.createElement("details");
   contextPicker.className = "local-context-picker";
@@ -117,7 +117,7 @@
       headers: { ...requestHeaders(), ...(options.headers || {}) },
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.detail || `Request failed (${response.status})`);
+    if (!response.ok) throw new Error(data.detail || data.error?.message || `Request failed (${response.status})`);
     return data;
   }
 
@@ -211,6 +211,8 @@
   }
 
   function selectModel(model, quant = model.quant) {
+    const choice = model.quantizations?.find((item) => item.quant === quant);
+    if (!choice?.downloaded || !choice.routed) return;
     const version = ++selectionVersion;
     selected = model.alias;
     selectedQuant = quant;
@@ -224,6 +226,7 @@
     contextSelect.disabled = availableContexts.length === 0;
     contextSummary.textContent = `Context: ${Number(contextSelect.value || 0).toLocaleString()}`;
     setEffortLevels([]);
+    saveSelection();
     status.textContent = "Checking model capabilities…";
     const modelContext = model.default_context || defaultContext;
     const id = variant(model.alias, quant, modelContext);
@@ -358,15 +361,18 @@
           choose.type = "button";
           choose.className = "local-model-choice";
           choose.textContent = `${choice.quant}${choice.downloaded ? " · ready" : ""}`;
-          choose.disabled = !choice.downloaded;
+          choose.disabled = !choice.downloaded || !choice.routed;
+          if (choice.downloaded && !choice.routed) choose.title = "This model is downloaded but not routed by the active backend.";
           choose.setAttribute("aria-pressed", String(model.alias === selected && choice.quant === selectedQuant));
           choose.addEventListener("click", () => selectModel(model, choice.quant));
           const download = document.createElement("button");
           download.type = "button";
           download.className = "local-model-download";
           const downloading = choice.status === "downloading";
-          download.textContent = choice.downloaded ? "Ready" : downloading ? "Downloading" : "Download";
-          download.disabled = choice.downloaded || downloading;
+          const downloadable = choice.downloadable !== false;
+          download.textContent = choice.downloaded ? "Ready" : downloading ? "Downloading" : downloadable ? "Download" : "Use setup.sh";
+          download.disabled = choice.downloaded || downloading || !downloadable;
+          if (!downloadable) download.title = "This backend does not support downloads from OpenHands. Use setup.sh or start.sh.";
           download.addEventListener("click", () => watchDownload(model, choice, download));
           const progress = document.createElement("progress");
           progress.max = 100;
@@ -374,6 +380,8 @@
           const progressText = document.createElement("span");
           progressText.dataset.downloadStatus = "";
           progressText.className = "local-model-download-status";
+          if (choice.downloaded && !choice.routed) progressText.textContent = "Downloaded; restart the stack with this model to enable it";
+          else if (!choice.downloadable && !choice.downloaded) progressText.textContent = "Install with setup.sh or start.sh for this backend";
           if (downloading) {
             const files = Object.values(choice.progress || {}).filter((item) => item && Number.isFinite(item.done) && Number.isFinite(item.total));
             const total = files.reduce((sum, file) => sum + file.total, 0);
@@ -410,23 +418,31 @@
       contextSelect.disabled = initialContexts.length === 0;
       contextSummary.textContent = `Context: ${Number(contextSelect.value || 0).toLocaleString()}`;
       renderModels();
-      if (!selected) {
+      const current = models.find((model) => model.alias === selected);
+      const currentQuant = current?.quantizations?.find((item) => item.quant === selectedQuant);
+      if (!selected || !currentQuant?.downloaded || !currentQuant?.routed) {
         const saved = readCookie("openhands_model");
         const savedQuant = readCookie("openhands_quant");
         const savedModel = models.find((model) => model.alias === saved);
         const defaultModel = models.find((model) => model.alias === result.default_alias);
         const initial = [
-          savedModel && { model: savedModel, choice: savedModel.quantizations?.find((item) => item.quant === savedQuant && item.downloaded) },
-          defaultModel && { model: defaultModel, choice: defaultModel.quantizations?.find((item) => item.quant === defaultModel.quant && item.downloaded) },
-          ...models.map((model) => ({ model, choice: model.quantizations?.find((item) => item.quant === model.quant && item.downloaded) })),
-          ...models.map((model) => ({ model, choice: model.quantizations?.find((item) => item.downloaded) })),
+          savedModel && { model: savedModel, choice: savedModel.quantizations?.find((item) => item.quant === savedQuant && item.downloaded && item.routed) },
+          defaultModel && { model: defaultModel, choice: defaultModel.quantizations?.find((item) => item.quant === defaultModel.quant && item.downloaded && item.routed) },
+          ...models.map((model) => ({ model, choice: model.quantizations?.find((item) => item.quant === model.quant && item.downloaded && item.routed) })),
+          ...models.map((model) => ({ model, choice: model.quantizations?.find((item) => item.downloaded && item.routed) })),
         ].find((item) => item?.choice);
         if (initial) selectModel(initial.model, initial.choice.quant);
-        else status.textContent = "Download a model to use it in new conversations.";
+        else {
+          selected = "";
+          selectedQuant = "";
+          setCookie("openhands_model", "");
+          setCookie("openhands_quant", "");
+          renderModels();
+          summary.textContent = "Model: no routed model ready";
+          status.textContent = "No downloaded model is enabled by the active backend.";
+        }
       } else {
-        const current = models.find((model) => model.alias === selected);
-        const currentQuant = current?.quantizations?.find((item) => item.quant === selectedQuant);
-        if (currentQuant?.downloaded) saveSelection();
+        saveSelection();
       }
       if (!status.textContent.startsWith("Checking model")) status.textContent = "";
       syncActiveContext();

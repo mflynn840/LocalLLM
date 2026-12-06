@@ -240,10 +240,14 @@ def run_blender_script(
     script_path: str = "",
     blend_file: str = "",
     timeout_seconds: int = 600,
+    path: str = "",
 ) -> str:
-    """Run Blender's full bpy Python API in background mode; provide either script text or a workspace script_path."""
+    """Run Blender's full bpy Python API; path (or blend_file) opens a workspace .blend before running the script."""
     if bool(script.strip()) == bool(script_path.strip()):
         raise ValueError("Provide exactly one of script or script_path.")
+    if path and blend_file:
+        raise ValueError("Use path or blend_file, not both.")
+    blend_file = path or blend_file
     if script_path:
         path = workspace_path(script_path, must_exist=True)
         if not path.is_file() or path.suffix.lower() != ".py":

@@ -1,5 +1,6 @@
 import os
 import json
+import hashlib
 import runpy
 import sys
 import tempfile
@@ -315,19 +316,49 @@ class MCPConfigurationTests(unittest.TestCase):
     def test_stack_addons_configures_available_local_servers_and_optional_remotes(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for name in ("arxiv-mcp-server", "mlflow", "postgres-mcp"):
+            for name in ("arxiv-mcp-server", "postgres-mcp"):
                 (root / name).touch()
+            mlflow_binary = root / "mlflow-mcp"
+            mlflow_binary.touch()
             home = root / "home"
-            with patch.object(mcp, "PYTHON_BIN_DIR", root), patch.object(mcp.Path, "home", return_value=home), \
-                 patch.dict(os.environ, {"OPENHANDS_POSTGRES_URI": "postgresql://readonly", "OPENHANDS_GITHUB_TOKEN": "gh", "OPENHANDS_SENTRY_TOKEN": "sentry"}), \
+            with patch.object(mcp, "PYTHON_BIN_DIR", root), patch.object(mcp, "MLFLOW_MCP_BIN", mlflow_binary), \
+                 patch.object(mcp.Path, "home", return_value=home), \
+                 patch.dict(os.environ, {"OPENHANDS_POSTGRES_URI": "postgresql://readonly", "OPENHANDS_GITHUB_TOKEN": "gh", "OPENHANDS_SENTRY_TOKEN": "sentry", "MLFLOW_TRACKING_URI": "sqlite:////tmp/mlflow-test.db"}), \
                  patch.object(mcp, "save_optional_server") as optional, patch.object(mcp, "persist_server") as persist:
                 mcp.configure_stack_addons()
             self.assertTrue((home / ".openhands/mlflow").is_dir())
         self.assertEqual(optional.call_count, 5)
         self.assertEqual(persist.call_count, 0)
+        mlflow = next(call.args[1] for call in optional.call_args_list if call.args[0] == "mlflow")
+        self.assertEqual(mlflow["command"], str(mlflow_binary))
+        self.assertEqual(mlflow["args"], [])
+        self.assertEqual(mlflow["env"]["MLFLOW_TRACKING_URI"], "sqlite:////tmp/mlflow-test.db")
+        self.assertIn("Vendored MLflow MCP", mlflow["description"])
+
+    def test_mcp_stack_installs_the_vendored_project_into_the_registered_environment(self):
+        root = Path(__file__).resolve().parents[2]
+        stack = json.loads((root / "config/openhands-mcp-stack.json").read_text())
+        projects = stack["python_projects"]
+        self.assertEqual(projects, [{
+            "project": "/opt/agent-canvas/third_party/mlflow-mcp/upstream",
+            "environment": "/home/openhands/.local/python-tools/share/mlflow-mcp",
+        }])
+        self.assertFalse(any(package.startswith("mlflow[") for package in stack["python"]))
+        install_script = (root / "scripts/openhands/install-openhands-mcp-stack.sh").read_text()
+        self.assertIn("uv sync --project", install_script)
+        self.assertIn("--locked --no-dev", install_script)
+        vendor_root = root / "services/openhands/third_party/mlflow-mcp"
+        entries = (vendor_root / "VENDOR_MANIFEST.sha256").read_text().splitlines()
+        self.assertGreater(len(entries), 0)
+        for entry in entries:
+            expected, relative_path = entry.split("  ", 1)
+            vendored_file = vendor_root / relative_path
+            self.assertTrue(vendored_file.is_file(), relative_path)
+            self.assertEqual(hashlib.sha256(vendored_file.read_bytes()).hexdigest(), expected, relative_path)
 
     def test_stack_addons_disables_missing_credentials_and_binaries(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(mcp, "PYTHON_BIN_DIR", Path(tmp)), \
+             patch.object(mcp, "MLFLOW_MCP_BIN", Path(tmp) / "missing-mlflow-mcp"), \
              patch.dict(os.environ, {}, clear=True), patch.object(mcp, "save_optional_server") as optional, \
              patch.object(mcp, "persist_server") as persist:
             mcp.configure_stack_addons()

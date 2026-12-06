@@ -5,14 +5,15 @@ name: mlflow
 description: Use for mlflow; Record dataset revision, parameters and artifact signature.
 ---
 
-Inspect tracking URI, experiment and artifact store configuration without exposing credentials. Log dataset version, resolved parameters, metrics and model signature. Reload an artifact in a clean environment and compare predictions; avoid writing to a remote registry without authorization.
+Use the `mlflow` MCP tools to inspect the configured tracking URI, experiments, runs, metrics, artifacts, and model registry. Never expose credentials. Log dataset version, parameters, metrics and model signature. Reload an artifact in a clean environment and compare predictions; ask before changing or deleting data in a remote tracking store or registry.
 
 ## Workflow
 
-1. Freeze dataset revision, label schema, split/group policy, preprocessing, random seeds, model version, and metric definitions before comparing runs.
-2. Check data quality and leakage at the true entity level. Keep model selection separate from final test evaluation.
-3. Record baseline outputs, parameter/configuration values, compute device, package versions, and resource use. Change one experimental factor at a time.
-4. Evaluate aggregate and per-class behavior, inspect representative errors, then verify export or deployment outputs against the reference model.
+1. Call `health` and `get_experiments` to confirm the tracking store and find the relevant experiment. Use `get_experiment_by_name` when the user gives a name.
+2. Freeze dataset revision, label schema, split/group policy, preprocessing, random seeds, model version, and metric definitions before comparing runs.
+3. Use `query_runs`, `get_runs`, `get_run`, `get_run_metric`, and `compare_runs` to inspect a small, relevant set of runs. Check data quality and leakage at the true entity level, and keep model selection separate from final test evaluation.
+4. Record baseline outputs, parameter/configuration values, compute device, package versions, and resource use. Change one experimental factor at a time.
+5. Evaluate aggregate and per-class behavior, inspect representative errors, then verify export or deployment outputs against the reference model. Before registry writes, confirm the target name, version, alias, and tracking server with the user.
 
 ## Verification and failure modes
 

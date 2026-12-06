@@ -38,3 +38,7 @@ path. `VENDOR_MANIFEST.sha256` records the copied upstream package files.
 The complete upstream source tree from [CoplayDev/unity-mcp](https://github.com/CoplayDev/unity-mcp), release `v10.3.0`, commit `aa5fc638d623f56178d50329d9ad8c541a57fe66`, is vendored unmodified in `third_party/unity-mcp/upstream/` under the MIT license. It includes the Unity Editor package, Python MCP server, upstream skill, documentation, and license files.
 
 The `unity-mcp` Compose service builds the vendored Python server and exposes its HTTP MCP endpoint to OpenHands over the local Compose network. The `unity-mcp-proxy` publishes HTTP and WebSocket traffic only on host loopback port 18100. The upstream Unity skill is copied into `config/openhands-skills/unity-mcp-orchestrator/` for OpenHands' read-only skill mount. `DISABLE_TELEMETRY=1`, `UNITY_MCP_DISABLE_TELEMETRY=1`, and `MCP_DISABLE_TELEMETRY=1` disable upstream telemetry.
+
+## MLflow MCP
+
+The complete tracked source tree from [kkruglik/mlflow-mcp](https://github.com/kkruglik/mlflow-mcp/tree/ee7681417bbc7fc9036085bc122266f98d00f8e0), release `v0.4.1`, is vendored in `third_party/mlflow-mcp/upstream/` under its MIT license. `VENDOR_MANIFEST.sha256` records the copied files. The upstream lockfile is retained and used to install the project into an isolated persistent environment. OpenHands registers its stdio server under the existing `mlflow` ID and uses `MLFLOW_TRACKING_URI` (default: local SQLite storage).

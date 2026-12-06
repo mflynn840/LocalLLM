@@ -58,6 +58,8 @@ COPY third_party/mcp-for-blender/LICENSE /usr/share/licenses/local-blender-mcp/G
 COPY third_party/mcp-for-blender/upstream/ /opt/mcp-for-blender/upstream/
 RUN python -m venv /opt/mcp-for-blender/venv && \
     /opt/mcp-for-blender/venv/bin/pip install --no-cache-dir /opt/mcp-for-blender/upstream
+COPY third_party/mlflow-mcp/upstream/ /opt/agent-canvas/third_party/mlflow-mcp/upstream/
+COPY third_party/mlflow-mcp/upstream/LICENSE /usr/share/licenses/mlflow-mcp/MIT
 COPY openhands_capabilities.py /opt/agent-canvas/openhands_capabilities.py
 COPY playwright-mcp.json /opt/agent-canvas/playwright-mcp.json
 COPY --from=context7-builder /context7/packages/mcp/mcpb/stage/ /opt/agent-canvas/context7-mcp/

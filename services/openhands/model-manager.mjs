@@ -7,13 +7,26 @@ import { modelContextLimit, modelContextSteps } from "./local-model-context.mjs"
 const catalogPath = process.env.OPENHANDS_MODEL_CATALOG_PATH || "/opt/local-models/models.tsv";
 const modelsRoot = process.env.OPENHANDS_MODELS_ROOT || "/models";
 const serverUrl = process.env.OPENHANDS_MODEL_SERVER_URL || "http://llama-server:8080";
+const llmBaseUrl = process.env.LLM_BASE_URL || "http://openhands-llm-gateway:4000/v1";
 const modelServerApiKey = process.env.OPENHANDS_MODEL_SERVER_API_KEY || process.env.LLAMA_API_KEY || "";
+const llmApiKey = process.env.LLM_API_KEY || "";
 const sessionKey = process.env.LOCAL_BACKEND_API_KEY || "";
 const preferredContext = Number.parseInt(process.env.OPENHANDS_DEFAULT_CONTEXT || "32768", 10);
 const defaultAlias = process.env.OPENHANDS_DEFAULT_MODEL_ALIAS || "";
 const defaultContext = modelContextSteps(defaultAlias).includes(preferredContext)
   ? preferredContext
   : modelContextSteps(defaultAlias)[0];
+
+function modelDownloadsSupported() {
+  const configuredDownloadsSupported = process.env.OPENHANDS_MODEL_DOWNLOADS_SUPPORTED;
+  if (configuredDownloadsSupported === "true") return true;
+  if (configuredDownloadsSupported === "false") return false;
+  try {
+    return !/(?:^|[-.])(strata|basalt)(?:-server)?$/.test(new URL(serverUrl).hostname);
+  } catch {
+    return false;
+  }
+}
 
 function modelServerAuthHeaders() {
   return modelServerApiKey ? { Authorization: `Bearer ${modelServerApiKey}` } : {};
@@ -29,13 +42,13 @@ function authorized(req) {
   return req.headers["x-session-api-key"] === sessionKey;
 }
 
-function jsonRequest(path, method = "GET", payload = undefined) {
+function jsonRequestAt(baseUrl, path, method = "GET", payload = undefined, apiKey = "") {
   return new Promise((resolve, reject) => {
     const body = payload === undefined ? null : Buffer.from(JSON.stringify(payload));
-    const upstream = request(new URL(path, serverUrl), {
+    const upstream = request(new URL(path, baseUrl), {
       method,
       headers: {
-        ...modelServerAuthHeaders(),
+        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : modelServerAuthHeaders()),
         ...(body ? { "Content-Type": "application/json", "Content-Length": body.length } : {}),
       },
     }, (response) => {
@@ -52,6 +65,14 @@ function jsonRequest(path, method = "GET", payload = undefined) {
     if (body) upstream.end(body);
     else upstream.end();
   });
+}
+
+function jsonRequest(path, method = "GET", payload = undefined) {
+  return jsonRequestAt(serverUrl, path, method, payload);
+}
+
+function routerRequest(path) {
+  return jsonRequestAt(`${llmBaseUrl.replace(/\/+$/, "")}/`, path.replace(/^\/+/, ""), "GET", undefined, llmApiKey);
 }
 
 async function readCatalog() {
@@ -87,11 +108,15 @@ function fileMatchesQuant(file, quant) {
 
 async function listModels(res) {
   try {
-    const [catalog, server] = await Promise.all([
+    const downloadsSupported = modelDownloadsSupported();
+    const [catalog, server, router] = await Promise.all([
       readCatalog(), jsonRequest("/models"),
+      routerRequest("models"),
     ]);
     if (server.status >= 400) throw new Error(server.data?.error?.message || `Model router returned ${server.status}`);
+    if (router.status >= 400) throw new Error(router.data?.error?.message || `OpenHands LLM router returned ${router.status}`);
     const rows = server.data?.data || [];
+    const routedIds = new Set((router.data?.data || []).map((row) => row?.id).filter((id) => typeof id === "string"));
     const models = await Promise.all(catalog.map(async (entry) => {
       const availableContexts = modelContextSteps(entry.alias);
       const modelDefaultContext = availableContexts.includes(preferredContext) ? preferredContext : availableContexts[0];
@@ -108,6 +133,8 @@ async function listModels(res) {
         }
         return {
           quant, downloaded,
+          routed: routedIds.has(id),
+          downloadable: downloadsSupported,
           status: downloaded && statusValue === "not_downloaded" ? "unloaded" : statusValue,
           progress: serverModel?.status?.progress || null,
           model_id: id,
@@ -130,6 +157,7 @@ async function listModels(res) {
       contexts: modelContextSteps(""),
       default_context: defaultContext,
       default_alias: defaultAlias,
+      downloads_supported: downloadsSupported,
     });
   } catch (error) {
     sendJson(res, 503, { detail: `Model router unavailable: ${error.message}` });
@@ -179,6 +207,10 @@ export function handleModelManager(req, res, path) {
     req.on("data", (chunk) => { body += chunk; });
     req.on("end", async () => {
       try {
+        if (!modelDownloadsSupported()) {
+          sendJson(res, 409, { detail: "The active backend does not support downloads from this selector. Use setup.sh or start.sh to install and activate a supported model." });
+          return;
+        }
         const payload = JSON.parse(body || "{}");
         const catalog = await readCatalog();
         const entry = catalog.find((item) => item.alias === payload.alias);
@@ -192,6 +224,16 @@ export function handleModelManager(req, res, path) {
         const result = await jsonRequest("/models", "POST", {
           model: quantVariantId(entry.alias, quant, context),
         });
+        if (result.status === 404 || result.status === 405) {
+          sendJson(res, 409, { detail: "The active backend does not support on-demand model downloads. Install the model with setup.sh or select a backend with a model download API." });
+          return;
+        }
+        if (result.status >= 400) {
+          sendJson(res, result.status, {
+            detail: result.data?.detail || result.data?.error?.message || `The backend rejected the model download request (${result.status}).`,
+          });
+          return;
+        }
         sendJson(res, result.status, result.data);
       } catch (error) {
         sendJson(res, 502, { detail: `Could not start model download: ${error.message}` });

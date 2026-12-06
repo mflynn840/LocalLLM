@@ -231,6 +231,8 @@ OpenHands also bundles the MIT-licensed [Lazy Tool](https://github.com/mcp-shark
 
 OpenHands also bundles Microsoft Playwright MCP 0.0.86 from the pinned upstream commit `1c3292069e5e04b6f206734eaa64464c6fc10cea` under `services/openhands/third_party/playwright-mcp/`. The image installs production dependencies from its checked-in upstream lockfile with lifecycle scripts disabled, then registers the vendored stdio server at startup. It uses an isolated headless Chromium context and keeps the existing `npm-playwright-mcp` server ID for saved configuration compatibility.
 
+OpenHands runs [kkruglik/mlflow-mcp](https://github.com/kkruglik/mlflow-mcp) 0.4.1 from the pinned source in `services/openhands/third_party/mlflow-mcp/`. The stack installs it with the upstream `uv.lock` into a dedicated persistent environment, keeping its MCP SDK 1.x separate from OpenHands. The existing `mlflow` MCP ID routes experiment search, run analysis, artifact access, model registry operations, and guided prompts to the vendored server. It uses `MLFLOW_TRACKING_URI`, which defaults to OpenHands' local SQLite tracking store.
+
 | Tool | Evidence returned |
 |---|---|
 | `repo_search` | Live tracked paths and excerpts with hashes, line ranges, and HEAD revision. Hybrid mode combines lexical matches with local BGE embeddings. |

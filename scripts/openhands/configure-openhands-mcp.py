@@ -14,6 +14,7 @@ SESSION_KEY_PATH = Path("/home/openhands/.openhands/agent-canvas/api-key.txt")
 NPM_BIN_DIR = Path("/home/openhands/.local/npm/bin").resolve()
 MCP_MANIFEST = Path("/home/openhands/.local/mcp-packages.json")
 PYTHON_BIN_DIR = Path("/home/openhands/.local/python-tools/bin")
+MLFLOW_MCP_BIN = Path("/home/openhands/.local/python-tools/share/mlflow-mcp/bin/mlflow-mcp")
 LAZY_TOOL_BIN = Path("/usr/local/bin/lazy-tool")
 LAZY_TOOL_CONFIG = Path("/opt/agent-canvas/lazy-tool.yaml")
 
@@ -167,14 +168,14 @@ def configure_lazy_tools():
 def configure_stack_addons():
     """Register every requested integration, including inactive credential slots."""
     python_servers = {
-        "arxiv": ("arxiv-mcp-server", ["--storage-path", "/home/openhands/.openhands/arxiv-papers"],
+        "arxiv": (PYTHON_BIN_DIR / "arxiv-mcp-server", ["--storage-path", "/home/openhands/.openhands/arxiv-papers"],
                   "arXiv primary paper search, download and local paper reading"),
-        "mlflow": ("mlflow", ["mcp", "run"], "Official MLflow MCP for experiment and trace inspection"),
-        "postgres": ("postgres-mcp", ["--access-mode=restricted"],
+        "mlflow": (MLFLOW_MCP_BIN, [],
+                   "Vendored MLflow MCP for experiment tracking, run comparison, artifact access, and model registry"),
+        "postgres": (PYTHON_BIN_DIR / "postgres-mcp", ["--access-mode=restricted"],
                      "Postgres MCP Pro: read-only transactions; requires a read-only database role"),
     }
-    for name, (binary, args, description) in python_servers.items():
-        command = PYTHON_BIN_DIR / binary
+    for name, (command, args, description) in python_servers.items():
         server = {"command": str(command), "args": args, "transport": "stdio",
                   "enabled": True, "description": description, "timeout": 120000}
         if name == "mlflow":

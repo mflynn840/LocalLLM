@@ -87,7 +87,7 @@ def select_mcp_servers(config: dict, query: str, skill_names: Iterable[str], tag
         selected.add("npm-browsermcp-mcp")
     if "github" in terms or "github-workflows" in skills:
         selected.add("github")
-    if "mlflow" in terms or "mlflow" in skills:
+    if terms & {"mlflow", "mlflow-mcp"} or "mlflow" in skills:
         selected.add("mlflow")
     if terms & {"arxiv", "preprint", "preprints", "papers"} or skills & {"literature-review", "paper-implementation"}:
         selected.add("arxiv")

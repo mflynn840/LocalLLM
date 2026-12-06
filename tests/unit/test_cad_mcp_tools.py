@@ -127,11 +127,16 @@ bpy.ops.wm.save_as_mainfile(filepath={str(blend)!r})'''
 
         with patch.object(blender_mcp, "blender_executable", return_value=binary):
             result = json.loads(blender_mcp.run_blender_script(script=script))
+            path_result = json.loads(blender_mcp.run_blender_script(
+                script="import bpy\nassert bpy.data.filepath.endswith('smoke.blend')",
+                path=str(blend),
+            ))
             scene = json.loads(blender_mcp.inspect_blend(str(blend)))
             render = blender_mcp.render_blend(str(blend), str(png), width=128, height=128)
         images = [item for item in render.content if isinstance(item, ImageContent)]
 
         self.assertEqual(result["exit_code"], 0)
+        self.assertEqual(path_result["exit_code"], 0)
         self.assertEqual(scene["objects"][0]["name"], "SmokeCube")
         self.assertEqual(scene["objects"][0]["faces"], 6)
         self.assertEqual(len(images), 1)
