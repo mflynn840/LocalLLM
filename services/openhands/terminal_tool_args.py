@@ -32,15 +32,37 @@ def parse_terminal_tool_arguments(
     except JSONDecodeError as original_error:
         if len(raw_arguments) > MAX_LITERAL_ARGUMENT_CHARS:
             raise original_error
+        arguments = None
         try:
             literal = ast.literal_eval(raw_arguments)
-            if not isinstance(literal, dict):
-                raise ValueError("Terminal arguments must be an object.")
-            normalized_json = json.dumps(literal)
-            arguments = parser(normalized_json)
-            raw_arguments = normalized_json
+            if isinstance(literal, dict):
+                arguments = literal
         except (SyntaxError, ValueError, TypeError, RecursionError, MemoryError):
+            pass
+        if arguments is None:
+            # Some tool-call adapters wrap otherwise valid JSON with a short
+            # label or closing tag. Recover only an object that explicitly
+            # contains a terminal field, never arbitrary JSON from the text.
+            decoder = json.JSONDecoder()
+            candidates = 0
+            for index, character in enumerate(raw_arguments):
+                if character != "{":
+                    continue
+                candidates += 1
+                if candidates > 32:
+                    break
+                try:
+                    value, _end = decoder.raw_decode(raw_arguments, index)
+                except JSONDecodeError:
+                    continue
+                if isinstance(value, dict) and ("command" in value or "reset" in value):
+                    arguments = value
+                    break
+        if arguments is None:
             raise original_error
+        normalized_json = json.dumps(arguments)
+        arguments = parser(normalized_json)
+        raw_arguments = normalized_json
     if arguments.get("reset") is True and "command" not in arguments:
         arguments["command"] = ""
         raw_arguments = json.dumps(arguments)

@@ -280,6 +280,36 @@ try:
         profile_updates += 1
     print(f"Configured local tool guidance on {profile_updates} OpenHands agent profile(s).")
 
+    # The default agent profile is the starting point for ordinary
+    # conversations, so keep its task-completion rule profile-specific.
+    default_checklist_marker = "<default-agent-checklist-completion>"
+    default_checklist_guidance = (
+        f"{default_checklist_marker}\n"
+        "For every task, keep an internal checklist of all requested deliverables, constraints, and follow-up "
+        "corrections. Before finishing, check each item against the actual result, not just the plan or attempted "
+        "work. Continue while any requested item remains incomplete and there is useful, permitted work to do. "
+        "Only finish once the whole checklist is complete. If an external blocker or required approval prevents an "
+        "item from being completed, finish independent work first, state the exact blocker, and never present the "
+        "checklist as complete.\n"
+        "</default-agent-checklist-completion>"
+    )
+    default_detail = request_json(f"{profiles_url}/default")
+    default_agent_profile = default_detail.get("profile", {})
+    suffix = default_agent_profile.get("system_message_suffix") or ""
+    suffix = re.sub(
+        re.escape(default_checklist_marker) + r".*?</default-agent-checklist-completion>",
+        "", suffix, flags=re.S,
+    ).strip()
+    default_agent_profile["system_message_suffix"] = (
+        suffix + "\n\n" + default_checklist_guidance
+    ).strip()
+    request_json(
+        f"{profiles_url}/default",
+        method="POST",
+        payload=default_agent_profile,
+    )
+    print("Configured completion checklist guidance on the default OpenHands agent profile.")
+
     def upsert_selectable_profile(name, marker, guidance):
         current_profiles = request_json(profiles_url)
         exists = any(item.get("name") == name for item in current_profiles.get("profiles", []))
@@ -506,12 +536,13 @@ try:
         "about the visual inspection and any assumptions or remaining limitations.\n"
         "</3d-design-studio-workflow>"
     )
-    current_profiles = request_json(profiles_url)
+    design_profiles_url = "http://127.0.0.1:18000/api/agent-profiles"
+    current_profiles = request_json(design_profiles_url)
     design_exists = any(
         item.get("name") == design_profile_name
         for item in current_profiles.get("profiles", [])
     )
-    default_detail = request_json(f"{profiles_url}/default")
+    default_detail = request_json(f"{design_profiles_url}/default")
     design_profile = dict(default_detail.get("profile", {}))
     design_profile.pop("id", None)
     design_profile.pop("revision", None)
@@ -525,7 +556,7 @@ try:
         suffix + "\n\n" + design_guidance
     ).strip()
     request_json(
-        f"{profiles_url}/{design_profile_name}",
+        f"{design_profiles_url}/{design_profile_name}",
         method="POST",
         payload=design_profile,
     )

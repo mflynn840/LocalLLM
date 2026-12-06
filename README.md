@@ -204,7 +204,7 @@ sandbox level — combine it with any mode that permits commands. The default is
 
 Qdrant stores Open WebUI document retrieval data in a persistent Docker volume. The local BGE-small model creates 384-dimensional embeddings without sending content to a remote service. OpenHands and Open WebUI persistent memory use the vendored upstream [MCP Memory Service](https://github.com/doobidoo/mcp-memory-service) with SQLite-vec storage and the same local embedding API. Its database is persisted in the `memory-mcp-data` Docker volume.
 
-The service is vendored at `services/openhands/third_party/mcp-memory-service/` and runs on the private Compose network as `http://memory-mcp:8000/mcp`. The upstream `store_memory`, `retrieve_memory`, `search_by_tag`, and `delete_memory` tools are exposed to OpenHands through the `local-memory` MCP route. The old custom Qdrant-backed memory implementation has been removed; its records are not automatically migrated into the new SQLite database.
+The service is vendored at `services/openhands/third_party/mcp-memory-service/` and runs on the private Compose network as `http://memory-mcp:8000/mcp`. Its upstream `memory_store`, `memory_search`, `memory_list`, and `memory_delete` tools are exposed to OpenHands through the `local-memory` MCP route. The old custom Qdrant-backed memory implementation has been removed; its records are not automatically migrated into the new SQLite database.
 
 Open WebUI can use the same memory service through its tool picker. The MCP endpoint allows anonymous access inside the private Compose network, so do not publish its port outside the stack.
 

@@ -27,6 +27,18 @@ class TerminalToolArgumentTests(unittest.TestCase):
         self.assertEqual(parsed, {"reset": True, "command": ""})
         self.assertEqual(json.loads(normalized), parsed)
 
+    def test_wrapped_terminal_json_is_recovered_without_accepting_other_objects(self):
+        parsed, normalized = terminal_args.parse_terminal_tool_arguments(
+            'Tool arguments: {"command":"pwd"}</function>', json.loads
+        )
+        self.assertEqual(parsed, {"command": "pwd"})
+        self.assertEqual(json.loads(normalized), parsed)
+
+        with self.assertRaises(json.JSONDecodeError):
+            terminal_args.parse_terminal_tool_arguments(
+                'Other data: {"items":[1,2]}', json.loads
+            )
+
     def test_valid_commands_are_preserved_and_unrecoverable_json_stays_an_error(self):
         parsed, normalized = terminal_args.parse_terminal_tool_arguments(
             '{"command": "printf ok", "reset": false}', json.loads

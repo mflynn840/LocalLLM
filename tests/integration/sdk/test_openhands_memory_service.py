@@ -68,6 +68,15 @@ def observation_json(observation) -> dict:
     raise AssertionError(f"MCP tool did not return a JSON object: {observation!r}")
 
 
+def read_server_log(log_file) -> str:
+    log_file.flush()
+    position = log_file.tell()
+    log_file.seek(0)
+    contents = log_file.read().decode("utf-8", errors="replace")
+    log_file.seek(position)
+    return contents
+
+
 @unittest.skipIf(Agent is None, "Requires the native OpenHands SDK environment")
 class OpenHandsMemoryServiceIntegrationTests(unittest.TestCase):
     def test_agent_discovers_and_uses_vendored_memory_tools(self):
@@ -140,47 +149,49 @@ class OpenHandsMemoryServiceIntegrationTests(unittest.TestCase):
                     conversation.send_message("Initialize MCP tools; do not call an LLM.")
 
                     tool_names = set(conversation.agent.tools_map)
-                    store_tool = next((name for name in tool_names if name.endswith("_store_memory")), None)
-                    tag_search_tool = next((name for name in tool_names if name.endswith("_search_by_tag")), None)
-                    delete_tool = next((name for name in tool_names if name.endswith("_delete_memory")), None)
-                    self.assertTrue(store_tool, f"Agent did not discover store_memory: {sorted(tool_names)}")
-                    self.assertTrue(tag_search_tool, f"Agent did not discover search_by_tag: {sorted(tool_names)}")
-                    self.assertTrue(delete_tool, f"Agent did not discover delete_memory: {sorted(tool_names)}")
+                    store_tool = next((name for name in tool_names if name.endswith("memory_store")), None)
+                    list_tool = next((name for name in tool_names if name.endswith("memory_list")), None)
+                    delete_tool = next((name for name in tool_names if name.endswith("memory_delete")), None)
+                    self.assertTrue(store_tool, f"Agent did not discover memory_store: {sorted(tool_names)}")
+                    self.assertTrue(list_tool, f"Agent did not discover memory_list: {sorted(tool_names)}")
+                    self.assertTrue(delete_tool, f"Agent did not discover memory_delete: {sorted(tool_names)}")
 
                     tag = "openhands-integration-" + root.name
                     content = f"{root.name}: OpenHands can persist and retrieve upstream MCP memory"
                     stored = conversation.execute_tool(
                         store_tool,
-                        MCPToolAction(data={"content": content, "tags": [tag], "memory_type": "note"}),
+                        MCPToolAction(data={"content": content, "metadata": {"tags": [tag], "type": "note"}}),
                     )
-                    self.assertFalse(stored.is_error, str(stored))
-                    stored_value = observation_json(stored)
-                    self.assertTrue(stored_value["success"], stored_value)
-                    memory_hash = stored_value["content_hash"]
+                    self.assertFalse(stored.is_error, f"{stored}\nUpstream server log:\n{read_server_log(log_file)}")
 
-                    found = conversation.execute_tool(
-                        tag_search_tool,
+                    listed = conversation.execute_tool(
+                        list_tool,
                         MCPToolAction(data={"tags": [tag]}),
                     )
-                    self.assertFalse(found.is_error, str(found))
-                    memories = observation_json(found)["memories"]
-                    self.assertTrue(
-                        any(item["content_hash"] == memory_hash and item["content"] == content for item in memories),
-                        memories,
-                    )
+                    self.assertFalse(listed.is_error, str(listed))
+                    memories = observation_json(listed)["memories"]
+                    stored_memory = next((item for item in memories if item["content"] == content), None)
+                    self.assertIsNotNone(stored_memory, memories)
+                    memory_hash = stored_memory["content_hash"]
 
                     deleted = conversation.execute_tool(
                         delete_tool,
                         MCPToolAction(data={"content_hash": memory_hash}),
                     )
                     self.assertFalse(deleted.is_error, str(deleted))
-                    self.assertTrue(observation_json(deleted)["success"])
+                    self.assertIn("Deleted 1 memories", str(deleted))
+                    listed_after_delete = conversation.execute_tool(
+                        list_tool,
+                        MCPToolAction(data={"tags": [tag]}),
+                    )
+                    self.assertFalse(listed_after_delete.is_error, str(listed_after_delete))
+                    self.assertFalse(observation_json(listed_after_delete)["memories"])
                     memory_hash = None
                 finally:
                     if conversation is not None:
                         if memory_hash:
                             name = next(
-                                (item for item in conversation.agent.tools_map if item.endswith("_delete_memory")),
+                                (item for item in conversation.agent.tools_map if item.endswith("memory_delete")),
                                 None,
                             )
                             if name:

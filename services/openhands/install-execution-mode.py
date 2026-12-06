@@ -49,8 +49,10 @@ def main():
         default=None,
         description=(
             "Optional short description of the command's purpose. Accepted "
-            "for compatibility with agents that include a label; the "
-            "terminal executes only the command field."
+            "for compatibility with agents that include a label; the terminal "
+            "executes only the command field. Always send valid JSON with a "
+            "string command, including when resetting (use command empty and "
+            "reset true). Do not send Python dict syntax or XML tags."
         ),
     )
 '''
@@ -70,7 +72,7 @@ def main():
     # only those bounded terminal cases; all other tools retain strict JSON.
     agent = SITE / "sdk/agent/agent.py"
     source = agent.read_text()
-    terminal_args_patch = '''            raw_arguments = tool_call.arguments
+    terminal_args_direct_patch = '''            raw_arguments = tool_call.arguments
             if requested_tool_name in {"terminal", "TerminalTool"}:
                 arguments, raw_arguments = parse_terminal_tool_arguments(
                     raw_arguments, parse_tool_call_arguments
@@ -80,8 +82,21 @@ def main():
             else:
                 arguments = parse_tool_call_arguments(raw_arguments)
 '''
+    terminal_args_raw_patch = '''            if requested_tool_name in {"terminal", "TerminalTool"}:
+                arguments, raw_arguments = parse_terminal_tool_arguments(
+                    raw_arguments, parse_tool_call_arguments
+                )
+                if raw_arguments != tool_call.arguments:
+                    tool_call = tool_call.model_copy(update={"arguments": raw_arguments})
+            else:
+                arguments = parse_tool_call_arguments(raw_arguments)
+'''
     agent_parse_anchor = "            arguments = parse_tool_call_arguments(tool_call.arguments)\n"
-    if terminal_args_patch not in source and agent_parse_anchor not in source:
+    raw_parse_anchor = "            arguments = parse_tool_call_arguments(raw_arguments)\n"
+    if (terminal_args_direct_patch not in source and
+            terminal_args_raw_patch not in source and
+            agent_parse_anchor not in source and
+            raw_parse_anchor not in source):
         raise SystemExit("Unsupported OpenHands SDK tool-argument parser layout")
     terminal_args_module = agent.parent / "terminal_tool_args.py"
     shutil.copy2(HERE / "terminal_tool_args.py", terminal_args_module)
@@ -91,8 +106,11 @@ def main():
         if future_import not in source:
             raise SystemExit("Unsupported OpenHands SDK agent import layout")
         source = source.replace(future_import, future_import + terminal_args_import, 1)
-    if terminal_args_patch not in source:
-        source = source.replace(agent_parse_anchor, terminal_args_patch, 1)
+    if terminal_args_direct_patch not in source and terminal_args_raw_patch not in source:
+        if agent_parse_anchor in source:
+            source = source.replace(agent_parse_anchor, terminal_args_direct_patch, 1)
+        else:
+            source = source.replace(raw_parse_anchor, terminal_args_raw_patch, 1)
     agent.write_text(source)
 
     editor = SITE / "tools/file_editor/editor.py"

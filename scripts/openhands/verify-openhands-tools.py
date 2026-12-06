@@ -63,9 +63,9 @@ async def main():
         assert (await call(repo, "repo_search", query="", limit=12))["status"] == "invalid_input"
         capped = await call(repo, "repo_search", query="httpx", limit=200)
         assert 1 <= len(capped["hits"]) <= 10
-        lookup = await call(repo, "symbol_lookup", name="store_memory")
+        lookup = await call(repo, "symbol_lookup", name="MemoryServer")
         assert lookup["definitions"][0]["path"] == (
-            "services/openhands/third_party/mcp-memory-service/upstream/src/mcp_memory_service/mcp_server.py"
+            "services/openhands/third_party/mcp-memory-service/upstream/src/mcp_memory_service/server_impl.py"
         )
         assert lookup["text_references"]
         docs = await call(repo, "docs_lookup", package="mcp")
@@ -104,22 +104,19 @@ async def main():
         memory_hash = None
         try:
             content = f"{session}: OpenHands upstream memory integration check"
-            stored = await call(memory, "store_memory", content=content, tags=[tag], memory_type="note")
-            assert stored["success"], stored
-            memory_hash = stored["content_hash"]
-            found = await call(memory, "search_by_tag", tags=[tag])
-            assert any(
-                row["content_hash"] == memory_hash and row["content"] == content
-                for row in found["memories"]
-            ), found
+            stored = await call(memory, "memory_store", content=content,
+                                metadata={"tags": [tag], "type": "note"})
+            listed = await call(memory, "memory_list", tags=[tag])
+            record = next(row for row in listed["memories"] if row["content"] == content)
+            memory_hash = record["content_hash"]
+            assert "stored" in str(stored).lower(), stored
+            assert memory_hash, record
         finally:
             if memory_hash:
-                await call(memory, "delete_memory", content_hash=memory_hash)
-        assert not any(
-            row["content_hash"] == memory_hash
-            for row in (await call(memory, "search_by_tag", tags=[tag]))["memories"]
-        )
-        print("PASS upstream memory store, tag retrieval, deletion, and cleanup", flush=True)
+                deleted = await call(memory, "memory_delete", content_hash=memory_hash)
+                assert "deleted 1 memories" in str(deleted).lower(), deleted
+        assert not (await call(memory, "memory_list", tags=[tag]))["memories"]
+        print("PASS upstream memory store, tag listing, deletion, and cleanup", flush=True)
 
         stale = await call(edit, "replace_text", path=str(root / path), old_text="# Local AI stack",
                            new_text="unexpected change", expected_sha256="0" * 64)

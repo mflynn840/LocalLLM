@@ -34,7 +34,12 @@ if command == "create" and path.exists():
 
 class InstallExecutionModeTests(unittest.TestCase):
     @staticmethod
-    def prepare_tree(root: Path, editor_source=EDITOR_BEFORE, env_source='        "SESSION_API_KEY",\n'):
+    def prepare_tree(
+        root: Path,
+        editor_source=EDITOR_BEFORE,
+        env_source='        "SESSION_API_KEY",\n',
+        agent_source=None,
+    ):
         site, app = root / "site" / "openhands", root / "app"
         for path in (
             site / "agent_server", site / "tools/file_editor", site / "tools/terminal",
@@ -52,15 +57,17 @@ class InstallExecutionModeTests(unittest.TestCase):
             "        description='The shell command to execute.'\n"
             "    )\n"
         )
-        (site / "sdk/agent/agent.py").write_text(
-            "from __future__ import annotations\n"
-            "class Agent:\n"
-            "    def _get_action_event(self):\n"
-            "        try:\n"
-            "            arguments = parse_tool_call_arguments(tool_call.arguments)\n"
-            "        except Exception:\n"
-            "            return None\n"
-        )
+        if agent_source is None:
+            agent_source = (
+                "from __future__ import annotations\n"
+                "class Agent:\n"
+                "    def _get_action_event(self):\n"
+                "        try:\n"
+                "            arguments = parse_tool_call_arguments(tool_call.arguments)\n"
+                "        except Exception:\n"
+                "            return None\n"
+            )
+        (site / "sdk/agent/agent.py").write_text(agent_source)
         (site / "sdk/utils/command.py").write_text(env_source)
         (site / "sdk/llm/utils/model_features.py").write_text(
             '_MODEL_CAPABILITIES: tuple[tuple[str, dict[str, bool | str]], ...] = (\n'
@@ -112,7 +119,9 @@ class InstallExecutionModeTests(unittest.TestCase):
             self.assertIn('("*qwen4-35b-a3b-heretic*", {"supports_vision": True})', features)
             terminal = (site / "tools/terminal/definition.py").read_text()
             self.assertIn("description: str | None = Field(", terminal)
-            self.assertIn("terminal executes only", terminal)
+            self.assertIn("executes only the command field", terminal)
+            self.assertIn("Always send valid JSON", terminal)
+            self.assertIn("Do not send Python dict syntax or XML tags", terminal)
             agent = (site / "sdk/agent/agent.py").read_text()
             compile(agent, str(site / "sdk/agent/agent.py"), "exec")
             self.assertIn("parse_terminal_tool_arguments", agent)
@@ -177,6 +186,32 @@ class InstallExecutionModeTests(unittest.TestCase):
                  patch.object(installer, "patch_entrypoint", return_value="entrypoint"), \
                  self.assertRaisesRegex(SystemExit, "Unsupported OpenHands SDK tool-argument parser"):
                 installer.main()
+
+    def test_patches_sdk_parser_layout_with_preparsed_raw_arguments(self):
+        sdk_parser_layout = (
+            "from __future__ import annotations\n"
+            "class Agent:\n"
+            "    def _get_action_event(self):\n"
+            "        try:\n"
+            "            raw_arguments = tool_call.arguments\n"
+            "            if (\n"
+            '                requested_tool_name in {"terminal", "TerminalTool"}\n'
+            "                and not raw_arguments.strip()\n"
+            "            ):\n"
+            '                raw_arguments = \'{"command": ""}\'\n'
+            '                tool_call = tool_call.model_copy(update={"arguments": raw_arguments})\n'
+            "            arguments = parse_tool_call_arguments(raw_arguments)\n"
+            "        except Exception:\n"
+            "            return None\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            site, app, _ = self.prepare_tree(Path(tmp), agent_source=sdk_parser_layout)
+            self.run_installer(site, app)
+            agent = (site / "sdk/agent/agent.py").read_text()
+            compile(agent, str(site / "sdk/agent/agent.py"), "exec")
+            self.assertIn("parse_terminal_tool_arguments", agent)
+            self.assertIn('requested_tool_name in {"terminal", "TerminalTool"}', agent)
+            self.assertIn("parse_tool_call_arguments(raw_arguments)", agent)
 
 
 if __name__ == "__main__":
