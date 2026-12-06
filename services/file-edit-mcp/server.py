@@ -27,6 +27,8 @@ MAX_SEARCH_FILES = 10_000
 MAX_BULK_FILES = 50
 MAX_BULK_INPUT_BYTES = 20_000_000
 MAX_IMAGE_BYTES = 16 * 1024 * 1024
+MAX_SUCCESS_DIFF_CHARS = 24_000
+MAX_BULK_DIFF_CHARS = 48_000
 IMAGE_FORMATS = {
     ".png": ("png", b"\x89PNG\r\n\x1a\n"),
     ".jpg": ("jpeg", b"\xff\xd8\xff"),
@@ -54,6 +56,23 @@ def serialized_mutation(function):
             finally:
                 os.close(fd)
     return wrapped
+
+
+def readable_edit_result(path: str, sha256: str, diff: str, *, matches_replaced: int | None = None) -> str:
+    """Return a multiline MCP result so unified diffs stay readable in clients."""
+    lines = ["Edit succeeded.", f"Path: {path}", f"SHA-256: {sha256}"]
+    if matches_replaced is not None:
+        lines.append(f"Matches replaced: {matches_replaced}")
+    lines.append("")
+    if diff:
+        if len(diff) > MAX_SUCCESS_DIFF_CHARS:
+            kept = diff[:MAX_SUCCESS_DIFF_CHARS]
+            kept = kept[: kept.rfind("\n") + 1] if "\n" in kept else kept
+            diff = kept + "... diff truncated; reread the affected lines for the complete result.\n"
+        lines.extend(("Unified diff:", diff.rstrip("\n")))
+    else:
+        lines.append("No textual difference.")
+    return "\n".join(lines)
 
 
 class FileTextEdit(BaseModel):
@@ -370,14 +389,8 @@ def replace_file_lines(
     )
     write_atomic(target, updated_bytes, target.stat())
 
-    return json.dumps(
-        {
-            "ok": True,
-            "path": str(target),
-            "sha256": hashlib.sha256(updated_bytes).hexdigest(),
-            "diff": "".join(diff)[:24000],
-        },
-        ensure_ascii=False,
+    return readable_edit_result(
+        str(target), hashlib.sha256(updated_bytes).hexdigest(), "".join(diff)
     )
 
 
@@ -449,13 +462,10 @@ def replace_text(
         fromfile=str(target), tofile=str(target), n=3,
     ))
     write_atomic(target, updated_bytes, target.stat())
-    return json.dumps({
-        "ok": True,
-        "path": str(target),
-        "sha256": hashlib.sha256(updated_bytes).hexdigest(),
-        "diff": "".join(diff)[:24000],
-        "matches_replaced": len(selected),
-    }, ensure_ascii=False)
+    return readable_edit_result(
+        str(target), hashlib.sha256(updated_bytes).hexdigest(), "".join(diff),
+        matches_replaced=len(selected),
+    )
 
 
 @server.tool()
@@ -525,7 +535,7 @@ def bulk_edit(edits: list[FileTextEdit]) -> str:
         diff = "".join(difflib.unified_diff(
             text.splitlines(keepends=True), updated.splitlines(keepends=True),
             fromfile=str(target), tofile=str(target), n=3,
-        ))[:24000]
+        ))
         prepared.append({
             "path": target,
             "original": raw,
@@ -566,16 +576,27 @@ def bulk_edit(edits: list[FileTextEdit]) -> str:
             except FileNotFoundError:
                 pass
 
-    return json.dumps({
-        "ok": True,
-        "files_changed": len(prepared),
-        "results": [{
-            "path": str(item["path"]),
-            "sha256": item["sha256"],
-            "matches_replaced": item["matches_replaced"],
-            "diff": item["diff"],
-        } for item in prepared],
-    }, ensure_ascii=False)
+    lines = [f"Bulk edit succeeded: {len(prepared)} file(s) changed."]
+    remaining = MAX_BULK_DIFF_CHARS
+    for item in prepared:
+        lines.extend((
+            "",
+            f"Path: {item['path']}",
+            f"SHA-256: {item['sha256']}",
+            f"Matches replaced: {item['matches_replaced']}",
+            "Unified diff:",
+        ))
+        diff = item["diff"]
+        if remaining <= 0:
+            lines.append("Diff omitted because the combined response limit was reached.")
+            continue
+        if len(diff) > remaining:
+            kept = diff[:remaining]
+            kept = kept[: kept.rfind("\n") + 1] if "\n" in kept else kept
+            diff = kept + "... combined diff output truncated; reread remaining files for details.\n"
+        lines.append(diff.rstrip("\n") if diff else "No textual difference.")
+        remaining -= len(diff)
+    return "\n".join(lines)
 
 
 @server.tool()

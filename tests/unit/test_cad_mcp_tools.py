@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import stat
 from pathlib import Path
 import hashlib
 import sys
@@ -136,6 +137,7 @@ bpy.ops.wm.save_as_mainfile(filepath={str(blend)!r})'''
         images = [item for item in render.content if isinstance(item, ImageContent)]
 
         self.assertEqual(result["exit_code"], 0)
+        self.assertTrue(blend.stat().st_mode & stat.S_IWGRP, "Blender-saved files must be writable by the shared workspace group")
         self.assertEqual(path_result["exit_code"], 0)
         self.assertEqual(scene["objects"][0]["name"], "SmokeCube")
         self.assertEqual(scene["objects"][0]["faces"], 6)

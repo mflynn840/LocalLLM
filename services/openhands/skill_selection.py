@@ -65,6 +65,16 @@ def select_mcp_servers(config: dict, query: str, skill_names: Iterable[str], tag
         selected.add("local-memory")
     if terms & {"file", "files", "filesystem", "directory", "directories", "folder", "folders"}:
         selected.add("local-filesystem")
+    sequential_thinking_terms = {
+        "sequential-thinking", "sequentialthinking", "reason", "reasoning", "think", "thinking",
+    }
+    complex_problem_terms = {
+        "analyze", "analysis", "debug", "diagnose", "plan", "planning", "design", "compare",
+        "evaluate", "solve",
+    }
+    if (terms & sequential_thinking_terms
+            or (terms & {"complex", "detailed", "multi-step"} and terms & complex_problem_terms)):
+        selected.add("sequential-thinking")
     if (not docs_query and terms & {"web", "internet", "online", "research", "latest", "browse", "search", "sources"}) \
             or skills & {"technical-research", "literature-review", "technical-research"}:
         selected.add("local-web-search")
@@ -89,8 +99,15 @@ def select_mcp_servers(config: dict, query: str, skill_names: Iterable[str], tag
         selected.add("github")
     if terms & {"mlflow", "mlflow-mcp"} or "mlflow" in skills:
         selected.add("mlflow")
-    if terms & {"arxiv", "preprint", "preprints", "papers"} or skills & {"literature-review", "paper-implementation"}:
+    paper_search = terms & {"arxiv", "preprint", "preprints", "paper", "papers"}
+    literature_skill = skills & {"literature-review", "paper-implementation"}
+    if paper_search or literature_skill:
         selected.add("arxiv")
+        if "paperswithcode" in config:
+            selected.add("paperswithcode")
+    if terms & {"research", "author", "authors", "conference", "conferences",
+                "dataset", "datasets", "benchmark", "benchmarks", "method", "methods"}:
+        selected.add("paperswithcode")
     if "sentry" in terms:
         selected.add("sentry")
     if "desktop-commander" in terms or {"desktop", "commander"} <= terms or tags.get("desktopcommander") == "1":

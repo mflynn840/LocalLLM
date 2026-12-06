@@ -33,6 +33,19 @@ its upstream CC-BY-4.0 terms. The server runs as a local stdio process in
 OpenHands and receives only the configured workspace directory as its allowed
 path. `VENDOR_MANIFEST.sha256` records the copied upstream package files.
 
+## Official Sequential Thinking MCP
+
+The complete Sequential Thinking package source, tests, README, changelog and
+license are copied from
+[modelcontextprotocol/servers](https://github.com/modelcontextprotocol/servers/tree/e849e7cd19678b358ec1cd0465a74e122b6443c1/src/sequentialthinking),
+commit `e849e7cd19678b358ec1cd0465a74e122b6443c1`, package version 2.2.1. It
+is retained in `third_party/sequential-thinking/upstream/` under the upstream
+project's MIT/Apache-2.0 transition terms; the license file and package
+documentation are preserved, including the documentation's CC-BY-4.0 terms.
+OpenHands builds and runs it as a local stdio MCP server and disables thought
+logging to stderr. `VENDOR_MANIFEST.sha256` records the copied upstream package
+files.
+
 ## MCP for Unity
 
 The complete upstream source tree from [CoplayDev/unity-mcp](https://github.com/CoplayDev/unity-mcp), release `v10.3.0`, commit `aa5fc638d623f56178d50329d9ad8c541a57fe66`, is vendored unmodified in `third_party/unity-mcp/upstream/` under the MIT license. It includes the Unity Editor package, Python MCP server, upstream skill, documentation, and license files.
@@ -42,3 +55,11 @@ The `unity-mcp` Compose service builds the vendored Python server and exposes it
 ## MLflow MCP
 
 The complete tracked source tree from [kkruglik/mlflow-mcp](https://github.com/kkruglik/mlflow-mcp/tree/ee7681417bbc7fc9036085bc122266f98d00f8e0), release `v0.4.1`, is vendored in `third_party/mlflow-mcp/upstream/` under its MIT license. `VENDOR_MANIFEST.sha256` records the copied files. The upstream lockfile is retained and used to install the project into an isolated persistent environment. OpenHands registers its stdio server under the existing `mlflow` ID and uses `MLFLOW_TRACKING_URI` (default: local SQLite storage).
+
+## arXiv MCP Server
+
+The complete tracked source tree from [blazickjp/arxiv-mcp-server](https://github.com/blazickjp/arxiv-mcp-server/tree/aeb82ecf0e3d6e44d6d1b0341aaef35be5d19df1), release `0.8.2`, is vendored in `third_party/arxiv-mcp-server/upstream/` under the Apache-2.0 license. `VENDOR_MANIFEST.sha256` records the copied files. OpenHands installs it from the retained `uv.lock` into an isolated persistent environment and registers its stdio server as `arxiv`. Paper storage is local to the OpenHands state volume; searches, paper downloads, citation graphs, and source retrieval use upstream arXiv or Semantic Scholar services as needed.
+
+## Papers With Code MCP
+
+The complete tracked source tree from [hbg/mcp-paperswithcode](https://github.com/hbg/mcp-paperswithcode/tree/4ea2305145f63678884b55151e5b763a6377151d), commit `4ea2305145f63678884b55151e5b763a6377151d`, is vendored in `third_party/mcp-paperswithcode/upstream/` under its MIT license. `VENDOR_MANIFEST.sha256` records the copied files. The dependency constraint, direct `httpx` dependency, and FastMCP import in `pyproject.toml` and `src/mcp_paperswithcode/server.py` are locally patched to use MCP SDK 2.x, which supports OpenHands' discovery handshake. OpenHands installs it into an isolated persistent Python environment and registers its stdio server as `paperswithcode`. Its search and metadata tools query the Papers With Code API; the `read_paper_from_url` tool fetches the URL supplied by the agent.

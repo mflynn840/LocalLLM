@@ -65,28 +65,35 @@ def main():
         )
         terminal_definition.write_text(source)
 
-    # Qwen occasionally emits an empty native tool-argument string when it
-    # wants to poll a still-running terminal command. TerminalAction explicitly
-    # defines command="" for that purpose, but the SDK currently JSON-decodes
-    # the empty string first and rejects it. Repair only that exact terminal
-    # case; malformed or empty arguments for every other tool remain errors.
+    # Terminal calls may arrive empty while polling, as a Python dict literal,
+    # or as reset-only arguments that omit the required command field. Repair
+    # only those bounded terminal cases; all other tools retain strict JSON.
     agent = SITE / "sdk/agent/agent.py"
     source = agent.read_text()
-    terminal_empty_args_patch = '''            raw_arguments = tool_call.arguments
-            if (
-                requested_tool_name in {"terminal", "TerminalTool"}
-                and not raw_arguments.strip()
-            ):
-                raw_arguments = '{"command": ""}'
-                tool_call = tool_call.model_copy(update={"arguments": raw_arguments})
-            arguments = parse_tool_call_arguments(raw_arguments)
+    terminal_args_patch = '''            raw_arguments = tool_call.arguments
+            if requested_tool_name in {"terminal", "TerminalTool"}:
+                arguments, raw_arguments = parse_terminal_tool_arguments(
+                    raw_arguments, parse_tool_call_arguments
+                )
+                if raw_arguments != tool_call.arguments:
+                    tool_call = tool_call.model_copy(update={"arguments": raw_arguments})
+            else:
+                arguments = parse_tool_call_arguments(raw_arguments)
 '''
     agent_parse_anchor = "            arguments = parse_tool_call_arguments(tool_call.arguments)\n"
-    if terminal_empty_args_patch not in source:
-        if agent_parse_anchor not in source:
-            raise SystemExit("Unsupported OpenHands SDK tool-argument parser layout")
-        source = source.replace(agent_parse_anchor, terminal_empty_args_patch, 1)
-        agent.write_text(source)
+    if terminal_args_patch not in source and agent_parse_anchor not in source:
+        raise SystemExit("Unsupported OpenHands SDK tool-argument parser layout")
+    terminal_args_module = agent.parent / "terminal_tool_args.py"
+    shutil.copy2(HERE / "terminal_tool_args.py", terminal_args_module)
+    terminal_args_import = "from .terminal_tool_args import parse_terminal_tool_arguments\n"
+    future_import = "from __future__ import annotations\n"
+    if terminal_args_import not in source:
+        if future_import not in source:
+            raise SystemExit("Unsupported OpenHands SDK agent import layout")
+        source = source.replace(future_import, future_import + terminal_args_import, 1)
+    if terminal_args_patch not in source:
+        source = source.replace(agent_parse_anchor, terminal_args_patch, 1)
+    agent.write_text(source)
 
     editor = SITE / "tools/file_editor/editor.py"
     source = editor.read_text()

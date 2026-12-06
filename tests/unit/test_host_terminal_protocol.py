@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import errno
 import runpy
 import tty
 import unittest
@@ -131,6 +132,19 @@ class HostTerminalProtocolTests(unittest.TestCase):
         self.assertTrue(any(call.args[1] == b"one\n" for call in write.call_args_list))
         self.assertTrue(any(call.args[1] == b"two\n" for call in write.call_args_list))
         self.assertIn(b"terminal output", connection.sent)
+        self.assertTrue(connection.closed)
+
+    def test_pty_eio_after_shell_exit_is_treated_as_normal_eof(self):
+        connection = FakeConnection((json.dumps({"cwd": str(REPO_ROOT)}) + "\n").encode())
+        with patch.object(bridge.pty, "fork", return_value=(23, 77)), \
+             patch.object(bridge.os, "chdir"), \
+             patch.object(bridge.os, "execvpe"), \
+             patch.object(bridge.select, "select", return_value=([77], [], [])), \
+             patch.object(bridge.os, "read", side_effect=OSError(errno.EIO, "Input/output error")), \
+             patch.object(bridge.os, "waitpid", return_value=(23, 0)), \
+             patch.object(bridge.os, "close"):
+            bridge.handle_connection(connection, str(REPO_ROOT))
+        self.assertFalse(any(b"invalid terminal request" in chunk for chunk in connection.sent))
         self.assertTrue(connection.closed)
 
     def test_stdin_socket_client_sends_handshake_and_closes_on_remote_eof(self):

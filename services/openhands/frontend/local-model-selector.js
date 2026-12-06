@@ -1,4 +1,20 @@
-(() => {
+function initialModelChoice(models, { savedAlias, savedQuant, defaultAlias } = {}) {
+  const available = (model, quant) => model?.quantizations?.find((choice) =>
+    (quant === undefined || choice.quant === quant) && choice.downloaded && choice.routed);
+  const savedModel = models.find((model) => model.alias === savedAlias);
+  const defaultModel = models.find((model) => model.alias === defaultAlias);
+  const choices = [
+    savedModel && { model: savedModel, choice: available(savedModel, savedQuant) },
+    defaultModel && { model: defaultModel, choice: available(defaultModel, defaultModel.quant) },
+    ...models.map((model) => ({ model, choice: available(model, model.quant) })),
+    ...models.map((model) => ({ model, choice: available(model) })),
+  ];
+  return choices.find((item) => item?.choice) || null;
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = { initialModelChoice };
+} else (() => {
   const api = "/canvas/local-models";
   const picker = document.createElement("details");
   picker.className = "local-model-picker";
@@ -316,7 +332,7 @@
         }
       }
       await reader.cancel().catch(() => {});
-      await refresh();
+      await refresh(true);
     } catch (error) {
       state.textContent = error.message;
     } finally {
@@ -421,16 +437,11 @@
       const current = models.find((model) => model.alias === selected);
       const currentQuant = current?.quantizations?.find((item) => item.quant === selectedQuant);
       if (!selected || !currentQuant?.downloaded || !currentQuant?.routed) {
-        const saved = readCookie("openhands_model");
-        const savedQuant = readCookie("openhands_quant");
-        const savedModel = models.find((model) => model.alias === saved);
-        const defaultModel = models.find((model) => model.alias === result.default_alias);
-        const initial = [
-          savedModel && { model: savedModel, choice: savedModel.quantizations?.find((item) => item.quant === savedQuant && item.downloaded && item.routed) },
-          defaultModel && { model: defaultModel, choice: defaultModel.quantizations?.find((item) => item.quant === defaultModel.quant && item.downloaded && item.routed) },
-          ...models.map((model) => ({ model, choice: model.quantizations?.find((item) => item.quant === model.quant && item.downloaded && item.routed) })),
-          ...models.map((model) => ({ model, choice: model.quantizations?.find((item) => item.downloaded && item.routed) })),
-        ].find((item) => item?.choice);
+        const initial = initialModelChoice(models, {
+          savedAlias: readCookie("openhands_model"),
+          savedQuant: readCookie("openhands_quant"),
+          defaultAlias: result.default_alias,
+        });
         if (initial) selectModel(initial.model, initial.choice.quant);
         else {
           selected = "";

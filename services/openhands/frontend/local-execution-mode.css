@@ -83,6 +83,7 @@
   position: absolute;
   left: 0;
   bottom: calc(100% + 8px);
+  box-sizing: border-box;
   width: min(360px, calc(100vw - 2rem));
   max-height: min(70vh, 640px);
   overflow-y: auto;

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Private Unix-socket PTY bridge. Commands run as the WSL user."""
 import json
+import errno
 import os
 import pty
 import posixpath
@@ -338,7 +339,18 @@ def handle_connection(conn: socket.socket, workspace: str) -> None:
             while child_status is None and not disconnected:
                 readable, _, _ = select.select([conn, master], [], [], 0.25)
                 for source in readable:
-                    data = source.recv(4096) if source is conn else os.read(master, 4096)
+                    if source is conn:
+                        data = source.recv(4096)
+                    else:
+                        try:
+                            data = os.read(master, 4096)
+                        except OSError as error:
+                            # Linux reports EIO when the final process attached
+                            # to a PTY exits. Treat it as normal PTY EOF instead
+                            # of turning a clean shell exit into a tool error.
+                            if error.errno != errno.EIO:
+                                raise
+                            data = b""
                     if not data:
                         disconnected = source is conn
                         break

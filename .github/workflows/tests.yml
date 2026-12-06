@@ -31,7 +31,22 @@ jobs:
           python-version: "3.13"
           cache: pip
           cache-dependency-path: requirements-sdk-test.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: services/openhands/third_party/sequential-thinking/upstream/package-lock.json
       - run: python -m pip install -r requirements-sdk-test.txt
+      - name: Build vendored Sequential Thinking MCP
+        run: |
+          build_dir="$RUNNER_TEMP/sequential-thinking"
+          mkdir -p "$build_dir/src/sequentialthinking"
+          cp -a services/openhands/third_party/sequential-thinking/upstream/. "$build_dir/src/sequentialthinking/"
+          cp services/openhands/third_party/sequential-thinking/tsconfig.json "$build_dir/tsconfig.json"
+          cd "$build_dir/src/sequentialthinking"
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          echo "OPENHANDS_SEQUENTIAL_THINKING_MCP_ENTRY=$build_dir/src/sequentialthinking/dist/index.js" >> "$GITHUB_ENV"
       - name: Verify every MCP route through an OpenHands agent
         run: python -m pytest tests/integration/sdk/test_openhands_agent_mcp_registry.py -v
       - name: Run remaining OpenHands SDK integration tests
@@ -45,3 +60,24 @@ jobs:
         with:
           node-version: "24"
       - run: node --test tests/unit/node/*.test.mjs
+
+  openhands-webui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: tests/e2e/openhands-webui/package-lock.json
+      - run: npm ci
+        working-directory: tests/e2e/openhands-webui
+      - run: npx playwright install --with-deps chromium
+        working-directory: tests/e2e/openhands-webui
+      - run: npm test
+        working-directory: tests/e2e/openhands-webui
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: openhands-webui-playwright-report
+          path: tests/e2e/openhands-webui/test-results/

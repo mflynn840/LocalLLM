@@ -31,6 +31,13 @@ class SkillSelectionTests(unittest.TestCase):
         config['serena']['enabled'] = False
         self.assertNotIn('serena', selection.select_mcp_servers(config, 'Use Serena.', []))
 
+    def test_paper_search_routes_to_arxiv_and_paperswithcode_when_available(self):
+        config = {name: {"enabled": True} for name in (
+            "local-file-edit", "local-repo-context", "arxiv", "paperswithcode")}
+        selected = selection.select_mcp_servers(config, "Search papers about diffusion models", [])
+        self.assertIn("arxiv", selected)
+        self.assertIn("paperswithcode", selected)
+
     def test_capability_discovery_selects_lazy_tool_only_for_discovery_requests(self):
         config = {name: {'enabled': True} for name in (
             'local-file-edit', 'local-repo-context', 'lazy-tools')}
@@ -116,7 +123,7 @@ class SkillSelectionTests(unittest.TestCase):
         names = (
             "local-file-edit", "local-repo-context", "local-memory", "local-web-search",
             "local-filesystem", "context7", "lazy-tools", "npm-playwright-mcp",
-            "npm-browsermcp-mcp", "serena", "github", "mlflow", "arxiv",
+            "npm-browsermcp-mcp", "serena", "github", "mlflow", "arxiv", "sequential-thinking",
             "sentry", "npm-wonderwhy-er-desktop-commander", "postgres", "database", "ssh-hosts",
             "local-blender", "upstream-blender", "local-3mf-maker", "unity-mcp", "unity-mcp-resources",
         )
@@ -126,6 +133,8 @@ class SkillSelectionTests(unittest.TestCase):
             ("Search the latest sources online", [], {}, {"local-web-search"}),
             ("Use Context7", [], {}, {"context7"}),
             ("List files in this directory", [], {}, {"local-filesystem"}),
+            ("Think through a complex migration and revise the plan step by step", [], {}, {"sequential-thinking"}),
+            ("What is the weather today", [], {}, set()),
             ("Find available MCP tools", [], {}, {"lazy-tools"}),
             ("Take a browser screenshot", [], {}, {"npm-playwright-mcp"}),
             ("Connect to the browser extension", [], {}, {"npm-browsermcp-mcp"}),

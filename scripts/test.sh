@@ -18,10 +18,17 @@ run_node_unit() {
   node --test tests/unit/node/*.test.mjs
 }
 
+run_webui() {
+  npm test --prefix tests/e2e/openhands-webui
+}
+
 case "$SUITE" in
   unit)
     "$TEST_PYTHON" -m pytest tests/unit
     run_node_unit
+    ;;
+  webui)
+    run_webui
     ;;
   integration)
     "$TEST_PYTHON" -m pytest tests/integration -m "not sdk"
@@ -47,9 +54,10 @@ case "$SUITE" in
   all)
     "$TEST_PYTHON" -m pytest tests -m "not sdk"
     run_node_unit
+    run_webui
     ;;
   *)
-    echo "Usage: $0 [unit|integration|sdk|smoke|system|coverage|all]" >&2
+    echo "Usage: $0 [unit|webui|integration|sdk|smoke|system|coverage|all]" >&2
     exit 2
     ;;
 esac

@@ -73,8 +73,45 @@ def _run_blender(script: str, *, blend_file: str = "", timeout_seconds: int = 30
     blend_path = workspace_path(blend_file, must_exist=True) if blend_file else None
     if blend_path and (not blend_path.is_file() or blend_path.suffix.lower() != ".blend"):
         raise ValueError("blend_file must be an existing .blend file in the workspace.")
+    workspace_root = str(workspace_path("."))
+    wrapped_script = f'''import os as _openhands_os
+import stat as _openhands_stat
+import bpy as _openhands_bpy
+_openhands_os.umask(0o002)
+_openhands_before_path = _openhands_os.path.realpath(_openhands_bpy.data.filepath) if _openhands_bpy.data.filepath else ""
+try:
+    _openhands_before_stat = _openhands_os.stat(_openhands_before_path) if _openhands_before_path else None
+except OSError:
+    _openhands_before_stat = None
+try:
+    exec(compile({script!r}, __file__, "exec"), globals(), globals())
+finally:
+    try:
+        _openhands_saved = _openhands_os.path.realpath(_openhands_bpy.data.filepath) if _openhands_bpy.data.filepath else ""
+        _openhands_root = _openhands_os.path.realpath({workspace_root!r})
+        if (_openhands_saved and
+                _openhands_os.path.commonpath((_openhands_root, _openhands_saved)) == _openhands_root and
+                _openhands_os.path.isfile(_openhands_saved)):
+            _openhands_stat_after = _openhands_os.stat(_openhands_saved)
+            _openhands_changed = _openhands_saved != _openhands_before_path or _openhands_before_stat is None or (
+                _openhands_stat_after.st_mtime_ns != _openhands_before_stat.st_mtime_ns or
+                _openhands_stat_after.st_size != _openhands_before_stat.st_size
+            )
+            if _openhands_changed:
+                _openhands_root_gid = _openhands_os.stat(_openhands_root).st_gid
+                if _openhands_stat_after.st_uid == _openhands_os.getuid():
+                    if _openhands_stat_after.st_gid != _openhands_root_gid:
+                        _openhands_os.chown(_openhands_saved, -1, _openhands_root_gid)
+                    _openhands_mode = _openhands_stat.S_IMODE(_openhands_os.stat(_openhands_saved).st_mode)
+                    _openhands_os.chmod(_openhands_saved, _openhands_mode | _openhands_stat.S_IRGRP | _openhands_stat.S_IWGRP)
+                elif _openhands_stat_after.st_gid != _openhands_root_gid or not (
+                        _openhands_stat.S_IMODE(_openhands_stat_after.st_mode) & _openhands_stat.S_IWGRP):
+                    print("__OPENHANDS_PERMISSION_WARNING__ saved Blender file is not writable through the workspace group: " + _openhands_saved)
+    except (OSError, ValueError) as _openhands_permission_error:
+        print("__OPENHANDS_PERMISSION_WARNING__ " + str(_openhands_permission_error))
+'''
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", suffix=".py", delete=False) as source:
-        source.write(script)
+        source.write(wrapped_script)
         script_path = Path(source.name)
     command = [str(binary), "--background"]
     if blend_path:

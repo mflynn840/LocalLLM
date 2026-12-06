@@ -107,6 +107,10 @@ OpenCode has automatic compaction enabled in [config/opencode.json](./config/ope
 
 OpenHands provisions a selectable **Finish-and-Verify** agent profile in Settings > Agent. Use it for coding tasks when you want the agent to continue through implementation, a relevant smoke or dry run, unit tests, and a final review of every changed file. It does not replace or activate over your current profile. Startup refreshes its instructions while preserving the default profile's model and tool configuration.
 
+OpenHands also provisions a selectable **3D-Design-Studio** agent profile. It guides Blender modeling from reference images, composition and lighting for renders, visual iteration through inspected PNGs, and the separate geometry, export, and OrcaSlicer checks needed for printable models. It inherits the default model and tool configuration and is never activated automatically.
+
+The selectable **Software-Engineering** profile focuses on repository-aware implementation, debugging, maintainable changes, and appropriate checks. **ML-Research-Prototyping** supports architecture experiments with Lightning and MLflow, reproducible evaluation, paper and upstream-code review, and careful vendoring from GitHub. Both inherit the default model and tool configuration and leave the active profile unchanged. These are agent profiles; they appear in the agent-profile selector, not the LLM Profiles list in Settings > LLM.
+
 OpenHands also enables its native user and project skill discovery. The bundled,
 read-only skills in `config/openhands-skills/` cover repository work, debugging,
 verification, Python, C++, GPU work, security, research, and ML experiments. Add personal skills under the OpenHands state
@@ -198,18 +202,11 @@ sandbox level — combine it with any mode that permits commands. The default is
 
 ## Persistent memory and document RAG
 
-Qdrant stores data in a persistent Docker volume. The local BGE-small model creates 384-dimensional embeddings without sending content to a remote service. Open WebUI document retrieval and explicit memory tools use this Qdrant server, with separate collections.
+Qdrant stores Open WebUI document retrieval data in a persistent Docker volume. The local BGE-small model creates 384-dimensional embeddings without sending content to a remote service. OpenHands and Open WebUI persistent memory use the vendored upstream [MCP Memory Service](https://github.com/doobidoo/mcp-memory-service) with SQLite-vec storage and the same local embedding API. Its database is persisted in the `memory-mcp-data` Docker volume.
 
-OpenHands durable memory uses the `openhands_memories` Qdrant collection. The memory service binds reads, writes, and deletes to the configured `WORKSPACE_DIR`. Scope names group items inside that workspace. Save durable decisions and preferences explicitly. Repo facts require a workspace-relative source path and SHA-256, and search skips them if the source changes. Give task checkpoints a named scope, then query that scope when resuming. Saving a new checkpoint replaces the previous one for that task, and checkpoints expire from search after seven days. Reuse a stable `memory_key` in the same kind and scope to update a durable record.
+The service is vendored at `services/openhands/third_party/mcp-memory-service/` and runs on the private Compose network as `http://memory-mcp:8000/mcp`. The upstream `store_memory`, `retrieve_memory`, `search_by_tag`, and `delete_memory` tools are exposed to OpenHands through the `local-memory` MCP route. The old custom Qdrant-backed memory implementation has been removed; its records are not automatically migrated into the new SQLite database.
 
-Older records stay in Qdrant until reviewed. Use the following commands to review them and adopt only IDs that belong to the active workspace:
-
-```sh
-docker compose exec memory-mcp python -m app.review_legacy
-docker compose exec memory-mcp python -m app.review_legacy --adopt MEMORY_UUID
-```
-
-Open WebUI can use the same memory server through its tool picker. Share that connection only with users who should have access to this workspace's memories.
+Open WebUI can use the same memory service through its tool picker. The MCP endpoint allows anonymous access inside the private Compose network, so do not publish its port outside the stack.
 
 OpenHands also has a `local-file-edit` MCP with line-numbered reads, exact or whitespace-tolerant replacements, helpful mismatch excerpts, and hash-guarded multi-file edits. `search_files` finds candidate paths and hashes; `bulk_edit` validates every target before applying the changes. `create_directory` makes nested project directories, while `create_file` refuses to overwrite existing files. The helper runs as a separate service and is restricted to the mounted project workspace.
 
@@ -251,9 +248,12 @@ Run the MCP integration checks and verify the running Canvas agent from this che
 ```sh
 docker compose --profile openhands exec -T openhands python - < scripts/openhands/verify-openhands-tools.py
 ./scripts/openhands/verify-openhands-canvas.sh
+./scripts/openhands/test-openhands-agent-integration.sh
 ```
 
 The Canvas check runs ten repository tasks, then verifies search and fetch, reading and editing a host-owned file, and running commands in the mounted checkout. The SDK comparison is also available in `scripts/openhands/eval-openhands-repo.py`.
+
+The agent integration suite starts real Canvas conversations with Qwen4 Heretic. It checks guarded edits across the file-edit, filesystem, and terminal tools, repository evidence through the repo-context MCP, and a local browser task through Playwright. It creates and removes temporary fixtures in the checkout and requires the OpenHands stack to be running.
 
 For coding evaluations, [the agent benchmark suite](benchmarks/code_eval/README.md) runs disposable algorithm, bug-fixing, OpenCV, and robotics tasks against the configured local model, saves its work and transcript, and runs independent behavioral checks for later review.
 
@@ -439,6 +439,7 @@ then run the suite by category:
 ```sh
 uv pip install --python .venv/bin/python -r requirements-test.txt
 ./scripts/test.sh unit
+./scripts/test.sh webui
 ./scripts/test.sh integration
 ./scripts/test.sh smoke
 ./scripts/test.sh system
@@ -447,7 +448,13 @@ uv pip install --python .venv/bin/python -r requirements-test.txt
 ```
 
 Python tests use pytest and are discovered by the VS Code Python extension from
-`tests/`. The Node model queue tests run with Node's built-in test runner. The
+`tests/`. The OpenHands browser tests use Playwright and a local fixture page
+with mocked OpenHands APIs; install their dependencies with
+`npm ci --prefix tests/e2e/openhands-webui` and
+`npx --prefix tests/e2e/openhands-webui playwright install chromium`. They cover
+the injected model, context, reasoning-effort, download, and execution-mode
+controls without requiring a running model backend. The Node model queue tests
+run with Node's built-in test runner. The
 OpenHands SDK tests use MCP 2.x, while the file editor service tests use MCP
 1.x, so run the SDK group in a separate Python 3.13 environment installed from
 `requirements-sdk-test.txt`:

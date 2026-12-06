@@ -53,9 +53,13 @@ class InstallExecutionModeTests(unittest.TestCase):
             "    )\n"
         )
         (site / "sdk/agent/agent.py").write_text(
+            "from __future__ import annotations\n"
+            "class Agent:\n"
             "    def _get_action_event(self):\n"
             "        try:\n"
             "            arguments = parse_tool_call_arguments(tool_call.arguments)\n"
+            "        except Exception:\n"
+            "            return None\n"
         )
         (site / "sdk/utils/command.py").write_text(env_source)
         (site / "sdk/llm/utils/model_features.py").write_text(
@@ -110,8 +114,12 @@ class InstallExecutionModeTests(unittest.TestCase):
             self.assertIn("description: str | None = Field(", terminal)
             self.assertIn("terminal executes only", terminal)
             agent = (site / "sdk/agent/agent.py").read_text()
-            self.assertIn('raw_arguments = \'{"command": ""}\'', agent)
+            compile(agent, str(site / "sdk/agent/agent.py"), "exec")
+            self.assertIn("parse_terminal_tool_arguments", agent)
             self.assertIn('requested_tool_name in {"terminal", "TerminalTool"}', agent)
+            terminal_args = (site / "sdk/agent/terminal_tool_args.py").read_text()
+            self.assertIn('arguments.get("reset") is True', terminal_args)
+            self.assertIn("ast.literal_eval", terminal_args)
             self.assertIn("Installed OpenHands", output)
 
     def test_install_is_idempotent_and_adds_only_a_missing_model_selector(self):
@@ -126,11 +134,13 @@ class InstallExecutionModeTests(unittest.TestCase):
             features = (site / "sdk/llm/utils/model_features.py").read_text()
             terminal = (site / "tools/terminal/definition.py").read_text()
             agent = (site / "sdk/agent/agent.py").read_text()
+            terminal_args = (site / "sdk/agent/terminal_tool_args.py").read_text()
             self.run_installer(site, app)
             self.assertEqual((site / "tools/file_editor/editor.py").read_text(), updated)
             self.assertEqual((site / "sdk/llm/utils/model_features.py").read_text(), features)
             self.assertEqual((site / "tools/terminal/definition.py").read_text(), terminal)
             self.assertEqual((site / "sdk/agent/agent.py").read_text(), agent)
+            self.assertEqual((site / "sdk/agent/terminal_tool_args.py").read_text(), terminal_args)
 
     def test_install_rejects_unknown_editor_layout_and_environment_allowlist(self):
         with tempfile.TemporaryDirectory() as tmp:

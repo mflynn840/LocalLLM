@@ -1,12 +1,19 @@
 {
   "python": [
-    "arxiv-mcp-server==0.8.2",
     "postgres-mcp==0.3.0"
   ],
   "python_projects": [
     {
+      "project": "/opt/agent-canvas/third_party/arxiv-mcp-server/upstream",
+      "environment": "/home/openhands/.local/python-tools/share/arxiv-mcp-server"
+    },
+    {
       "project": "/opt/agent-canvas/third_party/mlflow-mcp/upstream",
       "environment": "/home/openhands/.local/python-tools/share/mlflow-mcp"
+    },
+    {
+      "project": "/opt/agent-canvas/third_party/mcp-paperswithcode/upstream",
+      "environment": "/home/openhands/.local/python-tools/share/paperswithcode"
     }
   ],
   "npm": [

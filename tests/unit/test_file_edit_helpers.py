@@ -168,8 +168,10 @@ class FileEditHelperTests(unittest.TestCase):
             target.write_text("one\ntwo\nthree\n")
             with patch.object(editor, "ALLOWED_ROOTS", (root,)):
                 digest = hashlib.sha256(target.read_bytes()).hexdigest()
-                changed = json.loads(editor.replace_file_lines(str(target), 2, 2, "TWO", digest[:12]))
-                self.assertTrue(changed["ok"])
+                changed = editor.replace_file_lines(str(target), 2, 2, "TWO", digest[:12])
+                self.assertIn("Edit succeeded.", changed)
+                self.assertIn("\n@@ -1,3 +1,3 @@\n", changed)
+                self.assertNotIn(r"\n", changed)
                 self.assertEqual(target.read_text(), "one\nTWO\nthree\n")
                 digest = hashlib.sha256(target.read_bytes()).hexdigest()
                 editor.replace_file_lines(str(target), 2, 1, "inserted", digest)
@@ -210,8 +212,9 @@ class FileEditHelperTests(unittest.TestCase):
                 self.assertEqual(missing["code"], "no_match")
                 ambiguous = json.loads(editor.replace_text(str(target), "old", "new", digest))
                 self.assertEqual(ambiguous["code"], "ambiguous_match")
-                replaced = json.loads(editor.replace_text(str(target), "old", "new", revision=digest[:12], replace_all=True))
-                self.assertEqual(replaced["matches_replaced"], 2)
+                replaced = editor.replace_text(str(target), "old", "new", revision=digest[:12], replace_all=True)
+                self.assertIn("Matches replaced: 2", replaced)
+                self.assertIn("Unified diff:\n", replaced)
                 self.assertEqual(target.read_bytes(), b"before\r\n    new\r\nnew\r\n")
 
     def test_replace_text_preserves_whitespace_tolerant_newlines_and_size_limits(self):
@@ -221,10 +224,10 @@ class FileEditHelperTests(unittest.TestCase):
             target.write_bytes(b"    old\r\n")
             with patch.object(editor, "ALLOWED_ROOTS", (root,)):
                 digest = hashlib.sha256(target.read_bytes()).hexdigest()
-                result = json.loads(editor.replace_text(
+                result = editor.replace_text(
                     str(target), "old\n", "new", digest, ignore_whitespace=True
-                ))
-                self.assertTrue(result["ok"])
+                )
+                self.assertIn("Edit succeeded.", result)
                 self.assertEqual(target.read_bytes(), b"new\r\n")
                 digest = hashlib.sha256(target.read_bytes()).hexdigest()
                 with patch.object(editor, "MAX_FILE_BYTES", 5):
@@ -256,7 +259,9 @@ class FileEditHelperTests(unittest.TestCase):
                     editor.FileTextEdit(path=str(first), old_text="old", new_text="new", expected_sha256=hashlib.sha256(first.read_bytes()).hexdigest()),
                     editor.FileTextEdit(path=str(second), old_text="old", new_text="new", expected_sha256=hashlib.sha256(second.read_bytes()).hexdigest()),
                 ]
-                self.assertEqual(json.loads(editor.bulk_edit(edits))["files_changed"], 2)
+                result = editor.bulk_edit(edits)
+                self.assertIn("Bulk edit succeeded: 2 file(s) changed.", result)
+                self.assertEqual(result.count("Unified diff:"), 2)
                 self.assertEqual((first.read_text(), second.read_text()), ("new\n", "other new\n"))
                 with self.assertRaisesRegex(ValueError, "at least one"):
                     editor.bulk_edit([])

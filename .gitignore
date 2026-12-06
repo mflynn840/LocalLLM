@@ -103,6 +103,8 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
+playwright-report/
+test-results/
 
 # Databases, logs, and generated files
 *.log

@@ -18,10 +18,14 @@ class EditGuardTests(unittest.TestCase):
   with tempfile.TemporaryDirectory() as tmp,patch.object(e,'ALLOWED_ROOTS',(Path(tmp),)):
    p=Path(tmp)/'data.txt';p.write_text('original\n');digest=hashlib.sha256(p.read_bytes()).hexdigest();barrier=threading.Barrier(2)
    def write(value):
-    barrier.wait();return json.loads(e.replace_text(str(p),'original',value,digest))
+    barrier.wait();return e.replace_text(str(p),'original',value,digest)
    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:results=list(pool.map(write,['left','right']))
-   self.assertEqual(sum(r['ok'] for r in results),1)
-   self.assertIn('stale_hash',[r.get('code') for r in results]);self.assertIn(p.read_text(),['left\n','right\n'])
+   parsed=[]
+   for result in results:
+    try:parsed.append(json.loads(result))
+    except json.JSONDecodeError:parsed.append({'ok':str(result).startswith('Edit succeeded.'),'text':str(result)})
+   self.assertEqual(sum(bool(r.get('ok')) for r in parsed),1)
+   self.assertIn('stale_hash',[r.get('code') for r in parsed]);self.assertIn(p.read_text(),['left\n','right\n'])
 
  def test_bulk_stale_revision_does_not_modify_other_files(self):
   e=self.editor

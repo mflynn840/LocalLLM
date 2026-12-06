@@ -4,5 +4,4 @@ coverage>=7.10,<8
 PyYAML>=6,<7
 -r services/web-tools/requirements.txt
 -r services/file-edit-mcp/requirements.txt
--r services/memory-mcp/requirements.txt
 -r services/model-portal/requirements.txt

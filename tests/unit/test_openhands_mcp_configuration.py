@@ -250,6 +250,9 @@ class MCPConfigurationTests(unittest.TestCase):
             mcp.configure()
         lazy_tools.assert_called_once_with()
         self.assertTrue(any(call.args[0] == "local-memory" for call in save.call_args_list))
+        memory = next(call.args[1] for call in save.call_args_list if call.args[0] == "local-memory")
+        self.assertEqual(memory["url"], "http://memory-mcp:8000/mcp")
+        self.assertIn("Vendored upstream MCP Memory Service", memory["description"])
         self.assertTrue(any(call.args[0] == "local-file-edit" for call in save.call_args_list))
         filesystem = next(call.args[1] for call in save.call_args_list
                          if call.args[0] == "local-filesystem")
@@ -257,6 +260,13 @@ class MCPConfigurationTests(unittest.TestCase):
         self.assertEqual(filesystem["args"], ["/opt/agent-canvas/filesystem-mcp/dist/index.js", "--confine-roots", "/projects"])
         self.assertEqual(filesystem["transport"], "stdio")
         self.assertTrue(filesystem["enabled"])
+        sequential_thinking = next(call.args[1] for call in save.call_args_list
+                                   if call.args[0] == "sequential-thinking")
+        self.assertEqual(sequential_thinking["command"], "node")
+        self.assertEqual(sequential_thinking["args"], ["/opt/agent-canvas/sequential-thinking-mcp/dist/index.js"])
+        self.assertEqual(sequential_thinking["env"]["DISABLE_THOUGHT_LOGGING"], "true")
+        self.assertEqual(sequential_thinking["transport"], "stdio")
+        self.assertTrue(sequential_thinking["enabled"])
         self.assertTrue(any(call.args[0] == "local-blender" for call in save.call_args_list))
         self.assertTrue(any(call.args[0] == "upstream-blender" for call in save.call_args_list))
         self.assertTrue(any(call.args[0] == "local-3mf-maker" for call in save.call_args_list))
@@ -320,39 +330,80 @@ class MCPConfigurationTests(unittest.TestCase):
             root = Path(tmp)
             for name in ("arxiv-mcp-server", "postgres-mcp"):
                 (root / name).touch()
+            arxiv_binary = root / "arxiv-mcp-server"
             mlflow_binary = root / "mlflow-mcp"
             mlflow_binary.touch()
+            paperswithcode_python = root / "paperswithcode" / "bin" / "python"
+            paperswithcode_python.parent.mkdir(parents=True)
+            paperswithcode_python.touch()
             home = root / "home"
-            with patch.object(mcp, "PYTHON_BIN_DIR", root), patch.object(mcp, "MLFLOW_MCP_BIN", mlflow_binary), \
+            with patch.object(mcp, "PYTHON_BIN_DIR", root), patch.object(mcp, "ARXIV_MCP_BIN", arxiv_binary), \
+                 patch.object(mcp, "MLFLOW_MCP_BIN", mlflow_binary), \
+                 patch.object(mcp, "PAPERSWITHCODE_MCP_PYTHON", paperswithcode_python), \
                  patch.object(mcp.Path, "home", return_value=home), \
                  patch.dict(os.environ, {"OPENHANDS_POSTGRES_URI": "postgresql://readonly", "OPENHANDS_GITHUB_TOKEN": "gh", "OPENHANDS_SENTRY_TOKEN": "sentry", "MLFLOW_TRACKING_URI": "sqlite:////tmp/mlflow-test.db"}), \
                  patch.object(mcp, "save_optional_server") as optional, patch.object(mcp, "persist_server") as persist:
                 mcp.configure_stack_addons()
             self.assertTrue((home / ".openhands/mlflow").is_dir())
-        self.assertEqual(optional.call_count, 5)
+        self.assertEqual(optional.call_count, 6)
         self.assertEqual(persist.call_count, 0)
         mlflow = next(call.args[1] for call in optional.call_args_list if call.args[0] == "mlflow")
         self.assertEqual(mlflow["command"], str(mlflow_binary))
         self.assertEqual(mlflow["args"], [])
         self.assertEqual(mlflow["env"]["MLFLOW_TRACKING_URI"], "sqlite:////tmp/mlflow-test.db")
         self.assertIn("Vendored MLflow MCP", mlflow["description"])
+        paperswithcode = next(call.args[1] for call in optional.call_args_list
+                              if call.args[0] == "paperswithcode")
+        self.assertEqual(paperswithcode["command"], str(paperswithcode_python))
+        self.assertEqual(paperswithcode["args"], [str(mcp.PAPERSWITHCODE_MCP_ENTRY)])
+        self.assertIn("Papers With Code MCP", paperswithcode["description"])
+        arxiv = next(call.args[1] for call in optional.call_args_list if call.args[0] == "arxiv")
+        self.assertEqual(arxiv["command"], str(arxiv_binary))
+        self.assertEqual(arxiv["args"], ["--storage-path", "/home/openhands/.openhands/arxiv-papers"])
+        self.assertIn("Vendored arXiv MCP", arxiv["description"])
 
     def test_mcp_stack_installs_the_vendored_project_into_the_registered_environment(self):
         root = Path(__file__).resolve().parents[2]
         stack = json.loads((root / "config/openhands-mcp-stack.json").read_text())
         projects = stack["python_projects"]
-        self.assertEqual(projects, [{
-            "project": "/opt/agent-canvas/third_party/mlflow-mcp/upstream",
-            "environment": "/home/openhands/.local/python-tools/share/mlflow-mcp",
-        }])
-        self.assertEqual(Path(projects[0]["environment"]) / "bin/mlflow-mcp", mcp.MLFLOW_MCP_BIN)
+        self.assertEqual(projects, [
+            {
+                "project": "/opt/agent-canvas/third_party/arxiv-mcp-server/upstream",
+                "environment": "/home/openhands/.local/python-tools/share/arxiv-mcp-server",
+            },
+            {
+                "project": "/opt/agent-canvas/third_party/mlflow-mcp/upstream",
+                "environment": "/home/openhands/.local/python-tools/share/mlflow-mcp",
+            },
+            {
+                "project": "/opt/agent-canvas/third_party/mcp-paperswithcode/upstream",
+                "environment": "/home/openhands/.local/python-tools/share/paperswithcode",
+            },
+        ])
+        self.assertEqual(Path(projects[0]["environment"]) / "bin/arxiv-mcp-server", mcp.ARXIV_MCP_BIN)
+        self.assertEqual(Path(projects[1]["environment"]) / "bin/mlflow-mcp", mcp.MLFLOW_MCP_BIN)
+        self.assertEqual(Path(projects[2]["environment"]) / "bin/python", mcp.PAPERSWITHCODE_MCP_PYTHON)
         self.assertFalse(any(package.startswith("mlflow[") for package in stack["python"]))
         install_script = (root / "scripts/openhands/install-openhands-mcp-stack.sh").read_text()
         self.assertIn("uv sync --project", install_script)
         self.assertIn("--locked --no-dev", install_script)
         dockerfile = (root / "services/openhands/Dockerfile").read_text()
         self.assertIn("COPY third_party/mlflow-mcp/upstream/", dockerfile)
-        vendor_root = root / "services/openhands/third_party/mlflow-mcp"
+        self.assertIn("COPY third_party/arxiv-mcp-server/upstream/", dockerfile)
+        self.assertIn("COPY third_party/mcp-paperswithcode/upstream/", dockerfile)
+        for vendor_name in ("mlflow-mcp", "mcp-paperswithcode", "arxiv-mcp-server"):
+            vendor_root = root / "services/openhands/third_party" / vendor_name
+            entries = (vendor_root / "VENDOR_MANIFEST.sha256").read_text().splitlines()
+            self.assertGreater(len(entries), 0)
+            for entry in entries:
+                expected, relative_path = entry.split("  ", 1)
+                vendored_file = vendor_root / relative_path
+                self.assertTrue(vendored_file.is_file(), relative_path)
+                self.assertEqual(hashlib.sha256(vendored_file.read_bytes()).hexdigest(), expected, relative_path)
+
+    def test_memory_service_vendor_manifest_and_compose_route(self):
+        root = Path(__file__).resolve().parents[2]
+        vendor_root = root / "services/openhands/third_party/mcp-memory-service"
         entries = (vendor_root / "VENDOR_MANIFEST.sha256").read_text().splitlines()
         self.assertGreater(len(entries), 0)
         for entry in entries:
@@ -361,14 +412,46 @@ class MCPConfigurationTests(unittest.TestCase):
             self.assertTrue(vendored_file.is_file(), relative_path)
             self.assertEqual(hashlib.sha256(vendored_file.read_bytes()).hexdigest(), expected, relative_path)
 
+        compose = (root / "compose.yaml").read_text()
+        dockerfile = (vendor_root / "Dockerfile").read_text()
+        self.assertIn("context: ./services/openhands/third_party/mcp-memory-service", compose)
+        self.assertIn("MCP_MEMORY_STORAGE_BACKEND: sqlite_vec", compose)
+        self.assertIn("MCP_EXTERNAL_EMBEDDING_URL: http://embedding-server:8081/v1/embeddings", compose)
+        self.assertIn("memory-mcp-data:/data", compose)
+        self.assertIn("uv sync --locked --no-dev", dockerfile)
+        self.assertIn('"memory", "server", "--streamable-http"', dockerfile)
+        self.assertFalse((root / "services/memory-mcp/app/mcp_server.py").exists())
+
+    def test_sequential_thinking_vendor_is_built_and_hash_manifest_is_complete(self):
+        root = Path(__file__).resolve().parents[2]
+        vendor_root = root / "services/openhands/third_party/sequential-thinking"
+        dockerfile = (root / "services/openhands/Dockerfile").read_text()
+        self.assertIn("COPY third_party/sequential-thinking/upstream/ ./src/sequentialthinking/", dockerfile)
+        self.assertIn("npm ci --ignore-scripts", dockerfile)
+        self.assertIn("npm run build", dockerfile)
+        self.assertIn("/opt/agent-canvas/sequential-thinking-mcp/dist/", dockerfile)
+        workflow = (root / ".github/workflows/tests.yml").read_text()
+        self.assertIn("Build vendored Sequential Thinking MCP", workflow)
+        self.assertIn("OPENHANDS_SEQUENTIAL_THINKING_MCP_ENTRY", workflow)
+        entries = (vendor_root / "VENDOR_MANIFEST.sha256").read_text().splitlines()
+        self.assertGreater(len(entries), 0)
+        for entry in entries:
+            expected, relative_path = entry.split("  ", 1)
+            vendored_file = vendor_root / relative_path
+            self.assertTrue(vendored_file.is_file(), relative_path)
+            self.assertEqual(hashlib.sha256(vendored_file.read_bytes()).hexdigest(), expected, relative_path)
+
+
     def test_stack_addons_disables_missing_credentials_and_binaries(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(mcp, "PYTHON_BIN_DIR", Path(tmp)), \
+             patch.object(mcp, "ARXIV_MCP_BIN", Path(tmp) / "missing-arxiv-mcp-server"), \
              patch.object(mcp, "MLFLOW_MCP_BIN", Path(tmp) / "missing-mlflow-mcp"), \
+             patch.object(mcp, "PAPERSWITHCODE_MCP_PYTHON", Path(tmp) / "missing-python"), \
              patch.dict(os.environ, {}, clear=True), patch.object(mcp, "save_optional_server") as optional, \
              patch.object(mcp, "persist_server") as persist:
             mcp.configure_stack_addons()
         optional.assert_not_called()
-        self.assertEqual(persist.call_count, 5)
+        self.assertEqual(persist.call_count, 6)
 
     def test_script_entrypoint_calls_configure_with_external_api_mocked(self):
         def fake_urlopen(request, timeout):

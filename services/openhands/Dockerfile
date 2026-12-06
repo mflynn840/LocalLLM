@@ -18,6 +18,15 @@ RUN cd /filesystem/src/filesystem && \
     npm run build && \
     npm prune --omit=dev --no-audit --no-fund
 
+FROM node:24-bookworm-slim AS sequential-thinking-builder
+WORKDIR /sequential-thinking
+COPY third_party/sequential-thinking/tsconfig.json ./tsconfig.json
+COPY third_party/sequential-thinking/upstream/ ./src/sequentialthinking/
+RUN cd /sequential-thinking/src/sequentialthinking && \
+    npm ci --ignore-scripts --no-audit --no-fund && \
+    npm run build && \
+    npm prune --omit=dev --ignore-scripts --no-audit --no-fund
+
 FROM node:22-bookworm-slim AS playwright-mcp-builder
 WORKDIR /playwright-mcp
 COPY third_party/playwright-mcp/upstream/package.json ./package.json
@@ -60,6 +69,10 @@ RUN python -m venv /opt/mcp-for-blender/venv && \
     /opt/mcp-for-blender/venv/bin/pip install --no-cache-dir /opt/mcp-for-blender/upstream
 COPY third_party/mlflow-mcp/upstream/ /opt/agent-canvas/third_party/mlflow-mcp/upstream/
 COPY third_party/mlflow-mcp/upstream/LICENSE /usr/share/licenses/mlflow-mcp/MIT
+COPY third_party/arxiv-mcp-server/upstream/ /opt/agent-canvas/third_party/arxiv-mcp-server/upstream/
+COPY third_party/arxiv-mcp-server/upstream/LICENSE /usr/share/licenses/arxiv-mcp-server/Apache-2.0
+COPY third_party/mcp-paperswithcode/upstream/ /opt/agent-canvas/third_party/mcp-paperswithcode/upstream/
+COPY third_party/mcp-paperswithcode/upstream/LICENSE /usr/share/licenses/mcp-paperswithcode/MIT
 COPY openhands_capabilities.py /opt/agent-canvas/openhands_capabilities.py
 COPY playwright-mcp.json /opt/agent-canvas/playwright-mcp.json
 COPY --from=context7-builder /context7/packages/mcp/mcpb/stage/ /opt/agent-canvas/context7-mcp/
@@ -68,6 +81,10 @@ COPY --from=filesystem-builder /filesystem/src/filesystem/dist/ /opt/agent-canva
 COPY --from=filesystem-builder /filesystem/src/filesystem/node_modules/ /opt/agent-canvas/filesystem-mcp/node_modules/
 COPY --from=filesystem-builder /filesystem/src/filesystem/package.json /opt/agent-canvas/filesystem-mcp/package.json
 COPY third_party/filesystem-mcp/upstream/LICENSE /usr/share/licenses/local-filesystem-mcp/LICENSE
+COPY --from=sequential-thinking-builder /sequential-thinking/src/sequentialthinking/dist/ /opt/agent-canvas/sequential-thinking-mcp/dist/
+COPY --from=sequential-thinking-builder /sequential-thinking/src/sequentialthinking/node_modules/ /opt/agent-canvas/sequential-thinking-mcp/node_modules/
+COPY --from=sequential-thinking-builder /sequential-thinking/src/sequentialthinking/package.json /opt/agent-canvas/sequential-thinking-mcp/package.json
+COPY third_party/sequential-thinking/upstream/LICENSE /usr/share/licenses/sequential-thinking-mcp/LICENSE
 COPY third_party/context7-mcp/LICENSE /usr/share/licenses/context7-mcp/MIT
 COPY --from=lazy-tool-builder /out/lazy-tool /usr/local/bin/lazy-tool
 COPY lazy-tool.yaml /opt/agent-canvas/lazy-tool.yaml
@@ -80,6 +97,7 @@ COPY third_party/playwright-mcp/upstream/LICENSE /usr/share/licenses/playwright-
 COPY install-execution-mode.py /tmp/install-execution-mode.py
 COPY launch_patches.py /tmp/launch_patches.py
 COPY local_execution.py /tmp/local_execution.py
+COPY terminal_tool_args.py /tmp/terminal_tool_args.py
 COPY skill_selection.py /tmp/skill_selection.py
 COPY frontend/ /tmp/frontend/
 RUN python -m pip install --no-cache-dir \
@@ -88,6 +106,6 @@ RUN python /tmp/install-execution-mode.py && \
     printf '%s\n' '#!/bin/sh' 'exec python /opt/agent-canvas/host-terminal.py client "$@"' > /usr/local/bin/openhands-host-terminal && \
     printf '%s\n' '#!/bin/sh' 'exec python /opt/agent-canvas/openhands_capabilities.py "$@"' > /usr/local/bin/openhands-cap && \
     chmod 0755 /usr/local/bin/openhands-host-terminal /usr/local/bin/openhands-cap /opt/agent-canvas/host-terminal.py && \
-    rm -r /tmp/install-execution-mode.py /tmp/launch_patches.py /tmp/local_execution.py /tmp/skill_selection.py /tmp/frontend && \
+    rm -r /tmp/install-execution-mode.py /tmp/launch_patches.py /tmp/local_execution.py /tmp/terminal_tool_args.py /tmp/skill_selection.py /tmp/frontend && \
     mkdir -p /home/openhands/.agents/skills/unity-mcp-orchestrator && \
     chown openhands:openhands /home/openhands/.agents/skills/unity-mcp-orchestrator
