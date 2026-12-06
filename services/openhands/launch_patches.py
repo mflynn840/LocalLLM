@@ -35,14 +35,14 @@ def patch_entrypoint(source):
 def patch_condenser_context_switch(source):
     """Keep a same-model summary condenser in sync when a conversation changes context.
 
-    OpenHands gives its summarizing condenser ``stream=False`` while the main
-    agent usually streams. The SDK's default full-config equality check then
-    treats these as different models and leaves the condenser on its old
-    context/model variant after ``switch_llm``. Preserve the condenser's
-    non-streaming behavior while copying the newly selected LLM configuration.
-    A genuinely separate condenser model remains untouched.
+    OpenHands gives its summarizing condenser ``stream=False`` and can leave
+    it on an older context variant after a prior ``switch_llm``. The SDK's
+    default full-config equality check then treats it as a different model.
+    Match the same model/config while ignoring context and streaming, retain
+    the condenser's non-streaming behavior, and leave a genuinely separate
+    condenser model untouched.
     """
-    marker = "    def _condenser_for_switched_llm(\n"
+    marker = "    def _condenser_for_switched_llm("
     next_method = "\n    def _reject_llm_switch_on_acp("
     if "# LocalLLM: sync same-model condenser context" in source:
         return source
@@ -62,14 +62,24 @@ def patch_condenser_context_switch(source):
         current_config = current_llm.model_dump(
             mode="json",
             context=client_context("plaintext"),
-            exclude={"usage_id", "stream"},
+            exclude={"usage_id", "stream", "max_input_tokens"},
         )
         condenser_config = condenser.llm.model_dump(
             mode="json",
             context=client_context("plaintext"),
-            exclude={"usage_id", "stream"},
+            exclude={"usage_id", "stream", "max_input_tokens"},
         )
-        if condenser_config != current_config:
+        current_model = current_config.get("model", "")
+        condenser_model = condenser_config.get("model", "")
+
+        def without_context_variant(model: str) -> str:
+            prefix, separator, context_size = model.rpartition("-ctx")
+            return prefix if separator and context_size.isdigit() else model
+
+        same_model = without_context_variant(current_model) == without_context_variant(condenser_model)
+        current_config["model"] = without_context_variant(current_model)
+        condenser_config["model"] = without_context_variant(condenser_model)
+        if not same_model or condenser_config != current_config:
             return condenser
 
         # Use the new context/model/credentials/effort, while retaining the

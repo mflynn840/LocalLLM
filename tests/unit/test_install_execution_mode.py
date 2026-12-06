@@ -101,7 +101,7 @@ class InstallExecutionModeTests(unittest.TestCase):
             self.assertIn("local-model-selector.js", index.read_text())
             self.assertTrue((site / "agent_server/local_execution.py").is_file())
             condenser_switch = (site / "sdk/conversation/impl/local_conversation.py").read_text()
-            self.assertIn('exclude={"usage_id", "stream"}', condenser_switch)
+            self.assertIn('exclude={"usage_id", "stream", "max_input_tokens"}', condenser_switch)
             self.assertIn('"stream": condenser.llm.stream', condenser_switch)
             self.assertTrue((app / "frontend/local-model-selector.js").is_file())
             features = (site / "sdk/llm/utils/model_features.py").read_text()

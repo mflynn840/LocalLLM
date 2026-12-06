@@ -35,11 +35,12 @@ class LaunchPatchTests(unittest.TestCase):
         pass
 '''
   patched = m.patch_condenser_context_switch(source)
-  self.assertIn('exclude={"usage_id", "stream"}', patched)
+  self.assertIn('exclude={"usage_id", "stream", "max_input_tokens"}', patched)
+  self.assertIn('without_context_variant(current_model) == without_context_variant(condenser_model)', patched)
   self.assertIn('"stream": condenser.llm.stream', patched)
   self.assertIn('updates["max_tokens"] = int(new_llm.max_input_tokens * 0.8)', patched)
   self.assertEqual(m.patch_condenser_context_switch(patched), patched)
-  compile(patched, "local_conversation.py", "exec")
+  compile("class LocalConversation:\n" + patched, "local_conversation.py", "exec")
 
  def test_unsupported_layout_fails_instead_of_silently_skipping_hook(self):
   with self.assertRaises(ValueError):m.patch_launch_source('def another_api(): pass\n')
