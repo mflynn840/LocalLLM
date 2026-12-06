@@ -39,13 +39,13 @@ class SkillSelectionTests(unittest.TestCase):
         config['lazy-tools']['enabled'] = False
         self.assertNotIn('lazy-tools', selection.select_mcp_servers(config, 'Use lazy-tool', []))
 
-    def test_unity_requests_select_unity_mcp_by_query_skill_or_tag(self):
+    def test_unity_requests_select_unity_mcp_by_query_or_explicit_tag(self):
         config = {name: {"enabled": True} for name in (
             "local-file-edit", "local-repo-context", "unity-mcp", "unity-mcp-resources")}
         expected = {"unity-mcp", "unity-mcp-resources"}
         self.assertTrue(expected <= selection.select_mcp_servers(
             config, "Create a cube in the Unity Editor", []).keys())
-        self.assertTrue(expected <= selection.select_mcp_servers(
+        self.assertFalse(expected & selection.select_mcp_servers(
             config, "unrelated", ["unity-mcp-orchestrator"]).keys())
         self.assertTrue(expected <= selection.select_mcp_servers(
             config, "unrelated", [], {"unitymcp": "1"}).keys())

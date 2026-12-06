@@ -39,6 +39,7 @@ class InstallExecutionModeTests(unittest.TestCase):
         for path in (
             site / "agent_server", site / "tools/file_editor", site / "tools/terminal",
             site / "sdk/agent", site / "sdk/utils", site / "sdk/llm/utils",
+            site / "sdk/conversation/impl",
             app / "frontend",
         ):
             path.mkdir(parents=True, exist_ok=True)
@@ -61,6 +62,15 @@ class InstallExecutionModeTests(unittest.TestCase):
             '_MODEL_CAPABILITIES: tuple[tuple[str, dict[str, bool | str]], ...] = (\n'
             '    ("claude-*", {}),\n'
             ')\n'
+        )
+        (site / "sdk/conversation/impl/local_conversation.py").write_text(
+            "class LocalConversation:\n"
+            "    def _condenser_for_switched_llm(self,\n"
+            "        self, current_llm, new_llm\n"
+            "    ):\n"
+            "        return self.agent.condenser\n\n"
+            "    def _reject_llm_switch_on_acp(self):\n"
+            "        pass\n"
         )
         index = app / "frontend/index.html"
         index.write_text("<!doctype html><head></head>")
@@ -90,6 +100,9 @@ class InstallExecutionModeTests(unittest.TestCase):
             self.assertIn("local-execution-mode.css", index.read_text())
             self.assertIn("local-model-selector.js", index.read_text())
             self.assertTrue((site / "agent_server/local_execution.py").is_file())
+            condenser_switch = (site / "sdk/conversation/impl/local_conversation.py").read_text()
+            self.assertIn('exclude={"usage_id", "stream"}', condenser_switch)
+            self.assertIn('"stream": condenser.llm.stream', condenser_switch)
             self.assertTrue((app / "frontend/local-model-selector.js").is_file())
             features = (site / "sdk/llm/utils/model_features.py").read_text()
             self.assertIn('("*qwen4-35b-a3b-heretic*", {"supports_vision": True})', features)

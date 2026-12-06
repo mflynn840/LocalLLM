@@ -60,7 +60,12 @@ def _select_task_skills(context, request):
         return context, []
     candidates = [{"name": skill.name, "description": skill.description, "content": skill.content}
                   for skill in bundled]
-    selected_names = set(rank_skills(candidates, _initial_message_text(request), limit=4))
+    query = _initial_message_text(request)
+    selected_names = set(rank_skills(candidates, query, limit=4))
+    if not re.search(r"\b(unity|unity3d|unityeditor|gameobject)\b", query, re.I):
+        selected_names.discard("unity-mcp-orchestrator")
+    if not re.search(r"\b(orca|orcaslicer|slicer|slice|printer|printing|gcode|filament)\b", query, re.I):
+        selected_names.discard("orcaslicer-mcp")
     selected = [skill for skill in bundled if skill.name in selected_names]
     disabled = set(context.disabled_skills) | {skill.name for skill in bundled if skill.name not in selected_names}
     return context.model_copy(update={"skills": [*other, *selected], "disabled_skills": sorted(disabled)}), sorted(selected_names)
@@ -113,9 +118,17 @@ def apply_llm_limits(source, request):
     timeout = max(500, int(os.environ.get("OPENHANDS_LLM_TIMEOUT", "500")))
     condenser = settings.condenser
     if condenser is not None:
+        condenser_llm = condenser.llm
+        if condenser_llm is not None:
+            condenser_llm = condenser_llm.model_copy(update={
+                "max_input_tokens": max_input_tokens,
+                "timeout": timeout,
+                "stream_idle_timeout": timeout,
+            })
         condenser = condenser.model_copy(update={
             "enabled": True,
             "max_tokens": int(max_input_tokens * 0.8),
+            "llm": condenser_llm,
         })
     return replace(source, settings=settings.model_copy(update={
         "llm": llm.model_copy(update={
@@ -299,9 +312,24 @@ def apply_model_selection(source, request):
         })
     condenser = source.settings.condenser
     if condenser is not None:
+        condenser_llm = condenser.llm
+        if condenser_llm is not None:
+            condenser_updates = {
+                "model": llm.model,
+                "base_url": llm.base_url,
+                "api_key": llm.api_key,
+                "max_input_tokens": min(context, maximum),
+                "timeout": llm.timeout,
+                "stream_idle_timeout": llm.stream_idle_timeout,
+                "capability_overrides": llm.capability_overrides,
+            }
+            if effort:
+                condenser_updates["reasoning_effort"] = effort
+            condenser_llm = condenser_llm.model_copy(update=condenser_updates)
         condenser = condenser.model_copy(update={
             "enabled": True,
             "max_tokens": int(context * 0.8),
+            "llm": condenser_llm,
         })
     if effort:
         llm = llm.model_copy(update={"reasoning_effort": effort})

@@ -3,7 +3,11 @@
 from pathlib import Path
 import re
 import shutil
-from launch_patches import patch_entrypoint, patch_launch_source
+from launch_patches import (
+    patch_condenser_context_switch,
+    patch_entrypoint,
+    patch_launch_source,
+)
 
 SITE = Path("/usr/local/lib/python3.13/site-packages/openhands")
 APP = Path("/opt/agent-canvas")
@@ -13,6 +17,8 @@ HERE = Path(__file__).parent
 def main():
     launch = SITE / "agent_server/launch.py"
     launch.write_text(patch_launch_source(launch.read_text()))
+    local_conversation = SITE / "sdk/conversation/impl/local_conversation.py"
+    local_conversation.write_text(patch_condenser_context_switch(local_conversation.read_text()))
     entrypoint = APP / "entrypoint.sh"
     entrypoint.write_text(patch_entrypoint(entrypoint.read_text()))
     shutil.copy2(HERE / "local_execution.py", SITE / "agent_server/local_execution.py")

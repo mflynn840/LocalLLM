@@ -94,7 +94,13 @@ class OpenHandsAgentMCPRegistryTests(unittest.TestCase):
         # Verify the production task selector routes each integration from the
         # same kind of request that should make it available to an agent.
         declared = {
-            server_id: {"enabled": True}
+            server_id: MCPServer(
+                transport="stdio",
+                command=sys.executable,
+                args=[str(PROBE_SERVER)],
+                env={"MCP_PROBE_SERVER_ID": server_id},
+                timeout=60,
+            )
             for server_id, _, _, _ in MCP_ROUTES
         }
         for server_id, query, skills, tags in MCP_ROUTES:
@@ -114,17 +120,8 @@ class OpenHandsAgentMCPRegistryTests(unittest.TestCase):
             with self.subTest(server=server_id), tempfile.TemporaryDirectory(
                 prefix="openhands-agent-mcp-"
             ) as workspace:
-                active_ids = {server_id, "local-file-edit", "local-repo-context"}
-                mcp_config = {
-                    active_server_id: MCPServer(
-                        transport="stdio",
-                        command=sys.executable,
-                        args=[str(PROBE_SERVER)],
-                        env={"MCP_PROBE_SERVER_ID": active_server_id},
-                        timeout=60,
-                    )
-                    for active_server_id in active_ids
-                }
+                _, query, skills, tags = MCP_ROUTES[index]
+                mcp_config = select_mcp_servers(declared, query, skills, tags)
                 conversation = Conversation(
                     Agent(llm=llm, tools=[], mcp_config=mcp_config),
                     workspace=workspace,

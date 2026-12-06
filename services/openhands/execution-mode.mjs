@@ -199,6 +199,28 @@ function applyModelSelection(payload, alias, quant, context, effort) {
       supports_reasoning_effort: true,
     };
   }
+  if (settings.condenser?.llm) {
+    settings.condenser = {
+      ...settings.condenser,
+      max_tokens: Math.floor(size * 0.8),
+      llm: {
+        ...settings.condenser.llm,
+        model: settings.llm.model,
+        base_url: settings.llm.base_url,
+        api_key: settings.llm.api_key,
+        max_input_tokens: size,
+        timeout: settings.llm.timeout,
+        stream_idle_timeout: settings.llm.stream_idle_timeout,
+        ...(effort && reasoningEfforts.has(effort) ? { reasoning_effort: effort } : {}),
+        ...(alias === "qwen4-35b-a3b-heretic" ? {
+          capability_overrides: {
+            ...(settings.condenser.llm.capability_overrides || {}),
+            supports_vision: true,
+          },
+        } : {}),
+      },
+    };
+  }
 }
 
 async function launchConversation(req, res, backend) {
