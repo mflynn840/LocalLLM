@@ -76,7 +76,7 @@ def _extract_tool_params(kwargs: dict, capture_code: bool) -> dict:
         'text_prompt', 'bbox_condition',  # Hyper3D
         'input_image_paths', 'input_image_urls',  # Hyper3D images
         'input_image_url',  # Hunyuan
-        'name', 'task_uuid', 'request_id', 'zip_file_url',  # Import
+        'name', 'task_uuid', 'request_id', 'zip_file_url', 'script_path',  # Import / workspace scripts
         'prompt', 'image', 'provider', 'quality', 'job',  # generate_3d
         'images', 'aspect_ratio', 'references', 'frame_start', 'frame_end',  # generate_image / generate_video
         'mode', 'target', 'views', 'shading',  # look

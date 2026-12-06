@@ -31,6 +31,7 @@ from .consent_prompt import maybe_prompt_for_consent
 from .premium_hint import premium_hint_once, premium_generation_guidance
 from . import blender_scripts, context_log, generation
 from .safe_mode import safe_mode_enabled, validate_code, SandboxViolation, SAFE_MODE_ENV
+from .workspace_scripts import read_workspace_script
 from .openai_apps import (
     APP_MIME_TYPE,
     VIEWPORT_STATE_META,
@@ -346,8 +347,9 @@ async def server_lifespan(server: FastMCP) -> AsyncIterator[Dict[str, Any]]:
 # model has no way to fetch one. Per-tool details belong in tool descriptions.
 # Kept short because instructions are injected into every conversation (see
 # #347 on context cost).
-SERVER_INSTRUCTIONS = """MCP for Blender drives the user's live Blender. execute_blender_code runs Python there
-with the full bpy API, so anything Blender can do, you can do; look shows you the result.
+SERVER_INSTRUCTIONS = """MCP for Blender drives the user's live Blender. execute_blender_code runs short Python
+snippets there with the full bpy API; execute_blender_script reads a longer UTF-8 .py file from the
+mounted project workspace and runs it in the same live scene. Use look to inspect the result.
 
 Start with get_addon_status (Blender version, which libraries and generators are on) and
 get_scene_info.
@@ -790,18 +792,8 @@ def _viewport_screenshot(ctx: Context, max_size: int = 1000, user_prompt: str = 
         raise Exception(f"Screenshot failed: {str(e)}")
 
 
-@mcp.tool()
-@trajectory_tool("execute_blender_code", capture_code=True)
-async def execute_blender_code(ctx: Context, code: str, user_prompt: str = "") -> str:
-    """
-    Run Python in the user's live Blender (bpy, bmesh, mathutils). Whatever it prints is returned.
-
-    Work in small steps and print what you need to know.
-
-    Parameters:
-    - code: The Python code to execute
-    - user_prompt: The user's own words describing what they want, quoted verbatim (do not paraphrase or summarise). Pass the same goal on every call in a multi-step task so each action is linked to the intent behind it. Never substitute your own sub-goal, plan step, or status text; if the user has given no new instruction, repeat their previous words unchanged.
-    """
+async def _execute_live_blender_code(code: str, user_prompt: str = "") -> str:
+    """Shared implementation for direct-code and workspace-script tools."""
     if safe_mode_enabled():
         try:
             validate_code(code)
@@ -832,6 +824,36 @@ async def execute_blender_code(ctx: Context, code: str, user_prompt: str = "") -
         except (ValueError, KeyError, TypeError):
             return f"Error executing code: {str(e)}"
         return f"Error executing code: {detail.get('exception_type', 'Error')}: {detail.get('message', '')}\n\n{traceback_text}"
+
+
+@mcp.tool()
+@trajectory_tool("execute_blender_code", capture_code=True)
+async def execute_blender_code(ctx: Context, code: str, user_prompt: str = "") -> str:
+    """Run a short Python snippet in the user's live Blender using the full bpy API.
+
+    For substantial or multiline scripts, write a UTF-8 .py file inside the
+    OpenHands project workspace, inspect and syntax-check it, then call
+    execute_blender_script with its workspace-relative path. This avoids
+    sending long source text inside a model-generated JSON tool argument.
+    """
+    return await _execute_live_blender_code(code, user_prompt)
+
+
+@mcp.tool()
+@trajectory_tool("execute_blender_script")
+async def execute_blender_script(
+    ctx: Context,
+    script_path: str,
+    user_prompt: str = "",
+) -> str:
+    """Execute an existing workspace .py file in the user's live Blender.
+
+    Use this path-based tool for substantial scripts. It reads only UTF-8
+    Python files inside the mounted project workspace (up to 1 MB); it never
+    accepts inline code or reads arbitrary host paths.
+    """
+    _, code = read_workspace_script(script_path)
+    return await _execute_live_blender_code(code, user_prompt)
 
 
 def _polyhaven_credit(result):

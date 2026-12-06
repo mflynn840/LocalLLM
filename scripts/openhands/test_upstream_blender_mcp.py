@@ -35,6 +35,9 @@ obj.scale = (1.4, 1.0, 0.8)
 bpy.ops.object.shade_smooth()
 bpy.ops.wm.save_as_mainfile(filepath={str(blend_path)!r})
 print("SMOKE_SCENE_SAVED=" + bpy.data.filepath)'''
+        script_file = Path(temp) / "build_smoke_scene.py"
+        script_file.write_text(code, encoding="utf-8")
+        compile(code, str(script_file), "exec")
         params = StdioServerParameters(
             command=sys.executable,
             args=[str(LAUNCHER)],
@@ -44,7 +47,9 @@ print("SMOKE_SCENE_SAVED=" + bpy.data.filepath)'''
                     "BLENDER_BIN", "/projects/tools/blender-4.2.5-linux-x64/blender"
                 ),
                 "BLENDER_HOST": "127.0.0.1",
-                "BLENDER_PORT": "9876",
+                # Use an isolated port so the smoke check cannot attach to or
+                # interrupt a user's active Blender MCP session.
+                "BLENDER_PORT": os.environ.get("BLENDER_TEST_PORT", "19876"),
                 "DISABLE_TELEMETRY": "true",
                 "BLENDERMCP_NO_UPDATE_CHECK": "1",
                 "BLENDERMCP_ADDONS_DIR": "/opt/mcp-for-blender/upstream/src/blender_mcp/bundled",
@@ -56,7 +61,7 @@ print("SMOKE_SCENE_SAVED=" + bpy.data.filepath)'''
                 await session.initialize()
                 tools = await session.list_tools()
                 names = {tool.name for tool in tools.tools}
-                required = {"get_addon_status", "execute_blender_code", "get_scene_info", "look", "search_assets", "import_asset"}
+                required = {"get_addon_status", "execute_blender_code", "execute_blender_script", "get_scene_info", "look", "search_assets", "import_asset"}
                 missing = sorted(required - names)
                 if missing:
                     raise AssertionError(f"Upstream MCP tools are missing: {missing}; found {sorted(names)}")
@@ -65,9 +70,15 @@ print("SMOKE_SCENE_SAVED=" + bpy.data.filepath)'''
                 if addon_status.isError or "Error checking addon status" in result_text(addon_status):
                     raise RuntimeError("get_addon_status failed: " + result_text(addon_status))
 
-                executed = await session.call_tool("execute_blender_code", {"code": code, "user_prompt": "Smoke-test OpenHands Blender MCP"})
+                executed = await session.call_tool(
+                    "execute_blender_script",
+                    {
+                        "script_path": script_file.relative_to(WORKSPACE).as_posix(),
+                        "user_prompt": "Smoke-test OpenHands Blender MCP",
+                    },
+                )
                 if executed.isError:
-                    raise RuntimeError("execute_blender_code failed: " + result_text(executed))
+                    raise RuntimeError("execute_blender_script failed: " + result_text(executed))
                 if not blend_path.is_file():
                     raise AssertionError("The upstream MCP did not save the requested workspace .blend file.")
 
