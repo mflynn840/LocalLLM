@@ -21,10 +21,11 @@ class SkillSelectionTests(unittest.TestCase):
         self.assertIn('serena', result)
 
     def test_explicit_provider_requests_survive_punctuation_and_disabled_remains_disabled(self):
-        config = {name: {'enabled': True} for name in ('serena', 'context7', 'npm-playwright-mcp', 'lazy-tools')}
+        config = {name: {'enabled': True} for name in ('serena', 'context7', 'npm-playwright-mcp', 'lazy-tools', 'mlflow')}
         for query, expected in (
             ('Use Serena.', 'serena'), ('Use Context7.', 'context7'),
             ('Use Playwright.', 'npm-playwright-mcp'), ('Use lazy-tool.', 'lazy-tools'),
+            ('Use mlflow-mcp.', 'mlflow'),
         ):
             self.assertIn(expected, selection.select_mcp_servers(config, query, []))
         config['serena']['enabled'] = False

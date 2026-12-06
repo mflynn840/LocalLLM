@@ -18,7 +18,37 @@ import threading
 
 MAX_REQUEST_BYTES = 256 * 1024 * 1024
 MAX_RESPONSE_BYTES = 256 * 1024 * 1024
+BRACKETED_PASTE_CONTROLS = (b"\x1b[?2004h", b"\x1b[?2004l")
 SSH_HOSTS_PATH = os.path.join(os.path.dirname(__file__), "../../runtime/openhands-ssh-hosts.json")
+
+
+class BracketedPasteControlFilter:
+    """Drop readline mode toggles that leak into captured PTY output."""
+
+    def __init__(self) -> None:
+        self.pending = b""
+
+    def feed(self, data: bytes) -> bytes:
+        source = self.pending + data
+        self.pending = b""
+        output = bytearray()
+        index = 0
+        while index < len(source):
+            remainder = source[index:]
+            sequence = next((item for item in BRACKETED_PASTE_CONTROLS if remainder.startswith(item)), None)
+            if sequence is not None:
+                index += len(sequence)
+                continue
+            if any(item.startswith(remainder) for item in BRACKETED_PASTE_CONTROLS):
+                self.pending = remainder
+                break
+            output.append(source[index])
+            index += 1
+        return bytes(output)
+
+    def flush(self) -> bytes:
+        pending, self.pending = self.pending, b""
+        return pending
 
 
 def ssh_hosts() -> dict:
@@ -376,6 +406,7 @@ def serve(path: str, workspace: str) -> None:
 def client(path: str) -> None:
     import tty
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    output_filter = BracketedPasteControlFilter()
     old = termios.tcgetattr(sys.stdin.fileno()) if sys.stdin.isatty() else None
     try:
         if old:
@@ -397,8 +428,13 @@ def client(path: str) -> None:
             if sock in readable:
                 data = sock.recv(4096)
                 if not data:
+                    tail = output_filter.flush()
+                    if tail:
+                        os.write(sys.stdout.fileno(), tail)
                     return
-                os.write(sys.stdout.fileno(), data)
+                filtered = output_filter.feed(data)
+                if filtered:
+                    os.write(sys.stdout.fileno(), filtered)
             if sys.stdin in readable:
                 data = os.read(sys.stdin.fileno(), 4096)
                 if not data:

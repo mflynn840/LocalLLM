@@ -241,7 +241,9 @@ class MCPConfigurationTests(unittest.TestCase):
             {"id": "example", "server": {"args": ["run"], "transport": "stdio"}},
         ]
         with tempfile.TemporaryDirectory() as tmp, patch.object(mcp, "load_installed_servers", return_value=installed), \
-             patch.object(mcp, "PYTHON_BIN_DIR", Path(tmp)), patch.dict(os.environ, {"OPENHANDS_WEB_SEARCH_MCP_ENABLED": "false"}), \
+             patch.object(mcp, "PYTHON_BIN_DIR", Path(tmp)), patch.dict(os.environ, {
+                 "OPENHANDS_WEB_SEARCH_MCP_ENABLED": "false", "OPENHANDS_WORKSPACE_PATH": "/projects",
+             }), \
              patch.object(mcp, "save_server") as save, patch.object(mcp, "save_optional_server") as optional, \
              patch.object(mcp, "set_enabled") as set_enabled, patch.object(mcp, "configure_stack_addons"), \
              patch.object(mcp, "configure_lazy_tools") as lazy_tools:
@@ -343,10 +345,13 @@ class MCPConfigurationTests(unittest.TestCase):
             "project": "/opt/agent-canvas/third_party/mlflow-mcp/upstream",
             "environment": "/home/openhands/.local/python-tools/share/mlflow-mcp",
         }])
+        self.assertEqual(Path(projects[0]["environment"]) / "bin/mlflow-mcp", mcp.MLFLOW_MCP_BIN)
         self.assertFalse(any(package.startswith("mlflow[") for package in stack["python"]))
         install_script = (root / "scripts/openhands/install-openhands-mcp-stack.sh").read_text()
         self.assertIn("uv sync --project", install_script)
         self.assertIn("--locked --no-dev", install_script)
+        dockerfile = (root / "services/openhands/Dockerfile").read_text()
+        self.assertIn("COPY third_party/mlflow-mcp/upstream/", dockerfile)
         vendor_root = root / "services/openhands/third_party/mlflow-mcp"
         entries = (vendor_root / "VENDOR_MANIFEST.sha256").read_text().splitlines()
         self.assertGreater(len(entries), 0)

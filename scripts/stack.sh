@@ -338,10 +338,14 @@ up() {
         single_model_args+=(--only-model "$model")
         webui_model_args+=(--single-model)
         MODEL_QUEUE_BACKEND_ALIAS="$model"
+        MODEL_QUEUE_BACKEND_QUANT="$quant"
+        OPENHANDS_MODEL_QUEUE_SINGLE_MODEL=true
     else
         MODEL_QUEUE_BACKEND_ALIAS=""
+        MODEL_QUEUE_BACKEND_QUANT=""
+        OPENHANDS_MODEL_QUEUE_SINGLE_MODEL=false
     fi
-    export MODEL_QUEUE_BACKEND_ALIAS
+    export MODEL_QUEUE_BACKEND_ALIAS MODEL_QUEUE_BACKEND_QUANT OPENHANDS_MODEL_QUEUE_SINGLE_MODEL
     local model_server_url="http://llama-server:8080"
     MODEL_QUEUE_UPSTREAM_MODEL=""
     export MODEL_QUEUE_UPSTREAM_MODEL

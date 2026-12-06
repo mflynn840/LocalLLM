@@ -9,7 +9,8 @@ const originalEnv = Object.fromEntries([
   "LOCAL_BACKEND_API_KEY", "OPENHANDS_MODEL_SERVER_URL", "OPENHANDS_MODEL_SERVER_API_KEY",
   "OPENHANDS_MODEL_CATALOG_PATH", "OPENHANDS_MODELS_ROOT", "OPENHANDS_DEFAULT_MODEL_ALIAS",
   "OPENHANDS_DEFAULT_CONTEXT", "OPENHANDS_MODEL_CONTEXT_MAX", "OPENHANDS_QWEN4_CONTEXT_MAX",
-  "OPENHANDS_MODEL_DOWNLOADS_SUPPORTED", "LLM_BASE_URL", "LLM_API_KEY", "CONTEXT_SIZE",
+  "OPENHANDS_MODEL_DOWNLOADS_SUPPORTED", "OPENHANDS_MODEL_QUEUE_SINGLE_MODEL",
+  "MODEL_QUEUE_BACKEND_ALIAS", "MODEL_QUEUE_BACKEND_QUANT", "LLM_BASE_URL", "LLM_API_KEY", "CONTEXT_SIZE",
 ].map((key) => [key, process.env[key]]));
 
 const workspace = await mkdtemp(join(tmpdir(), "local-model-manager-test-"));
@@ -66,6 +67,9 @@ Object.assign(process.env, {
   OPENHANDS_MODELS_ROOT: modelsRoot,
   OPENHANDS_DEFAULT_MODEL_ALIAS: "qwen4-35b-a3b-heretic",
   OPENHANDS_DEFAULT_CONTEXT: "32768",
+  OPENHANDS_MODEL_QUEUE_SINGLE_MODEL: "true",
+  MODEL_QUEUE_BACKEND_ALIAS: "qwen4-35b-a3b-heretic",
+  MODEL_QUEUE_BACKEND_QUANT: "Q4_K_M",
   OPENHANDS_MODEL_CONTEXT_MAX: "250000",
   OPENHANDS_QWEN4_CONTEXT_MAX: "250000",
   LLM_BASE_URL: `http://127.0.0.1:${routerPort}/v1`,
@@ -107,9 +111,11 @@ test("only offers models present in the live OpenHands model router", async () =
   const result = await requestJson("/local-models/catalog");
   assert.equal(result.status, 200);
   assert.equal(result.body.default_alias, "qwen4-35b-a3b-heretic");
+  assert.equal(result.body.downloads_supported, true);
   const qwen4 = result.body.models.find((model) => model.alias === "qwen4-35b-a3b-heretic");
   const qwen3 = result.body.models.find((model) => model.alias === "qwen3-coder-30b-a3b");
   assert.equal(qwen4.quantizations.find((choice) => choice.quant === "Q4_K_M").routed, true);
+  assert.equal(qwen4.quantizations.find((choice) => choice.quant === "IQ4_XS").routed, false);
   assert.equal(qwen3.quantizations.find((choice) => choice.quant === "Q3_K_M").downloaded, true);
   assert.equal(qwen3.quantizations.find((choice) => choice.quant === "Q3_K_M").routed, false);
 });

@@ -323,6 +323,8 @@ Hugging Face downloads go into the host `models/` directory. CUDA, Strata, and B
 
 Strata's draft mode defaults to `off` for the Qwen4 Q4_K_M route. Set `STRATA_DRAFTING=mtp`, `dflash2`, or `auto` in `.env` to choose a different mode. The Qwen DFlash2 drafter is downloaded into `runtime/strata/` when explicitly requested and available for the GPU.
 
+Strata is configured to leave about 2.5 GiB of VRAM free for other GPU work with `STRATA_SET=vram-reserve-mib=2560`. Adjust this value in `.env` if you need a different balance, then restart the stack.
+
 Strata image input defaults to the CPU vision reader (`STRATA_VISION=cpu`) for Qwen4. This keeps the image encoder out of GPU memory; image interpretation may take a few seconds per picture. Set `STRATA_VISION=off` to disable it, or `STRATA_VISION=gpu` to request the GPU reader. The Qwen4 BF16 image projector is about 0.9 GB and is downloaded into the ignored `models/` directory alongside the GGUF by `./scripts/models.sh download --model qwen4-35b-a3b-heretic`. It is not stored in Git. Restart the stack after changing this setting.
 
 ## Download and switch models

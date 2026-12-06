@@ -13,6 +13,9 @@ const llmApiKey = process.env.LLM_API_KEY || "";
 const sessionKey = process.env.LOCAL_BACKEND_API_KEY || "";
 const preferredContext = Number.parseInt(process.env.OPENHANDS_DEFAULT_CONTEXT || "32768", 10);
 const defaultAlias = process.env.OPENHANDS_DEFAULT_MODEL_ALIAS || "";
+const singleModelQueue = process.env.OPENHANDS_MODEL_QUEUE_SINGLE_MODEL !== "false";
+const activeModelAlias = process.env.MODEL_QUEUE_BACKEND_ALIAS || defaultAlias;
+const activeModelQuant = process.env.MODEL_QUEUE_BACKEND_QUANT || "";
 const defaultContext = modelContextSteps(defaultAlias).includes(preferredContext)
   ? preferredContext
   : modelContextSteps(defaultAlias)[0];
@@ -133,7 +136,9 @@ async function listModels(res) {
         }
         return {
           quant, downloaded,
-          routed: routedIds.has(id),
+          routed: routedIds.has(id) && (!singleModelQueue || (
+            entry.alias === activeModelAlias && (!activeModelQuant || quant === activeModelQuant)
+          )),
           downloadable: downloadsSupported,
           status: downloaded && statusValue === "not_downloaded" ? "unloaded" : statusValue,
           progress: serverModel?.status?.progress || null,
@@ -157,6 +162,8 @@ async function listModels(res) {
       contexts: modelContextSteps(""),
       default_context: defaultContext,
       default_alias: defaultAlias,
+      active_model_alias: singleModelQueue ? activeModelAlias : null,
+      active_model_quant: singleModelQueue ? activeModelQuant : null,
       downloads_supported: downloadsSupported,
     });
   } catch (error) {

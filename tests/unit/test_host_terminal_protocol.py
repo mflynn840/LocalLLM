@@ -33,6 +33,12 @@ class FakeConnection:
 
 
 class HostTerminalProtocolTests(unittest.TestCase):
+    def test_terminal_client_filters_split_bracketed_paste_mode_controls(self):
+        control_filter = bridge.BracketedPasteControlFilter()
+        self.assertEqual(control_filter.feed(b"before\x1b[?2004"), b"before")
+        self.assertEqual(control_filter.feed(b"hline\x1b[?2004lafter"), b"lineafter")
+        self.assertEqual(control_filter.feed(b"\x1b[31mcolored\x1b[0m"), b"\x1b[31mcolored\x1b[0m")
+
     def test_header_json_and_workspace_validation_errors_close_connection(self):
         cases = (
             (FakeConnection(), {}, "request too large or missing newline"),

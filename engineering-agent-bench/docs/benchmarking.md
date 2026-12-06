@@ -108,7 +108,7 @@ for the LocalLLM Strata service. Start that service in a terminal:
 
 ```sh
 cd /home/michael/AI/LocalLLM
-STRATA_SET='vram-reserve-mib=6144' \
+STRATA_SET='vram-reserve-mib=2560' \
   ./start.sh --mode backend --backend strata --model qwen4-35b-a3b-heretic --context 200000
 ```
 
@@ -128,9 +128,10 @@ uv run bench models validate qwen4_heretic --connect
 The model config uses the `LITELLM_MASTER_KEY` environment variable. The
 runner redacts that value in logs and does not forward it to the task
 container. Keep the Q4_K_M quantization and 200,000-token context fixed when
-comparing results. The `STRATA_SET` reserve leaves VRAM for the GPU-backed task
-containers on a shared RTX 5080. Never put the key in a model YAML file or
-command line.
+comparing results. The `STRATA_SET` reserve leaves about 2.5 GiB of VRAM free
+for the GPU-backed task containers on a shared RTX 5080. Other GPU processes
+and display use also affect the available amount. Never put the key in a model
+YAML file or command line.
 
 ## 3. Run one model against one task
 
@@ -300,12 +301,12 @@ Hailo hardware gate, export
 experiment; the Jetson's Hailo device must be idle for that run.
 
 On a single RTX 5080, the Q4_K_M Strata server and GPU-backed Robotics/YOLO
-tasks share the same 16 GiB. The documented `vram-reserve-mib=6144` launch
-setting leaves roughly 4 GiB free on this host; verify `nvidia-smi` before
-starting a run because other GPU workloads change the available amount. If
-there is not enough free VRAM, use a separate inference host or stop other GPU
-workloads. Infrastructure blockers are recorded explicitly and are not
-counted as a model score of zero.
+tasks share the same 16 GiB. The documented `vram-reserve-mib=2560` setting
+asks Strata to leave about 2.5 GiB free; verify `nvidia-smi` before starting a
+run because other GPU workloads change the available amount. If there is not
+enough free VRAM, use a separate inference host or stop other GPU workloads.
+Infrastructure blockers are recorded explicitly and are not counted as a
+model score of zero.
 
 When the experiment returns an ID, inspect, compare, and export the results:
 
