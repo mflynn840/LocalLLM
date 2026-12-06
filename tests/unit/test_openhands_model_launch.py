@@ -1,0 +1,123 @@
+"""Launch-time and live context synchronization against the installed OpenHands SDK."""
+
+from __future__ import annotations
+
+import os
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+try:
+    from openhands.agent_server.local_execution import apply_llm_limits, apply_model_selection
+    from openhands.sdk import LLM
+    from openhands.sdk.context.condenser import LLMSummarizingCondenser
+    from openhands.sdk.conversation.impl.local_conversation import LocalConversation
+    from openhands.sdk.launch import ResolvedLaunch
+    from openhands.sdk.settings.model import (
+        LLMSummarizingCondenserSettings,
+        NoOpCondenserSettings,
+        OpenHandsAgentSettings,
+    )
+except ImportError:
+    apply_llm_limits = apply_model_selection = LLM = None
+    LLMSummarizingCondenser = LocalConversation = ResolvedLaunch = None
+    LLMSummarizingCondenserSettings = NoOpCondenserSettings = OpenHandsAgentSettings = None
+
+
+@unittest.skipIf(LLM is None, "Requires the native OpenHands SDK environment")
+class OpenHandsModelLaunchTests(unittest.TestCase):
+    def request(self, context: int = 196608):
+        return SimpleNamespace(
+            tags={
+                "localmodel": "qwen4-35b-a3b-heretic",
+                "localquant": "Q4_K_M",
+                "localcontext": str(context),
+                "localeffort": "high",
+            },
+            initial_message=SimpleNamespace(content=[]),
+        )
+
+    def test_launch_config_builds_context_matched_summary_condenser(self):
+        settings = OpenHandsAgentSettings(
+            llm=LLM(model="litellm_proxy/local-model", max_input_tokens=500000),
+            condenser=LLMSummarizingCondenserSettings(),
+        )
+        source = ResolvedLaunch(settings=settings)
+        with patch.dict(os.environ, {
+            "OPENHANDS_MODEL_CATALOG_PATH": "/opt/local-models/models.tsv",
+            "CONTEXT_SIZE": "1000000",
+            "OPENHANDS_MODEL_CONTEXT_MAX": "1000000",
+            "OPENHANDS_QWEN4_CONTEXT_MAX": "250000",
+            "OPENHANDS_LLM_TIMEOUT": "500",
+            "LLM_BASE_URL": "http://openhands-llm-gateway:4000/v1",
+            "LLM_API_KEY": "test-key",
+        }):
+            source = apply_llm_limits(source, self.request())
+            source = apply_model_selection(source, self.request())
+
+        llm = source.settings.llm
+        condenser_settings = source.settings.condenser
+        self.assertEqual(llm.max_input_tokens, 196608)
+        self.assertEqual(llm.reasoning_effort, "high")
+        self.assertTrue(llm.capability_overrides["supports_vision"])
+        self.assertEqual(condenser_settings.max_tokens, 157286)
+        self.assertFalse(hasattr(condenser_settings, "llm"))
+
+        condenser = condenser_settings.build_condenser(llm)
+        self.assertIsInstance(condenser, LLMSummarizingCondenser)
+        self.assertEqual(condenser.llm.model, llm.model)
+        self.assertEqual(condenser.llm.max_input_tokens, llm.max_input_tokens)
+        self.assertFalse(condenser.llm.stream)
+
+    def test_active_switch_updates_old_context_variant_and_keeps_separate_condensers(self):
+        old_llm = LLM(
+            model="litellm_proxy/openhands-qwen4-35b-a3b-heretic-qQ4_K_M-ctx32768",
+            max_input_tokens=32768,
+            capability_overrides={"supports_vision": True, "supports_reasoning_effort": True},
+            reasoning_effort="high",
+        )
+        condenser = LLMSummarizingCondenser(
+            llm=old_llm.model_copy(update={"usage_id": "condenser", "stream": False}),
+            max_tokens=26214,
+        )
+        current = SimpleNamespace(agent=SimpleNamespace(condenser=condenser))
+        new_llm = old_llm.model_copy(update={
+            "model": "litellm_proxy/openhands-qwen4-35b-a3b-heretic-qQ4_K_M-ctx196608",
+            "max_input_tokens": 196608,
+        })
+
+        switched = LocalConversation._condenser_for_switched_llm(current, old_llm, new_llm)
+        self.assertEqual(switched.llm.model, new_llm.model)
+        self.assertEqual(switched.llm.max_input_tokens, 196608)
+        self.assertFalse(switched.llm.stream)
+        self.assertEqual(switched.max_tokens, 157286)
+
+        separate = condenser.model_copy(update={
+            "llm": condenser.llm.model_copy(update={"model": "litellm_proxy/separate-summarizer"}),
+        })
+        current.agent.condenser = separate
+        unchanged = LocalConversation._condenser_for_switched_llm(current, old_llm, new_llm)
+        self.assertEqual(unchanged.llm.model, "litellm_proxy/separate-summarizer")
+
+    def test_noop_condenser_settings_are_preserved(self):
+        settings = OpenHandsAgentSettings(
+            llm=LLM(model="litellm_proxy/local-model", max_input_tokens=500000),
+            condenser=NoOpCondenserSettings(),
+        )
+        with patch.dict(os.environ, {
+            "OPENHANDS_MODEL_CATALOG_PATH": "/opt/local-models/models.tsv",
+            "CONTEXT_SIZE": "1000000",
+            "OPENHANDS_MODEL_CONTEXT_MAX": "1000000",
+            "OPENHANDS_QWEN4_CONTEXT_MAX": "250000",
+            "OPENHANDS_LLM_TIMEOUT": "500",
+            "LLM_BASE_URL": "http://openhands-llm-gateway:4000/v1",
+            "LLM_API_KEY": "test-key",
+        }):
+            source = apply_llm_limits(ResolvedLaunch(settings=settings), self.request())
+            source = apply_model_selection(source, self.request())
+        self.assertEqual(source.settings.condenser.condenser_kind, "no_op")
+        self.assertFalse(hasattr(source.settings.condenser, "max_tokens"))
+
+
+if __name__ == "__main__":
+    unittest.main()

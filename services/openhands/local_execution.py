@@ -117,18 +117,12 @@ def apply_llm_limits(source, request):
     max_input_tokens = min(int(current_limit), context_limit) if current_limit else context_limit
     timeout = max(500, int(os.environ.get("OPENHANDS_LLM_TIMEOUT", "500")))
     condenser = settings.condenser
-    if condenser is not None:
-        condenser_llm = condenser.llm
-        if condenser_llm is not None:
-            condenser_llm = condenser_llm.model_copy(update={
-                "max_input_tokens": max_input_tokens,
-                "timeout": timeout,
-                "stream_idle_timeout": timeout,
-            })
+    if condenser is not None and getattr(condenser, "condenser_kind", None) == "llm_summarizing":
+        # The launch settings object stores only condenser policy. The runtime
+        # LLMSummarizingCondenser receives its LLM from settings.llm when the
+        # Agent is built, so there is no settings.condenser.llm field here.
         condenser = condenser.model_copy(update={
-            "enabled": True,
             "max_tokens": int(max_input_tokens * 0.8),
-            "llm": condenser_llm,
         })
     return replace(source, settings=settings.model_copy(update={
         "llm": llm.model_copy(update={
@@ -311,25 +305,9 @@ def apply_model_selection(source, request):
             },
         })
     condenser = source.settings.condenser
-    if condenser is not None:
-        condenser_llm = condenser.llm
-        if condenser_llm is not None:
-            condenser_updates = {
-                "model": llm.model,
-                "base_url": llm.base_url,
-                "api_key": llm.api_key,
-                "max_input_tokens": min(context, maximum),
-                "timeout": llm.timeout,
-                "stream_idle_timeout": llm.stream_idle_timeout,
-                "capability_overrides": llm.capability_overrides,
-            }
-            if effort:
-                condenser_updates["reasoning_effort"] = effort
-            condenser_llm = condenser_llm.model_copy(update=condenser_updates)
+    if condenser is not None and getattr(condenser, "condenser_kind", None) == "llm_summarizing":
         condenser = condenser.model_copy(update={
-            "enabled": True,
             "max_tokens": int(context * 0.8),
-            "llm": condenser_llm,
         })
     if effort:
         llm = llm.model_copy(update={"reasoning_effort": effort})

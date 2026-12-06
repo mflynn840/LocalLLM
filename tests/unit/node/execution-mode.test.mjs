@@ -140,3 +140,63 @@ test("applies a selected context size to the current local-model conversation", 
   assert.equal(mismatch.status, 502);
   assert.match((await mismatch.json()).detail, /did not report it as active/);
 });
+
+test("applies the selected model context to inline summarizing-condenser policy", async (t) => {
+  let forwarded;
+  const agentServer = createServer((req, res) => {
+    assert.equal(req.method, "POST");
+    assert.equal(req.url, "/api/conversations");
+    let text = "";
+    req.setEncoding("utf8");
+    req.on("data", (chunk) => { text += chunk; });
+    req.on("end", () => {
+      forwarded = JSON.parse(text);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ conversation_id: "9f497895-c28e-4898-8d2b-123456789abc" }));
+    });
+  });
+  const agentPort = await listen(agentServer);
+  const appServer = createServer((req, res) => {
+    if (!handleExecutionMode(req, res, `http://127.0.0.1:${agentPort}`)) res.writeHead(404).end();
+  });
+  const appPort = await listen(appServer);
+  const originalEnv = Object.fromEntries([
+    "OPENHANDS_MODEL_CATALOG_PATH", "CONTEXT_SIZE", "OPENHANDS_MODEL_CONTEXT_MAX",
+    "OPENHANDS_QWEN4_CONTEXT_MAX", "LLM_API_KEY", "LLM_BASE_URL",
+  ].map((key) => [key, process.env[key]]));
+  Object.assign(process.env, {
+    OPENHANDS_MODEL_CATALOG_PATH: "config/models.tsv",
+    CONTEXT_SIZE: "1000000",
+    OPENHANDS_MODEL_CONTEXT_MAX: "1000000",
+    OPENHANDS_QWEN4_CONTEXT_MAX: "250000",
+    LLM_API_KEY: "test-llm-key",
+    LLM_BASE_URL: "http://gateway.example/v1",
+  });
+  t.after(async () => {
+    for (const [key, value] of Object.entries(originalEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await Promise.all([close(appServer), close(agentServer)]);
+  });
+
+  const response = await fetch(`http://127.0.0.1:${appPort}/api/conversations`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Cookie: "openhands_terminal=docker; openhands_model=qwen4-35b-a3b-heretic; openhands_quant=Q4_K_M; openhands_context=250000; openhands_effort=high",
+    },
+    body: JSON.stringify({ agent_settings: {
+      llm: { model: "local-model", capability_overrides: {} },
+      condenser: { condenser_kind: "llm_summarizing", max_tokens: null },
+    } }),
+  });
+
+  assert.equal(response.status, 200);
+  assert.equal(forwarded.agent_settings.llm.model,
+    "litellm_proxy/openhands-qwen4-35b-a3b-heretic-qQ4_K_M-ctx250000");
+  assert.equal(forwarded.agent_settings.llm.max_input_tokens, 250000);
+  assert.equal(forwarded.agent_settings.llm.reasoning_effort, "high");
+  assert.equal(forwarded.agent_settings.condenser.max_tokens, 200000);
+  assert.equal("llm" in forwarded.agent_settings.condenser, false);
+});
