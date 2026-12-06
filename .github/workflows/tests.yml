@@ -32,7 +32,10 @@ jobs:
           cache: pip
           cache-dependency-path: requirements-sdk-test.txt
       - run: python -m pip install -r requirements-sdk-test.txt
-      - run: python -m pytest tests/integration/sdk
+      - name: Verify every MCP route through an OpenHands agent
+        run: python -m pytest tests/integration/sdk/test_openhands_agent_mcp_registry.py -v
+      - name: Run remaining OpenHands SDK integration tests
+        run: python -m pytest tests/integration/sdk --ignore=tests/integration/sdk/test_openhands_agent_mcp_registry.py
 
   node:
     runs-on: ubuntu-latest

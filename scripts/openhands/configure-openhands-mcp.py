@@ -14,6 +14,8 @@ SESSION_KEY_PATH = Path("/home/openhands/.openhands/agent-canvas/api-key.txt")
 NPM_BIN_DIR = Path("/home/openhands/.local/npm/bin").resolve()
 MCP_MANIFEST = Path("/home/openhands/.local/mcp-packages.json")
 PYTHON_BIN_DIR = Path("/home/openhands/.local/python-tools/bin")
+LAZY_TOOL_BIN = Path("/usr/local/bin/lazy-tool")
+LAZY_TOOL_CONFIG = Path("/opt/agent-canvas/lazy-tool.yaml")
 
 
 def ensure_serena_python_project(executable, project=Path("/projects")):
@@ -123,6 +125,45 @@ def save_optional_server(name, server):
         print(f"WARNING: {error} Disabled until the next configuration run.")
 
 
+def configure_lazy_tools():
+    """Index configured MCP sources, then expose Lazy Tool as an optional MCP."""
+    server = {
+        "command": str(LAZY_TOOL_BIN),
+        "args": ["serve"],
+        "env": {"LAZY_TOOL_CONFIG": str(LAZY_TOOL_CONFIG)},
+        "transport": "stdio",
+        "enabled": True,
+        "description": (
+            "On-demand MCP catalog: search configured local MCP capabilities, inspect their schemas, "
+            "and invoke the exact upstream capability"
+        ),
+        "timeout": 120000,
+    }
+    if not LAZY_TOOL_BIN.is_file() or not LAZY_TOOL_CONFIG.is_file():
+        persist_server("lazy-tools", {**server, "enabled": False})
+        print("WARNING: Lazy Tool binary or config is missing; MCP disabled.")
+        return
+
+    env = os.environ.copy()
+    env["LAZY_TOOL_CONFIG"] = str(LAZY_TOOL_CONFIG)
+    try:
+        subprocess.run(
+            [str(LAZY_TOOL_BIN), "reindex"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=300,
+            env=env,
+        )
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as error:
+        persist_server("lazy-tools", {**server, "enabled": False})
+        print(f"WARNING: Lazy Tool indexing failed ({type(error).__name__}); MCP disabled.")
+        return
+
+    save_optional_server("lazy-tools", server)
+    print("Lazy Tool catalog refreshed from configured MCP sources.")
+
+
 def configure_stack_addons():
     """Register every requested integration, including inactive credential slots."""
     python_servers = {
@@ -198,6 +239,10 @@ def load_installed_servers():
         if name in seen or name in {"local-memory", "local-web-search", "local-file-edit", "local-repo-context", "ssh-hosts", "jetson-host"}:
             raise RuntimeError(f"OpenHands MCP package manifest contains duplicate or reserved server ID: {name}.")
         seen.add(name)
+        if name == "npm-playwright-mcp":
+            # This legacy npm record is superseded by the source vendored into
+            # the OpenHands image; do not require its old global executable.
+            continue
         if not isinstance(command, str) or not isinstance(args, list) or not all(
             isinstance(arg, str) for arg in args
         ):
@@ -259,9 +304,84 @@ def configure():
             "url": "http://file-edit-mcp:8000/mcp",
             "transport": "streamable-http",
             "enabled": True,
-            "description": "Line-based file editing with revision checks and diffs",
+            "description": "Workspace file editing with revision checks, diffs, and image viewing for vision-capable agents",
         },
     )
+
+    # Vendor the official filesystem MCP and let it see only the mounted
+    # OpenHands workspace. The server's own path checks enforce this boundary.
+    save_server(
+        "local-filesystem",
+        {
+            "command": "node",
+            "args": [
+                "/opt/agent-canvas/filesystem-mcp/dist/index.js",
+                "--confine-roots",
+                os.environ.get("OPENHANDS_WORKSPACE_PATH", "/projects"),
+            ],
+            "transport": "stdio",
+            "enabled": True,
+            "description": "Vendored official MCP filesystem tools, restricted to the OpenHands project workspace",
+            "timeout": 120000,
+        },
+    )
+
+    # Run the copied upstream Context7 MCP source locally over stdio. The MCP
+    # process still queries Context7's hosted documentation API; keep telemetry
+    # disabled and send package/API questions, never local source.
+    save_optional_server(
+        "context7",
+        {
+            "command": "node",
+            "args": [
+                "/opt/agent-canvas/context7-mcp/server/dist/index.mjs",
+                "--transport",
+                "stdio",
+            ],
+            "env": {"OTEL_SDK_DISABLED": "true"},
+            "transport": "stdio",
+            "enabled": True,
+            "description": "Vendored upstream Context7 MCP server for current version-specific library docs; sends package/API questions to Context7, never local source",
+            "timeout": 120000,
+        },
+    )
+
+    # CAD tools run in the OpenHands container beside the pinned workspace
+    # Blender binary. They are filtered into CAD conversations by
+    # services/openhands/skill_selection.py rather than shown on every task.
+    for name, script, description, timeout in (
+        ("local-blender", "/opt/agent-canvas/blender_mcp.py",
+         "Blender bpy automation: run scripts, query scene facts, inspect files, render multi-angle PNG image content, and iterate visually",
+         1_800_000),
+        ("upstream-blender", "/opt/agent-canvas/upstream_blender_launcher.py",
+         "Full MCP for Blender 2.5.0 upstream integration: live Blender scene control, advanced visual inspection, asset search/import, Blender guides, and optional provider integrations; runs in a private virtual display with telemetry disabled",
+         180_000),
+        ("local-3mf-maker", "/opt/agent-canvas/three_mf_mcp.py",
+         "Create, inspect, and validate multi-part millimeter 3MF packages with materials and transforms for Orca Slicer",
+         120_000),
+        ("local-orcaslicer", "/opt/agent-canvas/orcaslicer_mcp_launcher.py",
+         "Control a running OrcaSlicer through its authenticated Remote API: settings, presets, models, slicing, projects, plates, and printer status",
+         300_000),
+    ):
+        save = save_optional_server if name == "local-orcaslicer" else save_server
+        save(name, {
+            "command": ("/opt/mcp-for-blender/venv/bin/python" if name == "upstream-blender"
+                        else "/usr/local/bin/python"),
+            "args": [script],
+            "transport": "stdio",
+            "enabled": True,
+            "description": description,
+            "timeout": timeout,
+            **({"env": {
+                "BLENDER_BIN": "/projects/tools/blender-4.2.5-linux-x64/blender",
+                "BLENDER_HOST": "127.0.0.1",
+                "BLENDER_PORT": "9876",
+                "OPENHANDS_WORKSPACE_PATH": "/projects",
+                "DISABLE_TELEMETRY": "true",
+                "BLENDERMCP_NO_UPDATE_CHECK": "1",
+                "BLENDERMCP_ADDONS_DIR": "/opt/mcp-for-blender/upstream/src/blender_mcp/bundled",
+            }} if name == "upstream-blender" else {}),
+        })
 
     save_server(
         "local-repo-context",
@@ -273,15 +393,40 @@ def configure():
         },
     )
 
-    # Context7's official HTTP MCP endpoint supplies version-specific library
-    # docs. Queries contain package names and questions only; do not send source.
+    # Populate the persisted catalog only after its source MCP servers have
+    # started and been registered. The search MCP stays optional if indexing
+    # or its stdio handshake fails.
+    configure_lazy_tools()
+
     save_server(
-        "context7",
+        "unity-mcp",
         {
-            "url": "https://mcp.context7.com/mcp",
+            "url": "http://unity-mcp:8080/mcp",
             "transport": "streamable-http",
             "enabled": True,
-            "description": "Current version-specific library documentation; send API questions, never local source",
+            "description": (
+                "Vendored MCP for Unity Editor automation; connect the Unity Editor to "
+                "http://127.0.0.1:18100 in Window > MCP for Unity"
+            ),
+            "timeout": 600000,
+        },
+    )
+
+    # OpenHands surfaces MCP tools but does not currently expose the MCP
+    # resources/read protocol to agents. This local stdio adapter makes Unity's
+    # read-only resources callable without changing the vendored server.
+    save_server(
+        "unity-mcp-resources",
+        {
+            "command": "/usr/local/bin/python",
+            "args": ["/opt/agent-canvas/unity_mcp_resources.py"],
+            "transport": "stdio",
+            "enabled": True,
+            "description": (
+                "Read-only Unity MCP resources: list_unity_resources and read_unity_resource "
+                "for editor state, instances, scene, project, and other mcpforunity:// resources"
+            ),
+            "timeout": 120000,
         },
     )
 
@@ -318,11 +463,32 @@ def configure():
     set_enabled("jetson-host", False)
     configure_stack_addons()
 
+    # Use the pinned upstream checkout bundled into the OpenHands image. Keep
+    # the existing server ID so saved settings and browser skill filtering
+    # remain compatible with already configured OpenHands instances.
+    save_server(
+        "npm-playwright-mcp",
+        {
+            "command": "node",
+            "args": [
+                "/opt/agent-canvas/playwright-mcp/cli.js",
+                "--config",
+                "/opt/agent-canvas/playwright-mcp.json",
+                "--headless",
+            ],
+            "transport": "stdio",
+            "enabled": True,
+            "description": "Vendored Microsoft Playwright MCP 0.0.86 for isolated headless browser navigation and interaction",
+            "timeout": 120000,
+        },
+    )
+
     for record in installed_servers:
-        server = dict(record["server"])
+        # Playwright MCP is vendored and launched from the image; ignore any
+        # legacy npm manifest entry left by a previous installation.
         if record["id"] == "npm-playwright-mcp":
-            server["args"] = [*server.get("args", []), "--config",
-                              "/opt/agent-canvas/playwright-mcp.json", "--headless"]
+            continue
+        server = dict(record["server"])
         save_optional_server(record["id"], server)
 
 

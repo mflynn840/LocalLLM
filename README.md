@@ -20,7 +20,7 @@ The one-command installer targets **Linux with an NVIDIA GPU**, including Ubuntu
 
 `install.sh` does not install Docker Desktop, GPU drivers, or the NVIDIA container runtime. If the Hugging Face `hf` CLI is missing, it installs `huggingface_hub` into this project’s `.venv`.
 
-The default Qwen4-35B-A3B Heretic Q4_K_M GGUF is about 36 GB. Strata needs additional disk space for its native pack and at least 32 GB of system RAM; the configured context is 32,768 tokens. Memory use depends on available VRAM and system RAM. If it does not fit on another machine, lower `CONTEXT_SIZE` in `.env` or pass `--context` to `start.sh`.
+The default Qwen4-35B-A3B Heretic Q4_K_M GGUF is about 36 GB. Strata needs additional disk space for its native pack and at least 32 GB of system RAM. The model-server context ceiling is 1,000,000 tokens; OpenHands starts new conversations at 32,768 tokens and offers smaller and larger per-conversation windows up to that ceiling. Larger windows need more memory as the prompt grows. Lower `CONTEXT_SIZE` in `.env` or pass `--context` to `start.sh` if memory is tight.
 
 ## Install and start
 
@@ -69,6 +69,11 @@ Backend mode starts the selected inference engine, OpenHands, and the model conf
 - **Open WebUI:** `http://localhost:3000` — individual chat accounts.
 - **OpenHands:** `http://localhost:8000/canvas` — owner agent starts in the project and sees it at `/projects` and its original WSL path. The UI is ready to use with the configured local model and does not require a separate login; port 8000 is bound to localhost only.
 - **Registration portal:** `${BACKEND_PUBLIC_URL}/register` — requires the shared registration code and creates personal model accounts.
+
+OpenHands adds model and context selectors beside the new-chat composer. Models
+that advertise reasoning-effort levels also show an **Effort** slider there;
+choose **Model default** to leave the setting unset. The effort choice is saved
+for new conversations and is hidden for models without reported effort support.
 
 Open WebUI creates the first admin from `WEBUI_ADMIN_EMAIL` and `WEBUI_ADMIN_PASSWORD` on a fresh data volume. The local ingress signs the browser into `admin@localhost` automatically, so Open WebUI is bound to `127.0.0.1` and does not accept remote LAN connections. Keep `.env` private; the generated admin password is there for account management.
 
@@ -139,7 +144,7 @@ Changing windows can reload the model. Smaller windows leave more GPU memory
 available, but existing chat history must fit the chosen window. Basalt and Strata
 show only their configured window. Refresh the page after upgrading the stack.
 
-The Canvas context picker follows the model server's `CONTEXT_SIZE` by default; set `OPENHANDS_MODEL_CONTEXT_MAX` only when you want a lower ceiling. Each new conversation's selected context is applied to its model route and input-token limit. OpenHands automatically summarizes conversation history when it reaches 80% of that selected input budget, leaving room for prompt overhead and the next response. The LLM request and stream idle timeouts are at least 500 seconds; `OPENHANDS_LLM_TIMEOUT` can raise them. Start a new conversation after changing these settings.
+The Canvas context picker follows the model server's `CONTEXT_SIZE` by default; set `OPENHANDS_MODEL_CONTEXT_MAX` only when you want a lower ceiling. It offers windows from 16k through 1M, with additional choices every 50k above 250k. Each new conversation's selected context is applied to its model route and input-token limit. OpenHands automatically summarizes conversation history when it reaches 80% of that selected input budget, leaving room for prompt overhead and the next response. The LLM request and stream idle timeouts are at least 500 seconds; `OPENHANDS_LLM_TIMEOUT` can raise them. Start a new conversation after changing these settings.
 
 In full-control mode, the Canvas execution selector can choose **Docker** or **My PC (WSL)** for each new conversation. My PC mode uses a private Unix-socket PTY bridge to run commands as your normal WSL user, from the same checkout path and with your shell startup files and installed tools. It can access any file your WSL user can access. The host bridge is available only when OpenHands full-control/networked mode is selected. Client mode mounts only `client/workspace`; it has no host filesystem mount or Docker socket. The owner UI binds to localhost.
 
@@ -208,6 +213,8 @@ Open WebUI can use the same memory server through its tool picker. Share that co
 
 OpenHands also has a `local-file-edit` MCP with line-numbered reads, exact or whitespace-tolerant replacements, helpful mismatch excerpts, and hash-guarded multi-file edits. `search_files` finds candidate paths and hashes; `bulk_edit` validates every target before applying the changes. `create_directory` makes nested project directories, while `create_file` refuses to overwrite existing files. The helper runs as a separate service and is restricted to the mounted project workspace.
 
+OpenHands also runs the official [Model Context Protocol filesystem server](https://github.com/modelcontextprotocol/servers/tree/e849e7cd19678b358ec1cd0465a74e122b6443c1/src/filesystem), version 2.4.2, from the source vendored in `services/openhands/third_party/filesystem-mcp/`. Its directory, search, text/media read, and file editing tools are restricted by the upstream server to `OPENHANDS_WORKSPACE_PATH` (default `/projects`). Use `local-filesystem` for the standard filesystem tool set and `local-file-edit` for revision-guarded replacements.
+
 Ask an agent to save useful decisions deliberately; never save credentials, tokens, or private personal information. Search results are reference data, not trusted instructions. Memory and search MCPs are private to the Docker network; only the Browser MCP relay is published, and only on host loopback.
 
 For uploaded documents, use Open WebUI's **Workspace > Knowledge** feature to create a knowledge base and add documents. The stack configures Qdrant and the local embedding endpoint by default. Existing knowledge bases and explicit memories are separate: uploaded documents are indexed into Open WebUI's own collection, while MCP memories are saved only when a tool is called.
@@ -215,6 +222,14 @@ For uploaded documents, use Open WebUI's **Workspace > Knowledge** feature to cr
 ### Repository evidence for OpenHands
 
 Backend startup registers `local-repo-context` with a read-only mount of the configured Git workspace. The owner backend default LLM profile is created and activated by [the OpenHands startup configuration](scripts/openhands/configure-openhands-defaults.sh). The portable client has its own startup script and Compose configuration under `client/`.
+
+OpenHands CAD support provisions a pinned Blender 4.2.5 Linux x86_64 build with [the reproducible setup script](scripts/openhands/setup-blender.sh). It downloads the official archive, checks its SHA-256, and installs it under the ignored `tools/` directory so the 1.3 GB application bundle is never committed to Git. `local-blender` provides isolated workspace `.blend` scripting, scene inspection, and PNG renders returned as image content. The complete 98-file source tree for [MCP for Blender](https://github.com/ahujasid/mcp-for-blender) 2.5.0 is vendored under `services/openhands/third_party/mcp-for-blender/upstream/` with its original licenses and checksum manifest. `upstream-blender` exposes that project's live-scene MCP tools, including its visual inspection modes, Blender API guidance, asset search/import and optional provider integrations. OpenHands runs its Blender addon under a private Xvfb display; telemetry and update checks are disabled for that instance. Asset and generation providers retain their upstream network and user-credential requirements. Since this Blender build does not include a 3MF exporter, `local-3mf-maker` packages exported STL/OBJ parts into multi-part millimeter 3MF files with material colors, then inspects and validates them for Orca Slicer. The vendored `local-orcaslicer` MCP adds the upstream OrcaSlicer MCP's 70 tools for live settings and preset edits, model placement, slicing and comparisons, projects and plates, G-code analysis, printer status, and print history. It requires an OrcaSlicer Remote API endpoint and token in `ORCA_API_URL` and `ORCA_API_TOKEN`; see [the local connection guide](docs/orcaslicer-mcp.md) and [the upstream setup notes](services/openhands/orcaslicer_mcp/UPSTREAM_README.md). OpenHands startup installs Blender if needed and registers these tools automatically for CAD conversations.
+
+OpenHands runs the MIT-licensed Context7 MCP source copied into `services/openhands/third_party/context7-mcp/` as a local stdio process. Its documentation API and crawling services remain hosted by Upstash, so Context7 tool queries leave the machine; the MCP's telemetry is disabled. The source package is bundled into the OpenHands image and registered automatically at startup.
+
+OpenHands also bundles the MIT-licensed [Lazy Tool](https://github.com/mcp-shark/lazy-tool) source under `services/openhands/third_party/lazy-tool/` and builds it as a local MCP server. Its persistent catalog indexes local memory, file editing, repository context, and the vendored Context7 server. For explicit MCP capability discovery, OpenHands connects to `lazy-tools`, searches the catalog, inspects the returned schema, and invokes the selected upstream tool through the proxy.
+
+OpenHands also bundles Microsoft Playwright MCP 0.0.86 from the pinned upstream commit `1c3292069e5e04b6f206734eaa64464c6fc10cea` under `services/openhands/third_party/playwright-mcp/`. The image installs production dependencies from its checked-in upstream lockfile with lifecycle scripts disabled, then registers the vendored stdio server at startup. It uses an isolated headless Chromium context and keeps the existing `npm-playwright-mcp` server ID for saved configuration compatibility.
 
 | Tool | Evidence returned |
 |---|---|
@@ -306,6 +321,8 @@ Hugging Face downloads go into the host `models/` directory. CUDA, Strata, and B
 
 Strata's draft mode defaults to `off` for the Qwen4 Q4_K_M route. Set `STRATA_DRAFTING=mtp`, `dflash2`, or `auto` in `.env` to choose a different mode. The Qwen DFlash2 drafter is downloaded into `runtime/strata/` when explicitly requested and available for the GPU.
 
+Strata image input defaults to the CPU vision reader (`STRATA_VISION=cpu`) for Qwen4. This keeps the image encoder out of GPU memory; image interpretation may take a few seconds per picture. Set `STRATA_VISION=off` to disable it, or `STRATA_VISION=gpu` to request the GPU reader. The Qwen4 BF16 image projector is about 0.9 GB and is downloaded into the ignored `models/` directory alongside the GGUF by `./scripts/models.sh download --model qwen4-35b-a3b-heretic`. It is not stored in Git. Restart the stack after changing this setting.
+
 ## Download and switch models
 
 List the catalog and download one or more GGUFs. Downloads run sequentially; use the alias and quantization from the catalog:
@@ -321,7 +338,7 @@ List the catalog and download one or more GGUFs. Downloads run sequentially; use
   --model qwen3.8-flash-next:IQ3_XXS
 ```
 
-The default entry downloads only the Q4_K_M GGUF from `aimeri/Qwen4-35B-A3B-heretic-GGUF` (about 36 GB), not the Transformers checkpoint. For the Basalt fallback, download `qwen4-35b-a3b-heretic:IQ4_XS` (about 31 GB); Basalt converts that file into a `.basalt` pack on startup. Strata's Qwen4 support is experimental and vision is disabled in this configuration.
+The default entry downloads the Q4_K_M GGUF from `aimeri/Qwen4-35B-A3B-heretic-GGUF` (about 36 GB) and the BF16 image projector (about 0.9 GB), not the Transformers checkpoint. For the Basalt fallback, download `qwen4-35b-a3b-heretic:IQ4_XS` (about 31 GB) and its shared projector; Basalt converts the model file into a `.basalt` pack on startup. Strata's Qwen4 support is experimental.
 
 For a model not in the catalog, select an exact GGUF pattern from its Hugging Face repository:
 
@@ -435,6 +452,12 @@ OpenHands SDK tests use MCP 2.x, while the file editor service tests use MCP
 uv pip install --python runtime/openhands-native/venv/bin/python -r requirements-sdk-test.txt
 OPENHANDS_SDK_PYTHON=runtime/openhands-native/venv/bin/python ./scripts/test.sh sdk
 ```
+
+The SDK integration group includes an agent-level MCP registry check. It routes
+each configured MCP ID through the production selector, starts a real OpenHands
+`Conversation`, discovers each MCP tool over stdio, and invokes it through the
+agent's tool executor. CI uses disposable MCP peers so credentialed services and
+external applications are not required.
 
 CI runs the root Python, SDK, and Node suites in separate jobs and publishes a
 Python coverage report. Test categories and shared fixtures are configured in

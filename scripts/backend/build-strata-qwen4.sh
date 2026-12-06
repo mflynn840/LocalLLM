@@ -26,3 +26,5 @@ COPY terminal/data/expert-profile.bin /opt/strata/terminal/data/expert-profile.b
 COPY tools/docker/entrypoint.sh /opt/strata/entrypoint.sh
 DOCKER
 docker build -f "$SOURCE/Dockerfile.qwen4-overlay" -t local-ai-strata:qwen4-heretic "$SOURCE"
+docker build -f "$ROOT/scripts/backend/Dockerfile.strata-qwen4-vision" \
+    -t local-ai-strata:qwen4-heretic-vision "$ROOT"

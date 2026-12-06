@@ -37,13 +37,31 @@ class InstallExecutionModeTests(unittest.TestCase):
     def prepare_tree(root: Path, editor_source=EDITOR_BEFORE, env_source='        "SESSION_API_KEY",\n'):
         site, app = root / "site" / "openhands", root / "app"
         for path in (
-            site / "agent_server", site / "tools/file_editor", site / "sdk/utils", app / "frontend",
+            site / "agent_server", site / "tools/file_editor", site / "tools/terminal",
+            site / "sdk/agent", site / "sdk/utils", site / "sdk/llm/utils",
+            app / "frontend",
         ):
             path.mkdir(parents=True, exist_ok=True)
         (site / "agent_server/launch.py").write_text("original launch")
         (app / "entrypoint.sh").write_text("original entrypoint")
         (site / "tools/file_editor/editor.py").write_text(editor_source)
+        (site / "tools/terminal/definition.py").write_text(
+            "class TerminalAction(Action):\n"
+            "    command: str = Field(\n"
+            "        description='The shell command to execute.'\n"
+            "    )\n"
+        )
+        (site / "sdk/agent/agent.py").write_text(
+            "    def _get_action_event(self):\n"
+            "        try:\n"
+            "            arguments = parse_tool_call_arguments(tool_call.arguments)\n"
+        )
         (site / "sdk/utils/command.py").write_text(env_source)
+        (site / "sdk/llm/utils/model_features.py").write_text(
+            '_MODEL_CAPABILITIES: tuple[tuple[str, dict[str, bool | str]], ...] = (\n'
+            '    ("claude-*", {}),\n'
+            ')\n'
+        )
         index = app / "frontend/index.html"
         index.write_text("<!doctype html><head></head>")
         return site, app, index
@@ -73,6 +91,14 @@ class InstallExecutionModeTests(unittest.TestCase):
             self.assertIn("local-model-selector.js", index.read_text())
             self.assertTrue((site / "agent_server/local_execution.py").is_file())
             self.assertTrue((app / "frontend/local-model-selector.js").is_file())
+            features = (site / "sdk/llm/utils/model_features.py").read_text()
+            self.assertIn('("*qwen4-35b-a3b-heretic*", {"supports_vision": True})', features)
+            terminal = (site / "tools/terminal/definition.py").read_text()
+            self.assertIn("description: str | None = Field(", terminal)
+            self.assertIn("terminal executes only", terminal)
+            agent = (site / "sdk/agent/agent.py").read_text()
+            self.assertIn('raw_arguments = \'{"command": ""}\'', agent)
+            self.assertIn('requested_tool_name in {"terminal", "TerminalTool"}', agent)
             self.assertIn("Installed OpenHands", output)
 
     def test_install_is_idempotent_and_adds_only_a_missing_model_selector(self):
@@ -84,8 +110,14 @@ class InstallExecutionModeTests(unittest.TestCase):
             self.assertEqual(text.count("local-execution-mode.js"), 1)
             self.assertEqual(text.count("local-model-selector.js"), 1)
             updated = (site / "tools/file_editor/editor.py").read_text()
+            features = (site / "sdk/llm/utils/model_features.py").read_text()
+            terminal = (site / "tools/terminal/definition.py").read_text()
+            agent = (site / "sdk/agent/agent.py").read_text()
             self.run_installer(site, app)
             self.assertEqual((site / "tools/file_editor/editor.py").read_text(), updated)
+            self.assertEqual((site / "sdk/llm/utils/model_features.py").read_text(), features)
+            self.assertEqual((site / "tools/terminal/definition.py").read_text(), terminal)
+            self.assertEqual((site / "sdk/agent/agent.py").read_text(), agent)
 
     def test_install_rejects_unknown_editor_layout_and_environment_allowlist(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -103,6 +135,24 @@ class InstallExecutionModeTests(unittest.TestCase):
                  patch.object(installer, "patch_launch_source", return_value="launch"), \
                  patch.object(installer, "patch_entrypoint", return_value="entrypoint"), \
                  self.assertRaisesRegex(SystemExit, "Unsupported OpenHands sanitized environment"):
+                installer.main()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            site, app, _ = self.prepare_tree(Path(tmp))
+            (site / "tools/terminal/definition.py").write_text("unsupported terminal schema")
+            with patch.object(installer, "SITE", site), patch.object(installer, "APP", app), \
+                 patch.object(installer, "patch_launch_source", return_value="launch"), \
+                 patch.object(installer, "patch_entrypoint", return_value="entrypoint"), \
+                 self.assertRaisesRegex(SystemExit, "Unsupported OpenHands TerminalAction"):
+                installer.main()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            site, app, _ = self.prepare_tree(Path(tmp))
+            (site / "sdk/agent/agent.py").write_text("unsupported parser layout")
+            with patch.object(installer, "SITE", site), patch.object(installer, "APP", app), \
+                 patch.object(installer, "patch_launch_source", return_value="launch"), \
+                 patch.object(installer, "patch_entrypoint", return_value="entrypoint"), \
+                 self.assertRaisesRegex(SystemExit, "Unsupported OpenHands SDK tool-argument parser"):
                 installer.main()
 
 

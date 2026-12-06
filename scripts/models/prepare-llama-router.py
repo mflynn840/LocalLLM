@@ -5,7 +5,10 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTEXT_STEPS = (4096, 8192, 16384, 32768, 65536, 100000, 131072, 262144)
+CONTEXT_STEPS = (
+    4096, 8192, 16384, 32768, 49152, 65536, 81920, 98304, 100000,
+    131072, 163840, 196608, 200000, 229376, 245760, 250000,
+)
 
 
 def read_catalog():

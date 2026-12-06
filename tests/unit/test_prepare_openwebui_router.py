@@ -30,7 +30,10 @@ class OpenWebUIRouterConfigTests(unittest.TestCase):
         alias = "deepseek-v4-pro-qwen3.5-9b-heretic"
         config = ROUTER.generate_config(100000, alias, "Q4_K_M")
         selector = ROUTER.selector_config(100000, alias)
-        self.assertEqual(selector["contexts"], [4096, 8192, 16384, 32768, 65536, 100000])
+        self.assertEqual(
+            selector["contexts"],
+            [4096, 8192, 16384, 32768, 49152, 65536, 81920, 98304, 100000],
+        )
         self.assertIn(alias, selector["models"])
         self.assertIn(f"model: openai/openhands-{alias}-qQ4_K_M-ctx100000\n", config)
         self.assertNotIn("model_name: webui-", config)
@@ -44,7 +47,15 @@ class OpenWebUIRouterConfigTests(unittest.TestCase):
         self.assertNotIn("model_name: webui-", config)
 
     def test_custom_ceiling_is_included_without_larger_windows(self):
-        self.assertEqual(ROUTER.context_sizes(50000), [4096, 8192, 16384, 32768, 50000])
+        self.assertEqual(ROUTER.context_sizes(50000), [4096, 8192, 16384, 32768, 49152, 50000])
+
+    def test_250k_ceiling_has_intermediate_context_choices(self):
+        contexts = ROUTER.context_sizes(250000)
+        self.assertEqual(contexts[-1], 250000)
+        self.assertIn(163840, contexts)
+        self.assertIn(196608, contexts)
+        self.assertIn(200000, contexts)
+        self.assertIn(245760, contexts)
 
     def test_catalog_validation_rejects_bad_rows_aliases_and_empty_catalog(self):
         with tempfile.TemporaryDirectory() as tmp:

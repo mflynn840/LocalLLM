@@ -6,10 +6,36 @@ tags: []
 
 # Third-party notices and provider provenance
 
+The complete upstream Blender MCP 2.5.0 source (98 tracked files, commit
+`69efd711b98d028424098e6deeb77f0327e2dcd6`) is retained under
+`services/openhands/third_party/mcp-for-blender/upstream/` and used as an
+OpenHands MCP integration. Its GPL-3.0-or-later and MIT license files remain
+beside the source. A SHA-256 manifest verifies the copied tree. OpenHands
+launches its live-scene tools in a private Xvfb display and disables telemetry
+and update checks. Optional asset and paid-provider capabilities retain the
+upstream requirements for network access and any required user credentials.
+
 The bundled `writing-good-tests.md` reference comes from
 [Superpowers at 22f0b463](https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/test-driven-development).
 It is MIT-licensed; the notice is in `third_party/superpowers/LICENSE` and beside
 the bundled reference.
+
+The OrcaSlicer MCP connector and its OrcaSlicer agent skill are copied from
+[MaxEllis/orcaslicer-mcp at 35c6a086](https://github.com/MaxEllis/orcaslicer-mcp/tree/35c6a086e1334c0f7b0b408ab4d13249c904d67e).
+They are licensed under AGPL-3.0-only; the upstream license is retained at
+`services/openhands/orcaslicer_mcp/LICENSE`. The vendored source lives in
+`services/openhands/orcaslicer_mcp/`, and the skill is in
+`config/openhands-skills/orcaslicer-mcp/`. Upstream version: 0.1.29.
+The vendored package reports that source version when run from the OpenHands
+image without installing a wheel.
+
+The unmodified Microsoft Playwright MCP 0.0.86 checkout at commit
+`1c3292069e5e04b6f206734eaa64464c6fc10cea` is vendored under
+`services/openhands/third_party/playwright-mcp/upstream/` with its Apache-2.0
+license. The OpenHands image installs production dependencies from the
+upstream lockfile with lifecycle scripts disabled and launches the vendored
+stdio server. Isolated browser contexts use the requested pages without
+sharing a persistent browser profile.
 
 Observed installations on 2026-12-01:
 
@@ -20,9 +46,11 @@ Observed installations on 2026-12-01:
 | FastMCP | 4.2.6 native; 4.2.3 Canvas | Apache-2.0; PrefectHQ/fastmcp | Existing SDK transport layer; lifecycle tested in both environments. |
 | Serena application | 2.1.0 | [GPL-3.0-or-later](https://github.com/oraios/serena/blob/main/LICENSE) | Project files and language-server analysis in a separate process. SolidLSP is separately MIT-licensed; Serena v2 is not wholly MIT. |
 | Pyright | 1.1.403 selected by Serena | MIT; microsoft/pyright | Installed by Serena's pinned UV invocation; analyzes project files locally. |
-| Playwright MCP | 0.0.86 | [Apache-2.0](https://github.com/microsoft/playwright-mcp/blob/main/LICENSE) | Installed npm executable; browser sees requested pages. Isolated contexts avoid shared profiles. |
+| Playwright MCP | 0.0.86, commit `1c329206` | [Apache-2.0](https://github.com/microsoft/playwright-mcp/blob/1c3292069e5e04b6f206734eaa64464c6fc10cea/LICENSE) | Vendored CLI and lockfile; browser sees requested pages. Isolated contexts avoid shared profiles. |
 | Browser MCP | 2.5.0 | Apache-2.0; BrowserMCP/mcp | Requires an externally paired browser extension; not needed by headless acceptance. |
-| Context7 | Hosted HTTP service | [MIT source client](https://github.com/upstash/context7/blob/master/LICENSE); upstash/context7 | Queries leave the host. Send package/API questions, not source, credentials or personal data. Hosted service version is not locally pinned. |
+| Context7 | Vendored MCP client v4.9.6, upstream commit `1a77754d9e40ecf82849bd55bd5917dc2116cf1c` | [MIT](https://github.com/upstash/context7/blob/1a77754d9e40ecf82849bd55bd5917dc2116cf1c/packages/mcp/LICENSE); upstash/context7 | Local stdio process; documentation API, parsing, and crawling remain hosted. Queries leave the host. Send package/API questions, not source, credentials or personal data. MCP telemetry is disabled. |
+| Lazy Tool | Vendored source at upstream commit `06cc200e85dd916dff7c0d789b7f0fca56192ab3` | [MIT](https://github.com/mcp-shark/lazy-tool/blob/06cc200e85dd916dff7c0d789b7f0fca56192ab3/LICENSE); mcp-shark/lazy-tool | Local Go MCP process with persistent SQLite/vector catalog; indexes local memory, file editing, repository context, and Context7 tool schemas. Invoked Context7 queries still reach Upstash. |
+| Filesystem MCP | Vendored package v2.4.2, upstream commit `e849e7cd19678b358ec1cd0465a74e122b6443c1` | [modelcontextprotocol/servers](https://github.com/modelcontextprotocol/servers/tree/e849e7cd19678b358ec1cd0465a74e122b6443c1/src/filesystem); applicable upstream code licenses and documentation terms are retained in the package `LICENSE` and README | Local stdio process, restricted to `OPENHANDS_WORKSPACE_PATH` (default `/projects`); file operations stay within that allow-list. |
 | SearXNG | Running image snapshot | AGPL-3.0-or-later; searxng/searxng | Search terms reach configured public engines; pages are untrusted input. |
 
 `config/openhands-native-requirements.lock` pins all 180 distributions observed

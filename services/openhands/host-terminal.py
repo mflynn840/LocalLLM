@@ -273,6 +273,10 @@ def handle_connection(conn: socket.socket, workspace: str) -> None:
             requested_cwd = workspace_for_request
         elif requested_cwd.startswith("/projects/"):
             requested_cwd = os.path.join(workspace_for_request, requested_cwd[len("/projects/"):])
+        elif requested_cwd.startswith("/home/openhands/.openhands/agent-canvas/workspaces/"):
+            # Older WSL conversations may still point at the server's private
+            # container workspace. Keep their terminal in the shared host workspace.
+            requested_cwd = workspace_for_request
         cwd = os.path.realpath(requested_cwd)
         if not os.path.isdir(cwd) or not os.access(cwd, os.R_OK | os.X_OK):
             conn.sendall(b"ERROR: working directory must exist and be accessible to the WSL user\n")

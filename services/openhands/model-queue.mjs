@@ -6,9 +6,12 @@ export function createModelQueueServer({
   upstreamBase = process.env.OPENHANDS_MODEL_SERVER_URL || "http://llama-server:8080",
   upstreamModel = process.env.MODEL_QUEUE_UPSTREAM_MODEL || "",
   backendAlias = process.env.MODEL_QUEUE_BACKEND_ALIAS || "",
-  contextCeiling = Number(process.env.CONTEXT_SIZE || 100000),
+  contextCeiling = Number(process.env.CONTEXT_SIZE || 1000000),
 } = {}) {
-  const contexts = new Set([4096, 8192, 16384, 32768, 65536, 100000, 131072, 262144]
+  const contexts = new Set([4096, 8192, 16384, 32768, 49152, 65536, 81920, 98304,
+    100000, 131072, 163840, 196608, 200000, 229376, 245760, 250000,
+    300000, 350000, 400000, 450000, 500000, 550000, 600000, 650000,
+    700000, 750000, 800000, 850000, 900000, 950000, 1000000]
     .filter((size) => size <= contextCeiling));
   contexts.add(contextCeiling);
   const pending = [];
@@ -97,7 +100,7 @@ export function createModelQueueServer({
           if (context !== undefined) {
             const preset = /^openhands-[a-zA-Z0-9._-]+-ctx\d+$/.test(requestedModel);
             if (!Number.isInteger(context) || !contexts.has(context)
-                || (upstreamModel && context !== contextCeiling) || (!upstreamModel && !preset)) {
+                || (!upstreamModel && !preset)) {
               job.res.writeHead(400, { "Content-Type": "application/json" });
               job.res.end(JSON.stringify({ error: { message: "Unsupported context window for this model backend." } }));
               upstream.destroy();

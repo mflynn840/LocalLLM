@@ -16,6 +16,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp.utilities.types import Image
 from pydantic import BaseModel
 
 
@@ -25,6 +26,12 @@ REVISION_LENGTH = 12
 MAX_SEARCH_FILES = 10_000
 MAX_BULK_FILES = 50
 MAX_BULK_INPUT_BYTES = 20_000_000
+MAX_IMAGE_BYTES = 16 * 1024 * 1024
+IMAGE_FORMATS = {
+    ".png": ("png", b"\x89PNG\r\n\x1a\n"),
+    ".jpg": ("jpeg", b"\xff\xd8\xff"),
+    ".jpeg": ("jpeg", b"\xff\xd8\xff"),
+}
 WORKSPACE_ROOT = Path(os.environ.get("OPENHANDS_WORKSPACE_PATH", "/projects"))
 ALLOWED_ROOTS = (Path("/projects"), WORKSPACE_ROOT)
 SENSITIVE_NAMES = {".env", ".npmrc", "id_rsa", "id_ed25519", "credentials.json"}
@@ -201,6 +208,38 @@ def read_file_lines(path: str, start_line: int = 1, max_lines: int = 120) -> str
         f"path: {target}\nrevision: {digest[:REVISION_LENGTH]}\nsha256: {digest}\n"
         f"total_lines: {len(lines)}\nshowing: {start_line}-{end_line}\n{numbered}"
     )
+
+
+@server.tool()
+def view_image(path: str) -> Image:
+    """Open a PNG or JPEG image inside the configured workspace for visual review.
+
+    Returns image content to the agent (not a file path or textual description),
+    so a vision-capable model can inspect renders and screenshots. Paths may be
+    workspace-relative or absolute under the configured workspace root.
+    """
+    target = resolve_allowed_path(path)
+    if not target.is_file():
+        raise ValueError(f"Not an existing regular image file: {target}")
+    image_format = IMAGE_FORMATS.get(target.suffix.lower())
+    if image_format is None:
+        raise ValueError("Only PNG and JPEG images can be viewed.")
+    size = target.stat().st_size
+    if size <= 0:
+        raise ValueError("Image file is empty.")
+    if size > MAX_IMAGE_BYTES:
+        raise ValueError(
+            f"Image is larger than the {MAX_IMAGE_BYTES}-byte viewing limit; "
+            "resize or compress it before viewing."
+        )
+    with target.open("rb") as stream:
+        data = stream.read(MAX_IMAGE_BYTES + 1)
+    if len(data) > MAX_IMAGE_BYTES:
+        raise ValueError("Image changed while it was being read and exceeded the viewing limit.")
+    format_name, signature = image_format
+    if not data.startswith(signature):
+        raise ValueError(f"File does not contain a valid {format_name.upper()} signature.")
+    return Image(data=data, format=format_name)
 
 
 @server.tool()

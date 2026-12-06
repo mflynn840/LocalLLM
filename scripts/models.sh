@@ -190,7 +190,7 @@ download_catalog_model() {
         return 2
     fi
     if [[ "$alias" == "qwen4-35b-a3b-heretic" && "$quant" == "Q4_K_M" ]]; then
-        pattern="Qwen4-35B-A3B-heretic-Q4_K_M.gguf"
+        pattern="Qwen4-35B-A3B-heretic-Q4_K_M.gguf,mmproj-Qwen4-35B-A3B-heretic-BF16.gguf"
     elif [[ "$alias" == "qwen4-35b-a3b-heretic" && "$quant" == "IQ4_XS" ]]; then
         pattern="Qwen4-35B-A3B-heretic-IQ4_XS.gguf,mmproj-Qwen4-35B-A3B-heretic-BF16.gguf"
     elif [[ -n "$include_pattern" ]]; then

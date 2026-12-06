@@ -1,12 +1,14 @@
 import { request } from "node:http";
 import { createConnection } from "node:net";
 import { readFileSync } from "node:fs";
+import { isAbsolute, relative, resolve, sep } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { handleModelManager } from "./model-manager.mjs";
+import { modelContextSteps } from "./local-model-context.mjs";
 
 const socketPath = "/run/openhands-host/terminal.sock";
 const cookie = "openhands_terminal";
 const maxBody = 8 * 1024 * 1024;
-const contextSteps = [8192, 16384, 32768, 65536, 100000, 131072, 262144];
 const reasoningEfforts = new Set(["none", "minimal", "low", "medium", "high", "xhigh", "max"]);
 
 function responds() {
@@ -70,6 +72,26 @@ function initialMessageText(payload) {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
   return content.map((part) => typeof part === "string" ? part : (part?.text || "")).join("\n");
+}
+
+function wslWorkspace(requested) {
+  const configuredHostRoot = process.env.OPENHANDS_HOST_WORKSPACE_PATH || process.env.OPENHANDS_WORKSPACE_PATH || "/projects";
+  const hostRoot = resolve(isAbsolute(configuredHostRoot) ? configuredHostRoot : "/projects");
+  const containerRootValue = process.env.OPENHANDS_WORKSPACE_PATH || "/projects";
+  const containerRoot = resolve(isAbsolute(containerRootValue) ? containerRootValue : "/projects");
+  if (typeof requested !== "string" || !isAbsolute(requested)) return hostRoot;
+
+  const candidate = resolve(requested);
+  const isWithin = (root, value) => {
+    const pathFromRoot = relative(root, value);
+    return pathFromRoot === "" || (!isAbsolute(pathFromRoot) && pathFromRoot !== ".." && !pathFromRoot.startsWith(`..${sep}`));
+  };
+  if (isWithin(containerRoot, candidate)) return resolve(hostRoot, relative(containerRoot, candidate));
+  if (isWithin(hostRoot, candidate)) return candidate;
+  // OpenHands creates a private container-only directory when the UI has no
+  // workspace selected. A WSL conversation must use the mounted owner workspace.
+  if (candidate === "/home/openhands" || candidate.startsWith("/home/openhands/")) return hostRoot;
+  return candidate;
 }
 
 function inferredSshHost(payload) {
@@ -156,11 +178,7 @@ function applyModelSelection(payload, alias, quant, context, effort) {
   if (!entry) throw new Error("The selected model is not in the LocalLLM catalog.");
   quant ||= entry.defaultQuant;
   if (!entry.quants.includes(quant)) throw new Error("The selected quantization is not available for this model.");
-  const serverContext = Math.max(8192, Number.parseInt(process.env.CONTEXT_SIZE || "100000", 10));
-  const contextLimit = Math.min(serverContext, Math.max(8192,
-    Number.parseInt(process.env.OPENHANDS_MODEL_CONTEXT_MAX || String(serverContext), 10)));
-  const contexts = contextSteps.filter((value) => value <= contextLimit);
-  if (contextLimit > 0 && !contexts.includes(contextLimit)) contexts.push(contextLimit);
+  const contexts = modelContextSteps(alias);
   const size = Number(context);
   if (!Number.isInteger(size) || !contexts.includes(size)) throw new Error("The selected context size is not available in this LocalLLM setup.");
   settings.llm.model = `litellm_proxy/openhands-${alias}-q${quant}-ctx${size}`;
@@ -168,7 +186,19 @@ function applyModelSelection(payload, alias, quant, context, effort) {
   settings.llm.max_input_tokens = size;
   settings.llm.timeout = Math.max(500, Number.parseInt(process.env.OPENHANDS_LLM_TIMEOUT || "500", 10));
   settings.llm.stream_idle_timeout = settings.llm.timeout;
-  if (effort && reasoningEfforts.has(effort)) settings.llm.reasoning_effort = effort;
+  if (alias === "qwen4-35b-a3b-heretic") {
+    settings.llm.capability_overrides = {
+      ...(settings.llm.capability_overrides || {}),
+      supports_vision: true,
+    };
+  }
+  if (effort && reasoningEfforts.has(effort)) {
+    settings.llm.reasoning_effort = effort;
+    settings.llm.capability_overrides = {
+      ...(settings.llm.capability_overrides || {}),
+      supports_reasoning_effort: true,
+    };
+  }
 }
 
 async function launchConversation(req, res, backend) {
@@ -207,6 +237,13 @@ async function launchConversation(req, res, backend) {
     payload.worktree = false;
     payload.worktree_options = null;
     payload.conversation_runtime = "local";
+    const workspace = payload.workspace && typeof payload.workspace === "object" && !Array.isArray(payload.workspace)
+      ? payload.workspace
+      : {};
+    payload.workspace = {
+      ...workspace,
+      working_dir: wslWorkspace(workspace.working_dir),
+    };
   }
   const model = cookieValue(req, "openhands_model");
   const quant = cookieValue(req, "openhands_quant");
@@ -240,8 +277,142 @@ async function launchConversation(req, res, backend) {
   upstream.end(body);
 }
 
+function readJsonRequest(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let bytes = 0;
+    req.on("data", (chunk) => {
+      bytes += chunk.length;
+      if (bytes > 16 * 1024) {
+        reject(Object.assign(new Error("Request is too large."), { statusCode: 413 }));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString("utf8"))); }
+      catch { reject(Object.assign(new Error("Invalid context update request."), { statusCode: 400 })); }
+    });
+    req.on("error", reject);
+  });
+}
+
+function requestBackendJson(backend, path, method, payload, sessionApiKey) {
+  return new Promise((resolve, reject) => {
+    const body = payload === undefined ? null : Buffer.from(JSON.stringify(payload));
+    const headers = { "X-Session-API-Key": sessionApiKey };
+    if (body) {
+      headers["Content-Type"] = "application/json";
+      headers["Content-Length"] = body.length;
+    }
+    const upstream = request(new URL(path, backend), { method, headers }, (response) => {
+      const chunks = [];
+      response.on("data", (chunk) => chunks.push(chunk));
+      response.on("end", () => {
+        let result = {};
+        try { result = JSON.parse(Buffer.concat(chunks).toString("utf8")); }
+        catch { /* preserve a useful status when upstream returns non-JSON */ }
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          reject(Object.assign(
+            new Error(result.detail || `Agent server request failed (${response.statusCode}).`),
+            { statusCode: response.statusCode },
+          ));
+          return;
+        }
+        resolve(result);
+      });
+    });
+    upstream.once("error", reject);
+    upstream.end(body || undefined);
+  });
+}
+
+function currentLocalVariant(model) {
+  if (typeof model !== "string") return null;
+  let rows;
+  try {
+    rows = readFileSync(process.env.OPENHANDS_MODEL_CATALOG_PATH || "/opt/local-models/models.tsv", "utf8")
+      .split(/\r?\n/).filter((line) => line && !line.startsWith("#"));
+  } catch { return null; }
+  for (const row of rows) {
+    const fields = row.split("|");
+    const alias = fields[0];
+    const quants = fields[5] ? fields[5].split(",") : [fields[4]];
+    for (const quant of quants) {
+      const prefix = `litellm_proxy/openhands-${alias}-q${quant}-ctx`;
+      const size = model.startsWith(prefix) ? model.slice(prefix.length) : "";
+      if (/^\d+$/.test(size)) return { alias, quant };
+    }
+  }
+  return null;
+}
+
+async function applyActiveContext(req, res, backend) {
+  const sessionApiKey = process.env.LOCAL_BACKEND_API_KEY || process.env.SESSION_API_KEY || "";
+  if (!sessionApiKey || req.headers["x-session-api-key"] !== sessionApiKey) {
+    json(res, 401, { detail: "A valid local session key is required." });
+    return;
+  }
+  try {
+    const payload = await readJsonRequest(req);
+    const conversationId = payload?.conversation_id;
+    if (typeof conversationId !== "string" ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(conversationId)) {
+      throw Object.assign(new Error("A valid conversation ID is required."), { statusCode: 400 });
+    }
+    const size = Number(payload.context);
+    const conversation = await requestBackendJson(
+      backend, `/api/conversations/${conversationId}`, "GET", undefined, sessionApiKey,
+    );
+    const llm = conversation?.agent?.llm;
+    const variant = currentLocalVariant(llm?.model);
+    if (!llm || !variant) {
+      throw Object.assign(new Error("This conversation is not using a selectable LocalLLM model."), { statusCode: 400 });
+    }
+    if (!Number.isInteger(size) || !modelContextSteps(variant.alias).includes(size)) {
+      throw Object.assign(new Error("The selected context size is not available for this LocalLLM model."), { statusCode: 400 });
+    }
+    llm.model = `litellm_proxy/openhands-${variant.alias}-q${variant.quant}-ctx${size}`;
+    llm.max_input_tokens = size;
+    if (process.env.LLM_BASE_URL) llm.base_url = process.env.LLM_BASE_URL;
+    if (process.env.LLM_API_KEY) llm.api_key = process.env.LLM_API_KEY;
+    llm.timeout = Math.max(500, Number.parseInt(process.env.OPENHANDS_LLM_TIMEOUT || "500", 10));
+    llm.stream_idle_timeout = llm.timeout;
+    if (variant.alias === "qwen4-35b-a3b-heretic") {
+      llm.capability_overrides = { ...(llm.capability_overrides || {}), supports_vision: true };
+    }
+    await requestBackendJson(
+      backend, `/api/conversations/${conversationId}/switch_llm`, "POST", { llm }, sessionApiKey,
+    );
+    let appliedLlm;
+    for (const waitMs of [0, 100, 250, 500]) {
+      if (waitMs) await delay(waitMs);
+      const appliedConversation = await requestBackendJson(
+        backend, `/api/conversations/${conversationId}`, "GET", undefined, sessionApiKey,
+      );
+      appliedLlm = appliedConversation?.agent?.llm;
+      if (appliedLlm?.max_input_tokens === size && appliedLlm?.model === llm.model) break;
+    }
+    if (appliedLlm?.max_input_tokens !== size || appliedLlm?.model !== llm.model) {
+      throw Object.assign(
+        new Error("OpenHands accepted the context change but did not report it as active."),
+        { statusCode: 502 },
+      );
+    }
+    json(res, 200, { applied: true, model: llm.model, context: size });
+  } catch (error) {
+    json(res, error.statusCode || 500, { detail: error.message || "Could not update the conversation context." });
+  }
+}
+
 export function handleExecutionMode(req, res, backend) {
   const path = (req.url ?? "/").split("?", 1)[0].replace(/^\/canvas(?=\/)/, "");
+  if (req.method === "POST" && path === "/local-models/active-context") {
+    const agentBackend = backend || `http://127.0.0.1:${process.env.AGENT_SERVER_PORT || "18000"}`;
+    applyActiveContext(req, res, agentBackend);
+    return true;
+  }
   if (handleModelManager(req, res, path)) return true;
   if (req.method === "GET" && path === "/local-execution/status") {
     responds().then((available) => json(res, 200, { available }));

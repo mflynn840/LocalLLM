@@ -17,6 +17,40 @@ mcp = load_repo_module(
 
 
 class MCPConfigurationTests(unittest.TestCase):
+    def test_lazy_tool_reindexes_before_registering_stdio_server(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            binary = root / "lazy-tool"
+            config = root / "lazy-tool.yaml"
+            binary.touch()
+            config.touch()
+            with patch.object(mcp, "LAZY_TOOL_BIN", binary), patch.object(mcp, "LAZY_TOOL_CONFIG", config), \
+                 patch.object(mcp.subprocess, "run") as run, patch.object(mcp, "save_optional_server") as save:
+                mcp.configure_lazy_tools()
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args[0], [str(binary), "reindex"])
+        self.assertEqual(run.call_args.kwargs["env"]["LAZY_TOOL_CONFIG"], str(config))
+        self.assertEqual(run.call_args.kwargs["timeout"], 300)
+        self.assertEqual(save.call_args.args[0], "lazy-tools")
+        server = save.call_args.args[1]
+        self.assertEqual(server["command"], str(binary))
+        self.assertEqual(server["args"], ["serve"])
+        self.assertEqual(server["env"]["LAZY_TOOL_CONFIG"], str(config))
+        self.assertTrue(server["enabled"])
+
+    def test_lazy_tool_reindex_failure_disables_server_without_leaking_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            binary = root / "lazy-tool"
+            config = root / "lazy-tool.yaml"
+            binary.touch()
+            config.touch()
+            error = mcp.subprocess.CalledProcessError(1, [str(binary), "reindex"], stderr="secret-token")
+            with patch.object(mcp, "LAZY_TOOL_BIN", binary), patch.object(mcp, "LAZY_TOOL_CONFIG", config), \
+                 patch.object(mcp.subprocess, "run", side_effect=error), patch.object(mcp, "persist_server") as persist:
+                mcp.configure_lazy_tools()
+        self.assertFalse(persist.call_args.args[1]["enabled"])
+
     def test_optional_failure_disables_existing_server_and_continues(self):
         with patch.object(mcp, "save_server", side_effect=mcp.MCPUnavailable("offline")), \
              patch.object(mcp, "persist_server") as disable:
@@ -187,7 +221,20 @@ class MCPConfigurationTests(unittest.TestCase):
         self.assertEqual(loaded[0]["server"]["args"], ["--flag"])
         self.assertEqual(loaded[0]["server"]["description"], "pkg@1")
 
-    def test_configure_respects_search_serena_and_installed_playwright_options(self):
+    def test_installed_manifest_ignores_legacy_npm_playwright_entry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest = root / "manifest.json"
+            manifest.write_text(json.dumps([{
+                "id": "npm-playwright-mcp",
+                "package": "@playwright/mcp",
+                "command": str(root / "removed" / "playwright-mcp"),
+                "args": [],
+            }]))
+            with patch.object(mcp, "MCP_MANIFEST", manifest), patch.object(mcp, "NPM_BIN_DIR", root):
+                self.assertEqual(mcp.load_installed_servers(), [])
+
+    def test_configure_uses_vendored_playwright_and_respects_search_and_serena(self):
         installed = [
             {"id": "npm-playwright-mcp", "server": {"args": ["serve"], "transport": "stdio"}},
             {"id": "example", "server": {"args": ["run"], "transport": "stdio"}},
@@ -195,18 +242,58 @@ class MCPConfigurationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.object(mcp, "load_installed_servers", return_value=installed), \
              patch.object(mcp, "PYTHON_BIN_DIR", Path(tmp)), patch.dict(os.environ, {"OPENHANDS_WEB_SEARCH_MCP_ENABLED": "false"}), \
              patch.object(mcp, "save_server") as save, patch.object(mcp, "save_optional_server") as optional, \
-             patch.object(mcp, "set_enabled") as set_enabled, patch.object(mcp, "configure_stack_addons"):
+             patch.object(mcp, "set_enabled") as set_enabled, patch.object(mcp, "configure_stack_addons"), \
+             patch.object(mcp, "configure_lazy_tools") as lazy_tools:
             mcp.configure()
+        lazy_tools.assert_called_once_with()
         self.assertTrue(any(call.args[0] == "local-memory" for call in save.call_args_list))
         self.assertTrue(any(call.args[0] == "local-file-edit" for call in save.call_args_list))
+        filesystem = next(call.args[1] for call in save.call_args_list
+                         if call.args[0] == "local-filesystem")
+        self.assertEqual(filesystem["command"], "node")
+        self.assertEqual(filesystem["args"], ["/opt/agent-canvas/filesystem-mcp/dist/index.js", "--confine-roots", "/projects"])
+        self.assertEqual(filesystem["transport"], "stdio")
+        self.assertTrue(filesystem["enabled"])
+        self.assertTrue(any(call.args[0] == "local-blender" for call in save.call_args_list))
+        self.assertTrue(any(call.args[0] == "upstream-blender" for call in save.call_args_list))
+        self.assertTrue(any(call.args[0] == "local-3mf-maker" for call in save.call_args_list))
         self.assertTrue(any(call.args[0] == "local-repo-context" for call in save.call_args_list))
-        self.assertTrue(any(call.args[0] == "context7" for call in save.call_args_list))
+        unity_mcp = next(call.args[1] for call in save.call_args_list
+                         if call.args[0] == "unity-mcp")
+        self.assertEqual(unity_mcp["url"], "http://unity-mcp:8080/mcp")
+        self.assertEqual(unity_mcp["transport"], "streamable-http")
+        self.assertEqual(unity_mcp["timeout"], 600000)
+        unity_resources = next(call.args[1] for call in save.call_args_list
+                               if call.args[0] == "unity-mcp-resources")
+        self.assertEqual(unity_resources["command"], "/usr/local/bin/python")
+        self.assertEqual(unity_resources["args"], ["/opt/agent-canvas/unity_mcp_resources.py"])
+        self.assertEqual(unity_resources["transport"], "stdio")
+        self.assertTrue(unity_resources["enabled"])
+        upstream_blender = next(call.args[1] for call in save.call_args_list
+                                if call.args[0] == "upstream-blender")
+        self.assertEqual(upstream_blender["command"], "/opt/mcp-for-blender/venv/bin/python")
+        self.assertEqual(upstream_blender["args"], ["/opt/agent-canvas/upstream_blender_launcher.py"])
+        self.assertEqual(upstream_blender["env"]["DISABLE_TELEMETRY"], "true")
+        self.assertEqual(upstream_blender["env"]["BLENDERMCP_ADDONS_DIR"],
+                         "/opt/mcp-for-blender/upstream/src/blender_mcp/bundled")
+        self.assertTrue(any(call.args[0] == "context7" for call in optional.call_args_list))
+        context7 = next(call.args[1] for call in optional.call_args_list if call.args[0] == "context7")
+        self.assertEqual(context7["transport"], "stdio")
+        self.assertEqual(context7["command"], "node")
+        self.assertEqual(context7["args"][0], "/opt/agent-canvas/context7-mcp/server/dist/index.mjs")
+        self.assertEqual(context7["env"]["OTEL_SDK_DISABLED"], "true")
+        playwright = next(call.args[1] for call in save.call_args_list
+                          if call.args[0] == "npm-playwright-mcp")
+        self.assertEqual(playwright["command"], "node")
+        self.assertEqual(playwright["args"], [
+            "/opt/agent-canvas/playwright-mcp/cli.js", "--config",
+            "/opt/agent-canvas/playwright-mcp.json", "--headless",
+        ])
+        self.assertEqual(playwright["transport"], "stdio")
+        self.assertEqual(playwright["timeout"], 120000)
         set_enabled.assert_any_call("local-web-search", False)
         set_enabled.assert_any_call("serena", False)
-        self.assertIn(
-            ["serve", "--config", "/opt/agent-canvas/playwright-mcp.json", "--headless"],
-            [call.args[1]["args"] for call in optional.call_args_list],
-        )
+        self.assertFalse(any(call.args[0] == "npm-playwright-mcp" for call in optional.call_args_list))
         self.assertIn(["run"], [call.args[1]["args"] for call in optional.call_args_list])
 
     def test_configure_runs_with_search_and_serena_enabled(self):
@@ -218,7 +305,8 @@ class MCPConfigurationTests(unittest.TestCase):
                  patch.object(mcp, "PYTHON_BIN_DIR", root), patch.dict(os.environ, {"OPENHANDS_WEB_SEARCH_MCP_ENABLED": "yes"}), \
                  patch.object(mcp, "ensure_serena_python_project") as prepare, \
                  patch.object(mcp, "save_server") as save, patch.object(mcp, "save_optional_server") as optional, \
-                 patch.object(mcp, "set_enabled"), patch.object(mcp, "configure_stack_addons"):
+                 patch.object(mcp, "set_enabled"), patch.object(mcp, "configure_stack_addons"), \
+                 patch.object(mcp, "configure_lazy_tools"):
                 mcp.configure()
         prepare.assert_called_once_with(serena)
         self.assertTrue(any(call.args[0] == "serena" for call in save.call_args_list))

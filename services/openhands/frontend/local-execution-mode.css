@@ -54,19 +54,31 @@
   color: #f4f4f5;
   font: 500 13px/1.4 system-ui, sans-serif;
 }
+.local-effort-picker {
+  position: relative;
+  display: inline-flex;
+  z-index: 70;
+  color: #f4f4f5;
+  font: 500 13px/1.4 system-ui, sans-serif;
+}
+.local-effort-picker[hidden] { display: none; }
 .local-model-picker summary,
 .local-model-menu,
 .local-context-picker summary,
-.local-context-menu {
+.local-context-menu,
+.local-effort-picker summary,
+.local-effort-menu {
   border: 1px solid #52525b;
   border-radius: 10px;
   background: #27272a;
   box-shadow: 0 4px 20px #0004;
 }
 .local-model-picker summary,
-.local-context-picker summary { cursor: pointer; padding: 6px 10px; }
+.local-context-picker summary,
+.local-effort-picker summary { cursor: pointer; padding: 6px 10px; }
 .local-model-picker summary::-webkit-details-marker,
-.local-context-picker summary::-webkit-details-marker { display: none; }
+.local-context-picker summary::-webkit-details-marker,
+.local-effort-picker summary::-webkit-details-marker { display: none; }
 .local-model-menu {
   position: absolute;
   left: 0;
@@ -81,6 +93,13 @@
   left: 0;
   bottom: calc(100% + 8px);
   width: min(230px, calc(100vw - 2rem));
+  padding: 12px;
+}
+.local-effort-menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  width: min(280px, calc(100vw - 2rem));
   padding: 12px;
 }
 .local-model-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
@@ -131,6 +150,11 @@
   color: #f4f4f5;
   padding: 6px 8px;
 }
+.local-context-menu [role=status] { margin: 8px 0 0; color: #d4d4d8; font-size: 12px; }
+.local-effort-menu label { display: block; margin-bottom: 6px; }
+.local-effort-menu output { display: block; margin-bottom: 5px; color: #f4f4f5; font-weight: 650; }
+.local-effort-menu input[type="range"] { display: block; width: 100%; accent-color: #93c5fd; cursor: pointer; }
+.local-effort-menu p { margin: 8px 0 0; color: #d4d4d8; font-size: 12px; }
 .local-model-help,
 .local-model-menu [role=status] { color: #d4d4d8; font-size: 12px; margin: 8px 0 0; }
 @media (max-width: 600px) {

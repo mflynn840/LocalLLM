@@ -1,0 +1,4 @@
+FROM local-ai-strata:qwen4-heretic
+COPY scripts/backend/patch-strata-qwen4-vision.py /tmp/patch-strata-qwen4-vision.py
+RUN /opt/strata/terminal/python/bin/python3 /tmp/patch-strata-qwen4-vision.py /opt/strata/terminal/setup.py \
+    && rm /tmp/patch-strata-qwen4-vision.py

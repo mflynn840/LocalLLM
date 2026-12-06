@@ -10,6 +10,7 @@ from typing import Iterable
 STOP_WORDS = frozenset("""a an and are as at be before between by can could do does for from how i in into is it its me my of on or our please should the their them then this to use using we what when where which with would you your""".split())
 ALWAYS_AVAILABLE = ("verification-before-completion",)
 CORE_MCP_SERVERS = frozenset({"local-file-edit", "local-repo-context"})
+CAD_MCP_SERVERS = frozenset({"local-blender", "upstream-blender", "local-3mf-maker", "local-orcaslicer"})
 
 
 def _terms(value: str) -> set[str]:
@@ -61,18 +62,27 @@ def select_mcp_servers(config: dict, query: str, skill_names: Iterable[str], tag
                   or (terms & {"latest", "current", "up-to-date"} and terms & {"library", "package", "framework"}))
     if terms & {"remember", "memory", "recall", "checkpoint", "resume"} or tags.get("usememory") == "1":
         selected.add("local-memory")
+    if terms & {"file", "files", "filesystem", "directory", "directories", "folder", "folders"}:
+        selected.add("local-filesystem")
     if (not docs_query and terms & {"web", "internet", "online", "research", "latest", "current", "browse", "search", "source"}) \
             or skills & {"technical-research", "literature-review", "technical-research"}:
         selected.add("local-web-search")
     if docs_query or "context7" in terms:
         selected.add("context7")
+    capability_discovery = (
+        terms & {"discover", "find", "locate", "search"}
+        and terms & {"tool", "tools", "mcp", "capability", "capabilities", "catalog"}
+    )
+    if "lazy-tool" in terms or capability_discovery:
+        selected.add("lazy-tools")
     if terms & {"browser", "playwright", "frontend", "website", "webpage", "screenshot", "visual", "ui"} \
             or skills & {"frontend-visual-testing", "accessibility-testing", "visual-verification"}:
         selected.add("npm-playwright-mcp")
     if terms & {"serena", "references", "callers", "implementations", "hierarchy", "rename", "refactor"} \
             or skills & {"architecture-design", "refactoring", "dependency-analysis"}:
         selected.add("serena")
-    if tags.get("browserextension") == "1":
+    if (tags.get("browserextension") == "1" or "browsermcp" in terms
+            or {"browser", "extension"} <= terms):
         selected.add("npm-browsermcp-mcp")
     if "github" in terms or "github-workflows" in skills:
         selected.add("github")
@@ -86,8 +96,19 @@ def select_mcp_servers(config: dict, query: str, skill_names: Iterable[str], tag
         selected.add("npm-wonderwhy-er-desktop-commander")
     if terms & {"postgres", "database", "sql", "query", "schema"}:
         selected.update(name for name in ("postgres", "database") if name in config)
-    if tags.get("sshhost"):
+    if tags.get("sshhost") or terms & {"ssh", "ssh-host", "jetson"}:
         selected.add("ssh-hosts")
+    if (terms & {"unity", "unity3d", "unityeditor", "gameobject"}
+            or "unity-mcp-orchestrator" in skills or tags.get("unitymcp") == "1"):
+        selected.update(("unity-mcp", "unity-mcp-resources"))
+    cad_keywords = {"blender", "3mf", "stl", "mesh", "meshes", "cad", "gcode", "slicer", "orca",
+                    "orcaslicer", "filament", "printer", "print", "sculpt", "geometry", "mechanical",
+                    "porsche", "vehicle"}
+    modeling_terms = {"model", "modeling", "modelling", "render", "design", "refine", "improve", "build"}
+    if (terms & cad_keywords or ({"3d", "part", "object"} & terms and terms & modeling_terms)
+            or tags.get("cadtools") == "1"
+            or skills & {"3d-modeling", "cad-design", "mechanical-cad", "blender-modeling"}):
+        selected.update(CAD_MCP_SERVERS)
     return {name: server for name, server in config.items()
             if name in selected and (server.get("enabled", True) if isinstance(server, dict)
                                      else getattr(server, "enabled", True))}

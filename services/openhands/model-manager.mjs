@@ -2,18 +2,22 @@ import { access, readFile, readdir } from "node:fs/promises";
 import { request } from "node:http";
 import { join } from "node:path";
 import { URL } from "node:url";
+import { modelContextLimit, modelContextSteps } from "./local-model-context.mjs";
 
 const catalogPath = process.env.OPENHANDS_MODEL_CATALOG_PATH || "/opt/local-models/models.tsv";
 const modelsRoot = process.env.OPENHANDS_MODELS_ROOT || "/models";
 const serverUrl = process.env.OPENHANDS_MODEL_SERVER_URL || "http://llama-server:8080";
+const modelServerApiKey = process.env.OPENHANDS_MODEL_SERVER_API_KEY || process.env.LLAMA_API_KEY || "";
 const sessionKey = process.env.LOCAL_BACKEND_API_KEY || "";
-const serverContext = Math.max(8192, Number.parseInt(process.env.CONTEXT_SIZE || "100000", 10));
-const contextLimit = Math.min(serverContext, Math.max(8192,
-  Number.parseInt(process.env.OPENHANDS_MODEL_CONTEXT_MAX || String(serverContext), 10)));
+const preferredContext = Number.parseInt(process.env.OPENHANDS_DEFAULT_CONTEXT || "32768", 10);
 const defaultAlias = process.env.OPENHANDS_DEFAULT_MODEL_ALIAS || "";
-const contextSteps = [8192, 16384, 32768, 65536, 100000, 131072, 262144]
-  .filter((value) => value <= contextLimit);
-if (contextLimit > 0 && !contextSteps.includes(contextLimit)) contextSteps.push(contextLimit);
+const defaultContext = modelContextSteps(defaultAlias).includes(preferredContext)
+  ? preferredContext
+  : modelContextSteps(defaultAlias)[0];
+
+function modelServerAuthHeaders() {
+  return modelServerApiKey ? { Authorization: `Bearer ${modelServerApiKey}` } : {};
+}
 
 function sendJson(res, status, payload) {
   res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
@@ -30,7 +34,10 @@ function jsonRequest(path, method = "GET", payload = undefined) {
     const body = payload === undefined ? null : Buffer.from(JSON.stringify(payload));
     const upstream = request(new URL(path, serverUrl), {
       method,
-      headers: body ? { "Content-Type": "application/json", "Content-Length": body.length } : {},
+      headers: {
+        ...modelServerAuthHeaders(),
+        ...(body ? { "Content-Type": "application/json", "Content-Length": body.length } : {}),
+      },
     }, (response) => {
       const chunks = [];
       response.on("data", (chunk) => chunks.push(chunk));
@@ -86,7 +93,9 @@ async function listModels(res) {
     if (server.status >= 400) throw new Error(server.data?.error?.message || `Model router returned ${server.status}`);
     const rows = server.data?.data || [];
     const models = await Promise.all(catalog.map(async (entry) => {
-      const context = contextSteps.includes(16384) ? 16384 : contextSteps.at(-1);
+      const availableContexts = modelContextSteps(entry.alias);
+      const modelDefaultContext = availableContexts.includes(preferredContext) ? preferredContext : availableContexts[0];
+      const context = availableContexts.includes(modelDefaultContext) ? modelDefaultContext : availableContexts.at(-1);
       const files = await listGgufFiles(join(modelsRoot, entry.folder));
       const quantizations = await Promise.all(entry.quantizations.map(async (quant) => {
         const id = quantVariantId(entry.alias, quant, context);
@@ -111,9 +120,17 @@ async function listModels(res) {
         status: defaultQuant?.status || "not_downloaded",
         progress: defaultQuant?.progress || null,
         default_model_id: defaultQuant?.model_id || quantVariantId(entry.alias, entry.quant, context),
+        default_context: context,
+        context_limit: modelContextLimit(entry.alias),
       };
     }));
-    sendJson(res, 200, { models, context_limit: contextLimit, contexts: contextSteps, default_alias: defaultAlias });
+    sendJson(res, 200, {
+      models,
+      context_limit: modelContextLimit(""),
+      contexts: modelContextSteps(""),
+      default_context: defaultContext,
+      default_alias: defaultAlias,
+    });
   } catch (error) {
     sendJson(res, 503, { detail: `Model router unavailable: ${error.message}` });
   }
@@ -122,7 +139,11 @@ async function listModels(res) {
 function proxyEventStream(req, res) {
   const upstream = request(new URL("/models/sse", serverUrl), {
     method: "GET",
-    headers: { Accept: "text/event-stream", "Cache-Control": "no-cache" },
+    headers: {
+      ...modelServerAuthHeaders(),
+      Accept: "text/event-stream",
+      "Cache-Control": "no-cache",
+    },
   }, (response) => {
     res.writeHead(response.statusCode || 502, {
       "Content-Type": "text/event-stream",
@@ -163,7 +184,8 @@ export function handleModelManager(req, res, path) {
         const entry = catalog.find((item) => item.alias === payload.alias);
         const quant = typeof payload.quant === "string" ? payload.quant : entry?.quant;
         const context = Number(payload.context);
-        if (!entry || !entry.quantizations.includes(quant) || !Number.isInteger(context) || !contextSteps.includes(context)) {
+        if (!entry || !entry.quantizations.includes(quant) || !Number.isInteger(context) ||
+            !modelContextSteps(entry.alias).includes(context)) {
           sendJson(res, 400, { detail: "Unknown model or unsupported context size." });
           return;
         }
@@ -187,12 +209,24 @@ export function handleModelManager(req, res, path) {
     Promise.all([
       jsonRequest(`/props?model=${encodeURIComponent(model)}`),
       jsonRequest(`/v1/models?model=${encodeURIComponent(model)}`),
-    ]).then(([props, modelList]) => {
+    ]).then(async ([props, modelList]) => {
       const metadata = modelList.data?.data?.[0]?.meta || {};
       const templateCaps = props.data?.chat_template_caps || {};
+      const effortLevels = [
+        templateCaps.reasoning_effort_levels,
+        metadata.reasoning_effort_levels,
+        metadata.chat_template_caps?.reasoning_effort_levels,
+        props.data?.reasoning_effort_levels,
+      ].find((levels) => Array.isArray(levels) && levels.length) || [];
+      const fallbackEfforts = model.startsWith("openhands-qwen4-35b-a3b-heretic-")
+        && new URL(serverUrl).hostname === "strata-server"
+        ? ["low", "medium", "high"]
+        : [];
+      const alias = (await readCatalog()).find((entry) => model.startsWith(`openhands-${entry.alias}-q`))?.alias || "";
       sendJson(res, 200, {
         context_train: metadata.n_ctx_train || props.data?.model_train_context || null,
-        reasoning_effort_levels: templateCaps.reasoning_effort_levels || [],
+        context_limit: modelContextLimit(alias),
+        reasoning_effort_levels: effortLevels.length ? effortLevels : fallbackEfforts,
       });
     }).catch((error) => sendJson(res, 503, { detail: `Could not inspect model capabilities: ${error.message}` }));
     return true;

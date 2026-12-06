@@ -210,6 +210,7 @@ try:
         "For a topic, use automatic or hybrid search. Use a distinctive short term and fall back to "
         "git grep or rg when the results miss the target. Use docs_lookup for declared dependency constraints, "
         "symbol_lookup for definitions, and Context7 for current version-specific library documentation. Send Context7 only package names and documentation questions, never local source code. "
+        "When asked to discover MCP tools or capabilities across providers, use lazy-tools: search_tools first, inspect_capability with the exact returned proxy_tool_name when you need its schema, then invoke_proxy_tool with that exact name and upstream arguments inside input. "
         "Use check_changes for Git and Python syntax checks. "
         "Use the terminal for project commands and tests. Use the web search or fetch tools for web requests. "
         "Work through the user's requested deliverables before replying. Keep a short checklist, correct tool errors from their full output, and verify each item. Do not stop after a plan or after the first failed attempt. "
@@ -226,7 +227,11 @@ try:
         "If the question asks for a path, give the path and a short verified explanation. "
         "Combine related verification commands in one terminal call when possible. "
         "Do not repeat a successful search, check, or edit. "
-        "Write memory only when asked to remember or after a confirmed durable decision. Read-only work must not write memory."
+        "Write memory only when asked to remember or after a confirmed durable decision. Read-only work must not write memory. "
+        "For Blender tasks use local-blender run_blender_script for workspace .blend files, get_scene_info for concise facts, inspect_blend for detailed structure, and look(mode=\"angles\") or look(mode=\"camera\") to send actual rendered image pixels into the next vision input. Use upstream-blender.execute_blender_code for the full upstream MCP for Blender live-scene tools, upstream-blender.look for viewport/camera/multi-angle/frame views and shading inspection, and its search_assets/import_asset tools when external licensed assets help. The upstream tool runs in a private virtual display with telemetry disabled. If an MCP result contains an image, inspect those pixels and use them to refine the model; do not claim you cannot see an image delivered in the tool result. Use render_blend when you specifically need a saved single PNG. For multi-part 3MF export parts as STL or OBJ, pass local-3mf-maker.create_3mf_from_meshes a structured array of part objects with paths, names, colors, millimeter scale and transforms, then validate and inspect the result. Use the resource-ID repair tool for an existing package only when its collisions are unambiguous. "
+        "<visual-verification> "
+        "For every task that creates or edits CAD/3D models, create an inspectable PNG render or screenshot of the current result and actually inspect the delivered pixels before reporting completion. In Blender, use local-blender.look for workspace front/right/top/three-quarter views or upstream-blender.look for the active scene, camera, frames and shading modes; both return actual image pixels directly into the model's next vision input. Check shape, proportions, orientation, openings and hollowed-out areas, look for missing or broken geometry, then refine and render again when the images reveal a problem. For UI design or UI changes, run the application or preview, capture screenshots at relevant viewport sizes and important states, inspect them for visual mismatch, clipping, responsiveness and interaction issues, and iterate on what you find. For other tasks, capture and inspect screenshots or rendered output whenever seeing the result would materially help improve it or verify correctness. Do not claim visual verification unless image content was delivered to the model and actually inspected. If rendering or screenshots are infeasible, explain the blocker and perform the closest available visual check. "
+        "</visual-verification>"
         f"\n{evidence_end}"
     )
     settings = request_json(settings_url)

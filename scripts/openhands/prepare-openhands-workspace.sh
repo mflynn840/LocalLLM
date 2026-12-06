@@ -56,6 +56,7 @@ env_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
 os.chmod(env_file, 0o600)
 PY
 
+host_uid="$(id -u)"
 host_gid="$(id -g)"
 if [[ "${OPENHANDS_WORKSPACE_GID:-$host_gid}" != "$host_gid" ]]; then
     echo "OPENHANDS_WORKSPACE_GID must match this user's primary group ID ($host_gid)." >&2
@@ -75,9 +76,8 @@ chmod 640 "$manifest"
 find "$workspace" -xdev \
     \( -type d \( -name .git -o -name .venv -o -name __pycache__ -o -name node_modules -o -name models -o -name runtime -o -name build \) \
        -o -type f \( -name .env -o -name '.env.*' -o -name '*.pyc' \) \) -prune -o \
-    \( -type f -o -type d \) -exec chgrp "$host_gid" {} + \
-    -type d -exec chmod g+rwx,g+s {} + -o \
-    -type f -exec chmod g+rw {} +
+    \( -uid "$host_uid" -type d -exec chgrp "$host_gid" {} + -exec chmod g+rwx,g+s {} + \) -o \
+    \( -uid "$host_uid" -type f -exec chgrp "$host_gid" {} + -exec chmod g+rw {} + \)
 
 if [[ -f "$ROOT/.env" ]]; then
     chmod 600 "$ROOT/.env"

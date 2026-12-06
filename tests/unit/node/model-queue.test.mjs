@@ -98,6 +98,8 @@ test("can adapt the queued model id for a single-model inference backend", async
   const queue = createModelQueueServer({
     upstreamBase: `http://127.0.0.1:${backendPort}`,
     upstreamModel: "qwen3.8-flash-next",
+    backendAlias: "qwen3.8-flash-next",
+    contextCeiling: 250000,
   });
   const queuePort = await listen(queue);
   t.after(async () => { await Promise.all([close(queue), close(backend)]); });
@@ -106,7 +108,8 @@ test("can adapt the queued model id for a single-model inference backend", async
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      model: "openhands-qwen3.8-flash-next-qIQ3_XXS-ctx120000",
+      model: "openhands-qwen3.8-flash-next-qIQ3_XXS-ctx16384",
+      local_context_size: 16384,
       messages: [{ role: "user", content: "Keep the prompt intact." }],
       stream: true,
     }),
@@ -114,6 +117,7 @@ test("can adapt the queued model id for a single-model inference backend", async
 
   assert.equal(response.status, 200);
   assert.equal(received.model, "qwen3.8-flash-next");
+  assert.equal("local_context_size" in received, false);
   assert.equal(received.messages[0].content, "Keep the prompt intact.");
   assert.equal(received.stream, true);
 });

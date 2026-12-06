@@ -18,6 +18,70 @@ def main():
     shutil.copy2(HERE / "local_execution.py", SITE / "agent_server/local_execution.py")
     shutil.copy2(HERE / "skill_selection.py", SITE / "agent_server/skill_selection.py")
 
+    # LiteLLM does not recognize our locally named Qwen4 Heretic route as a
+    # vision model. Add it to OpenHands' SDK-owned capability table so older
+    # conversations without per-launch capability overrides can still accept
+    # images, as well as newly launched conversations.
+    model_features = SITE / "sdk/llm/utils/model_features.py"
+    source = model_features.read_text()
+    capability_anchor = '_MODEL_CAPABILITIES: tuple[tuple[str, dict[str, bool | str]], ...] = (\n'
+    capability_entry = '    ("*qwen4-35b-a3b-heretic*", {"supports_vision": True}),\n'
+    if capability_entry not in source:
+        if capability_anchor not in source:
+            raise SystemExit("Unsupported OpenHands SDK model capability table layout")
+        source = source.replace(capability_anchor, capability_anchor + capability_entry, 1)
+        model_features.write_text(source)
+
+    # Some coding agents include a short human-readable label alongside a
+    # terminal command. The current TerminalAction schema forbids unknown
+    # fields, so that otherwise harmless label causes Pydantic to reject the
+    # entire command before it reaches the shell. Accept it explicitly; the
+    # terminal executor continues to execute only `command`.
+    terminal_definition = SITE / "tools/terminal/definition.py"
+    source = terminal_definition.read_text()
+    terminal_description = '''    description: str | None = Field(
+        default=None,
+        description=(
+            "Optional short description of the command's purpose. Accepted "
+            "for compatibility with agents that include a label; the "
+            "terminal executes only the command field."
+        ),
+    )
+'''
+    terminal_command_anchor = "    command: str = Field(\n"
+    if terminal_description not in source:
+        if terminal_command_anchor not in source:
+            raise SystemExit("Unsupported OpenHands TerminalAction schema layout")
+        source = source.replace(
+            terminal_command_anchor,
+            terminal_description + terminal_command_anchor,
+            1,
+        )
+        terminal_definition.write_text(source)
+
+    # Qwen occasionally emits an empty native tool-argument string when it
+    # wants to poll a still-running terminal command. TerminalAction explicitly
+    # defines command="" for that purpose, but the SDK currently JSON-decodes
+    # the empty string first and rejects it. Repair only that exact terminal
+    # case; malformed or empty arguments for every other tool remain errors.
+    agent = SITE / "sdk/agent/agent.py"
+    source = agent.read_text()
+    terminal_empty_args_patch = '''            raw_arguments = tool_call.arguments
+            if (
+                requested_tool_name in {"terminal", "TerminalTool"}
+                and not raw_arguments.strip()
+            ):
+                raw_arguments = '{"command": ""}'
+                tool_call = tool_call.model_copy(update={"arguments": raw_arguments})
+            arguments = parse_tool_call_arguments(raw_arguments)
+'''
+    agent_parse_anchor = "            arguments = parse_tool_call_arguments(tool_call.arguments)\n"
+    if terminal_empty_args_patch not in source:
+        if agent_parse_anchor not in source:
+            raise SystemExit("Unsupported OpenHands SDK tool-argument parser layout")
+        source = source.replace(agent_parse_anchor, terminal_empty_args_patch, 1)
+        agent.write_text(source)
+
     editor = SITE / "tools/file_editor/editor.py"
     source = editor.read_text()
     before = '''            # Preserve the original file's permission bits when it already exists.

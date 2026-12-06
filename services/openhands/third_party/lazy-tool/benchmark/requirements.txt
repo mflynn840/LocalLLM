@@ -1,0 +1,3 @@
+# Multi-provider agent + MCP client for benchmark harnesses
+# Groq (original), Anthropic (Claude), OpenAI (GPT-4)
+pydantic-ai-slim[groq,anthropic,openai,mcp]

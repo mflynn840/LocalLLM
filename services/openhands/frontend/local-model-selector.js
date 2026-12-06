@@ -7,21 +7,37 @@
     <div class="local-model-menu">
       <div class="local-model-heading"><strong>Model for new conversations</strong><button type="button" data-refresh aria-label="Refresh models">↻</button></div>
       <div class="local-model-list" role="list"></div>
-      <label data-effort-label hidden>Reasoning effort <select data-effort></select></label>
       <p data-model-status role="status" aria-live="polite"></p>
       <p class="local-model-help">A conversation keeps its selected model. The shared backend queues requests while it loads another model.</p>
     </div>`;
   const contextPicker = document.createElement("details");
   contextPicker.className = "local-context-picker";
   contextPicker.innerHTML = `
-    <summary aria-label="Select context window for new conversations">Context: loading…</summary>
-    <div class="local-context-menu"><label>Context window <select data-context disabled></select></label></div>`;
+    <summary aria-label="Select context window">Context: loading…</summary>
+    <div class="local-context-menu">
+      <label data-context-label>Default context for new conversations <select data-context disabled></select></label>
+      <p data-context-status role="status" aria-live="polite"></p>
+    </div>`;
+  const effortPicker = document.createElement("details");
+  effortPicker.className = "local-effort-picker";
+  effortPicker.hidden = true;
+  effortPicker.innerHTML = `
+    <summary aria-label="Reasoning effort for new conversations">Effort: Model default</summary>
+    <div class="local-effort-menu">
+      <label for="local-reasoning-effort">Reasoning effort</label>
+      <output data-effort-value>Model default</output>
+      <input id="local-reasoning-effort" data-effort type="range" min="0" max="0" step="1" value="0" aria-label="Reasoning effort level">
+      <p>Model default lets the selected model choose its effort. Available levels depend on model support.</p>
+    </div>`;
   const summary = picker.querySelector("summary");
   const contextSummary = contextPicker.querySelector("summary");
+  const contextLabel = contextPicker.querySelector("[data-context-label]");
+  const contextStatus = contextPicker.querySelector("[data-context-status]");
+  const effortSummary = effortPicker.querySelector("summary");
   const list = picker.querySelector(".local-model-list");
   const contextSelect = contextPicker.querySelector("[data-context]");
-  const effortLabel = picker.querySelector("[data-effort-label]");
-  const effortSelect = picker.querySelector("[data-effort]");
+  const effortSelect = effortPicker.querySelector("[data-effort]");
+  const effortValue = effortPicker.querySelector("[data-effort-value]");
   const status = picker.querySelector("[data-model-status]");
   let mountedComposer = null;
   const requestHeaders = () => {
@@ -29,35 +45,74 @@
     try { storedKey = JSON.parse(localStorage.getItem("openhands-agent-server-config") || "{}").sessionApiKey || ""; } catch { /* clean setup */ }
     return { "X-Session-API-Key": window.__AGENT_CANVAS_SESSION_API_KEY__ || storedKey };
   };
-  let contexts = [8192, 16384, 32768, 65536, 100000, 131072, 262144];
+  let contexts = [16384, 32768, 49152, 65536, 81920, 98304, 100000,
+    131072, 163840, 196608, 200000, 229376, 245760, 250000,
+    300000, 350000, 400000, 450000, 500000, 550000, 600000, 650000,
+    700000, 750000, 800000, 850000, 900000, 950000, 1000000];
   let models = [];
   let contextLimit = 16384;
+  let preferredContext = 32768;
   let selected = "";
   let selectedQuant = "";
+  let effortLevels = ["default"];
   let selectionVersion = 0;
   let lastRefresh = 0;
   let refreshPromise = null;
+  let mountedConversationId = null;
+  let activeContextSyncVersion = 0;
+  let activeContextApplyVersion = 0;
 
   const readCookie = (name) => {
     const item = document.cookie.split(";").map((part) => part.trim()).find((part) => part.startsWith(`${name}=`));
     if (!item) return "";
     try { return decodeURIComponent(item.slice(name.length + 1)); } catch { return ""; }
   };
+  function activeConversationId() {
+    const path = location.pathname.match(/\/conversations\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/|$)/i);
+    if (path) return path[1];
+    const query = new URLSearchParams(location.search).get("conversation_id");
+    return query && /^[0-9a-f-]{36}$/i.test(query) ? query : null;
+  }
   const setCookie = (name, value) => {
     const secure = location.protocol === "https:" ? "; Secure" : "";
     document.cookie = `${name}=${encodeURIComponent(value)}; Path=/; SameSite=Strict; Max-Age=2592000${secure}`;
   };
+  const allowedEfforts = new Set(["none", "minimal", "low", "medium", "high", "xhigh", "max"]);
+  const selectedEffort = () => effortLevels[Number(effortSelect.value)] || "default";
+  function updateEffortValue() {
+    const value = selectedEffort();
+    const label = value === "default" ? "Model default" : value[0].toUpperCase() + value.slice(1);
+    effortValue.textContent = label;
+    effortSummary.textContent = `Effort: ${label}`;
+    effortSummary.setAttribute("aria-label", `Reasoning effort for new conversations: ${label}`);
+    effortSelect.setAttribute("aria-valuetext", label);
+  }
+  function setEffortLevels(levels) {
+    const supported = [...new Set((Array.isArray(levels) ? levels : [])
+      .filter((value) => typeof value === "string")
+      .map((value) => value.trim().toLowerCase())
+      .filter((value) => allowedEfforts.has(value)))];
+    effortLevels = ["default", ...supported];
+    effortSelect.max = String(effortLevels.length - 1);
+    const saved = readCookie("openhands_effort");
+    const savedIndex = effortLevels.indexOf(saved);
+    effortSelect.value = String(savedIndex > 0 ? savedIndex : 0);
+    effortPicker.hidden = supported.length === 0;
+    updateEffortValue();
+  }
   const starterContexts = contexts.filter((value) => value <= contextLimit);
   contextSelect.replaceChildren(...starterContexts.map((value) => new Option(`${value.toLocaleString()} tokens`, String(value))));
   contextSelect.value = String(starterContexts.includes(Number(readCookie("openhands_context")))
-    ? Number(readCookie("openhands_context")) : starterContexts.at(-1));
+    ? Number(readCookie("openhands_context"))
+    : starterContexts.includes(preferredContext) ? preferredContext : starterContexts[0]);
   contextSelect.disabled = starterContexts.length === 0;
   contextSummary.textContent = `Context: ${Number(contextSelect.value || 0).toLocaleString()}`;
   const variant = (alias, quant, context) => `openhands-${alias}-q${quant}-ctx${context}`;
   const selectedModel = () => models.find((model) => model.alias === selected);
 
   async function apiRequest(path, options = {}) {
-    const response = await fetch(`${api}${path}`, {
+    const url = path.startsWith("/api/") ? path : `${api}${path}`;
+    const response = await fetch(url, {
       cache: "no-store", ...options,
       headers: { ...requestHeaders(), ...(options.headers || {}) },
     });
@@ -66,15 +121,93 @@
     return data;
   }
 
+  function updateContextScope() {
+    const current = activeConversationId();
+    const label = current ? "Context window for this conversation" : "Default context for new conversations";
+    contextLabel.firstChild.textContent = `${label} `;
+    contextSummary.setAttribute("aria-label", label);
+  }
+
+  async function syncActiveContext() {
+    const conversationId = activeConversationId();
+    const version = ++activeContextSyncVersion;
+    updateContextScope();
+    if (!conversationId) {
+      const saved = Number(readCookie("openhands_context"));
+      if ([...contextSelect.options].some((option) => Number(option.value) === saved)) {
+        contextSelect.value = String(saved);
+        contextSummary.textContent = `Context: ${saved.toLocaleString()}`;
+      }
+      contextStatus.textContent = "Saved for new conversations.";
+      return;
+    }
+    contextStatus.textContent = "Checking this conversation’s context…";
+    try {
+      const conversation = await apiRequest(`/api/conversations/${encodeURIComponent(conversationId)}`);
+      if (version !== activeContextSyncVersion || activeConversationId() !== conversationId) return;
+      const effective = Number(conversation.agent?.llm?.max_input_tokens);
+      if (!Number.isInteger(effective) || effective <= 0) {
+        contextStatus.textContent = "Could not read this conversation’s context limit.";
+        return;
+      }
+      const options = [...contextSelect.options].map((option) => Number(option.value));
+      if (!options.includes(effective)) {
+        contextSelect.add(new Option(`${effective.toLocaleString()} tokens`, String(effective)));
+        [...contextSelect.options]
+          .sort((a, b) => Number(a.value) - Number(b.value))
+          .forEach((option) => contextSelect.add(option));
+      }
+      contextSelect.value = String(effective);
+      contextSummary.textContent = `Context: ${effective.toLocaleString()}`;
+      contextStatus.textContent = `This conversation currently uses ${effective.toLocaleString()} tokens.`;
+    } catch (error) {
+      if (version !== activeContextSyncVersion) return;
+      contextStatus.textContent = `Could not read this conversation’s context: ${error.message}`;
+    }
+  }
+
+  async function applyContextToActiveConversation() {
+    const conversationId = activeConversationId();
+    if (!conversationId) {
+      contextStatus.textContent = "Saved for new conversations.";
+      return;
+    }
+    const version = ++activeContextApplyVersion;
+    const context = Number(contextSelect.value);
+    contextStatus.textContent = "Updating this conversation’s context…";
+    try {
+      const result = await apiRequest("/active-context", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conversation_id: conversationId, context }),
+      });
+      if (version !== activeContextApplyVersion || activeConversationId() !== conversationId) return;
+      const conversation = await apiRequest(`/api/conversations/${encodeURIComponent(conversationId)}`);
+      if (version !== activeContextApplyVersion || activeConversationId() !== conversationId) return;
+      const effective = Number(conversation.agent?.llm?.max_input_tokens);
+      if (effective !== Number(result.context)) {
+        throw new Error("OpenHands did not confirm the selected context as active.");
+      }
+      contextSelect.value = String(effective);
+      contextSummary.textContent = `Context: ${effective.toLocaleString()}`;
+      contextStatus.textContent = `This conversation is set to ${effective.toLocaleString()} tokens. Usage details refresh after its next model reply.`;
+    } catch (error) {
+      if (version !== activeContextApplyVersion) return;
+      contextStatus.textContent = `Saved for new conversations; this conversation was not updated: ${error.message}`;
+    }
+  }
+
   function saveSelection() {
     if (!selected) return;
     setCookie("openhands_model", selected);
     setCookie("openhands_quant", selectedQuant);
-    setCookie("openhands_context", contextSelect.value || "16384");
-    setCookie("openhands_effort", effortSelect.value === "default" ? "" : effortSelect.value);
+    setCookie("openhands_context", contextSelect.value || String(preferredContext));
+    const effort = selectedEffort();
+    setCookie("openhands_effort", effort === "default" ? "" : effort);
     const model = selectedModel();
     summary.textContent = `Model: ${model?.label || selected}${selectedQuant ? ` (${selectedQuant})` : ""}`;
     contextSummary.textContent = `Context: ${Number(contextSelect.value || 0).toLocaleString()}`;
+    updateEffortValue();
   }
 
   function selectModel(model, quant = model.quant) {
@@ -82,43 +215,46 @@
     selected = model.alias;
     selectedQuant = quant;
     renderModels();
-    const availableContexts = contexts.filter((value) => value <= contextLimit);
+    const modelLimit = Math.min(contextLimit, Number(model.context_limit) || contextLimit);
+    const availableContexts = contexts.filter((value) => value <= modelLimit);
     const savedContext = Number(readCookie("openhands_context"));
-    const defaultContext = availableContexts.includes(16384) ? 16384 : availableContexts.at(-1);
+    const defaultContext = availableContexts.includes(preferredContext) ? preferredContext : availableContexts[0];
     contextSelect.replaceChildren(...availableContexts.map((value) => new Option(`${value.toLocaleString()} tokens`, String(value))));
     contextSelect.value = availableContexts.includes(savedContext) ? String(savedContext) : String(defaultContext);
     contextSelect.disabled = availableContexts.length === 0;
     contextSummary.textContent = `Context: ${Number(contextSelect.value || 0).toLocaleString()}`;
-    effortLabel.hidden = true;
-    effortSelect.replaceChildren(new Option("Model default", "default"));
-    effortSelect.value = "default";
+    setEffortLevels([]);
     status.textContent = "Checking model capabilities…";
     const modelContext = model.default_context || defaultContext;
     const id = variant(model.alias, quant, modelContext);
     apiRequest(`/properties?model=${encodeURIComponent(id)}`).then((result) => {
       if (version !== selectionVersion) return;
-      const maxContext = Math.min(contextLimit, Number(result.context_train) || contextLimit);
+      const maxContext = Math.min(
+        modelLimit,
+        Number(result.context_limit) || modelLimit,
+        Number(result.context_train) || modelLimit,
+      );
       const options = contexts.filter((value) => value <= maxContext);
       if (modelContext <= maxContext && !options.includes(modelContext)) options.push(modelContext);
       contextSelect.replaceChildren(...options.sort((a, b) => a - b).map((value) => new Option(`${value.toLocaleString()} tokens`, String(value))));
       contextSelect.value = options.includes(savedContext) ? String(savedContext) : String(options.includes(defaultContext) ? defaultContext : options[0]);
       contextSelect.disabled = false;
-      const levels = (result.reasoning_effort_levels || []).filter((value) => ["none", "minimal", "low", "medium", "high", "xhigh", "max"].includes(value));
-      effortSelect.replaceChildren(new Option("Model default", "default"), ...levels.map((value) => new Option(value, value)));
-      const savedEffort = readCookie("openhands_effort");
-      effortSelect.value = levels.includes(savedEffort) ? savedEffort : "default";
-      effortLabel.hidden = levels.length === 0;
+      setEffortLevels(result.reasoning_effort_levels);
       status.textContent = "";
       saveSelection();
+      syncActiveContext();
     }).catch((error) => {
       if (version !== selectionVersion) return;
-      contextSelect.replaceChildren(...contexts.filter((value) => value >= 8192 && value <= Math.min(contextLimit, 16384)).map((value) => new Option(`${value.toLocaleString()} tokens`, String(value))));
-      contextSelect.value = String(Math.min(16384, contextLimit));
-      contextSelect.disabled = false;
-      effortLabel.hidden = true;
-      effortSelect.value = "default";
+      const fallbackContexts = contexts.filter((value) => value >= 16384 && value <= modelLimit);
+      contextSelect.replaceChildren(...fallbackContexts.map((value) => new Option(`${value.toLocaleString()} tokens`, String(value))));
+      const savedContext = Number(readCookie("openhands_context"));
+      contextSelect.value = String(fallbackContexts.includes(savedContext)
+        ? savedContext
+        : fallbackContexts.includes(preferredContext) ? preferredContext : fallbackContexts[0]);
+      setEffortLevels([]);
       status.textContent = `Could not inspect capabilities: ${error.message}`;
       saveSelection();
+      syncActiveContext();
     });
   }
 
@@ -264,13 +400,24 @@
       lastRefresh = Date.now();
       contextLimit = Number(result.context_limit) || 16384;
       contexts = result.contexts?.length ? result.contexts : contexts.filter((value) => value <= contextLimit);
+      preferredContext = Number(result.default_context) || 32768;
+      const initialContexts = contexts.filter((value) => value <= contextLimit);
+      contextSelect.replaceChildren(...initialContexts.map((value) => new Option(`${value.toLocaleString()} tokens`, String(value))));
+      const savedContext = Number(readCookie("openhands_context"));
+      contextSelect.value = String(initialContexts.includes(savedContext)
+        ? savedContext
+        : initialContexts.includes(preferredContext) ? preferredContext : initialContexts[0]);
+      contextSelect.disabled = initialContexts.length === 0;
+      contextSummary.textContent = `Context: ${Number(contextSelect.value || 0).toLocaleString()}`;
       renderModels();
       if (!selected) {
         const saved = readCookie("openhands_model");
         const savedQuant = readCookie("openhands_quant");
         const savedModel = models.find((model) => model.alias === saved);
+        const defaultModel = models.find((model) => model.alias === result.default_alias);
         const initial = [
           savedModel && { model: savedModel, choice: savedModel.quantizations?.find((item) => item.quant === savedQuant && item.downloaded) },
+          defaultModel && { model: defaultModel, choice: defaultModel.quantizations?.find((item) => item.quant === defaultModel.quant && item.downloaded) },
           ...models.map((model) => ({ model, choice: model.quantizations?.find((item) => item.quant === model.quant && item.downloaded) })),
           ...models.map((model) => ({ model, choice: model.quantizations?.find((item) => item.downloaded) })),
         ].find((item) => item?.choice);
@@ -282,13 +429,17 @@
         if (currentQuant?.downloaded) saveSelection();
       }
       if (!status.textContent.startsWith("Checking model")) status.textContent = "";
+      syncActiveContext();
     } catch (error) {
       status.textContent = error.message;
     } finally { refreshPromise = null; } })();
     return refreshPromise;
   }
 
-  contextSelect.addEventListener("change", saveSelection);
+  contextSelect.addEventListener("change", () => {
+    saveSelection();
+    applyContextToActiveConversation();
+  });
   effortSelect.addEventListener("change", saveSelection);
   picker.querySelector("[data-refresh]").addEventListener("click", () => refresh(true));
   picker.addEventListener("toggle", () => { if (picker.open) refresh(); });
@@ -298,10 +449,16 @@
   contextPicker.addEventListener("keydown", (event) => {
     if (event.key === "Escape") { contextPicker.open = false; contextSummary.focus(); }
   });
+  effortPicker.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") { effortPicker.open = false; effortSummary.focus(); }
+  });
   contextSelect.addEventListener("change", () => { saveSelection(); contextPicker.open = false; });
+  effortSelect.addEventListener("input", updateEffortValue);
+  effortSelect.addEventListener("change", () => { saveSelection(); effortPicker.open = false; });
   document.addEventListener("pointerdown", (event) => {
     if (!picker.contains(event.target)) picker.open = false;
     if (!contextPicker.contains(event.target)) contextPicker.open = false;
+    if (!effortPicker.contains(event.target)) effortPicker.open = false;
   });
 
   // The canvas renders a new composer when navigating between home and a
@@ -312,10 +469,17 @@
     const actions = profile?.closest('[data-testid="chat-input-actions"]')
       || profile?.parentElement?.parentElement;
     if (!actions) return;
-    if (mountedComposer !== actions || !actions.contains(picker) || !actions.contains(contextPicker)) {
+    const conversationId = activeConversationId();
+    if (conversationId !== mountedConversationId) {
+      mountedConversationId = conversationId;
+      updateContextScope();
+      if (conversationId) syncActiveContext();
+    }
+    if (mountedComposer !== actions || !actions.contains(picker) || !actions.contains(contextPicker) || !actions.contains(effortPicker)) {
       picker.remove();
       contextPicker.remove();
-      actions.append(picker, contextPicker);
+      effortPicker.remove();
+      actions.append(picker, effortPicker, contextPicker);
       mountedComposer = actions;
     }
   }

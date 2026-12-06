@@ -1,0 +1,46 @@
+app:
+  name: local-openhands-tools
+  environment: production
+
+server:
+  mcp:
+    transport: stdio
+    mode: search
+
+storage:
+  sqlite_path: /home/openhands/.openhands/lazy-tool/catalog.db
+  vector_path: /home/openhands/.openhands/lazy-tool/vector
+
+summary:
+  provider: noop
+  enabled: false
+
+embeddings:
+  provider: noop
+
+search:
+  lexical_only: true
+
+sources:
+  - id: local-memory
+    type: gateway
+    transport: http
+    url: http://memory-mcp:8000/mcp
+  - id: local-file-edit
+    type: gateway
+    transport: http
+    url: http://file-edit-mcp:8000/mcp
+  - id: local-repo-context
+    type: gateway
+    transport: http
+    url: http://repo-context-mcp:8000/mcp
+  - id: context7
+    type: server
+    transport: stdio
+    command: node
+    args:
+      - /opt/agent-canvas/context7-mcp/server/dist/index.mjs
+      - --transport
+      - stdio
+    env:
+      OTEL_SDK_DISABLED: "true"

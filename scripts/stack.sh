@@ -155,7 +155,7 @@ preload() {
     . "$ROOT/.env"
     set +a
     docker compose --env-file "$ROOT/.env" --profile cuda pull llama-server
-    if ! docker image inspect local-ai-strata:qwen4-heretic >/dev/null 2>&1; then
+    if ! docker image inspect local-ai-strata:qwen4-heretic-vision >/dev/null 2>&1; then
         bash "$ROOT/scripts/backend/build-strata-qwen4.sh"
     fi
     docker compose --env-file "$ROOT/.env" --profile basalt build basalt-server
@@ -413,7 +413,7 @@ up() {
             model_server_url="http://basalt-server:8080"
             MODEL_QUEUE_UPSTREAM_MODEL="$model"
         else
-            if ! docker image inspect local-ai-strata:qwen4-heretic >/dev/null 2>&1; then
+            if ! docker image inspect local-ai-strata:qwen4-heretic-vision >/dev/null 2>&1; then
                 bash "$ROOT/scripts/backend/build-strata-qwen4.sh"
             fi
             model_server_url="http://strata-server:8080"
@@ -444,6 +444,7 @@ up() {
         profiles+=(--profile openhands)
         services+=(openhands-llm-gateway openhands)
         bash "$ROOT/scripts/openhands/prepare-openhands-workspace.sh"
+        bash "$ROOT/scripts/openhands/setup-blender.sh"
     fi
     [[ "$backend" == "cuda" ]] && services+=(llama-server)
     [[ "$backend" == "basalt" ]] && services+=(basalt-server)
@@ -488,7 +489,7 @@ up() {
     if [[ "$agent" == "openhands" ]]; then
         echo "OpenHands sandbox: $sandbox_level"
         echo "OpenHands:   http://localhost:${OPENHANDS_PORT:-8000}/canvas"
-        echo "Memory, repository evidence, file-editing, and search MCPs are provisioned automatically."
+        echo "Memory, repository evidence, file-editing, Blender, 3MF, and search MCPs are provisioned automatically."
         echo "The Canvas model picker applies model, context, and reasoning settings to new conversations."
         if [[ "$OPENHANDS_HOST_TERMINAL_ENABLED" == "true" ]]; then
             echo "New conversations can switch between Docker and My PC (WSL) from the Canvas execution selector."

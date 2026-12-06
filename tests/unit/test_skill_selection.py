@@ -21,11 +21,36 @@ class SkillSelectionTests(unittest.TestCase):
         self.assertIn('serena', result)
 
     def test_explicit_provider_requests_survive_punctuation_and_disabled_remains_disabled(self):
-        config = {name: {'enabled': True} for name in ('serena', 'context7', 'npm-playwright-mcp')}
-        for query, expected in (('Use Serena.', 'serena'), ('Use Context7.', 'context7'), ('Use Playwright.', 'npm-playwright-mcp')):
+        config = {name: {'enabled': True} for name in ('serena', 'context7', 'npm-playwright-mcp', 'lazy-tools')}
+        for query, expected in (
+            ('Use Serena.', 'serena'), ('Use Context7.', 'context7'),
+            ('Use Playwright.', 'npm-playwright-mcp'), ('Use lazy-tool.', 'lazy-tools'),
+        ):
             self.assertIn(expected, selection.select_mcp_servers(config, query, []))
         config['serena']['enabled'] = False
         self.assertNotIn('serena', selection.select_mcp_servers(config, 'Use Serena.', []))
+
+    def test_capability_discovery_selects_lazy_tool_only_for_discovery_requests(self):
+        config = {name: {'enabled': True} for name in (
+            'local-file-edit', 'local-repo-context', 'lazy-tools')}
+        for query in ('Find available MCP tools', 'Search the tool catalog for a database capability'):
+            self.assertIn('lazy-tools', selection.select_mcp_servers(config, query, []))
+        self.assertNotIn('lazy-tools', selection.select_mcp_servers(config, 'Edit this Python file', []))
+        config['lazy-tools']['enabled'] = False
+        self.assertNotIn('lazy-tools', selection.select_mcp_servers(config, 'Use lazy-tool', []))
+
+    def test_unity_requests_select_unity_mcp_by_query_skill_or_tag(self):
+        config = {name: {"enabled": True} for name in (
+            "local-file-edit", "local-repo-context", "unity-mcp", "unity-mcp-resources")}
+        expected = {"unity-mcp", "unity-mcp-resources"}
+        self.assertTrue(expected <= selection.select_mcp_servers(
+            config, "Create a cube in the Unity Editor", []).keys())
+        self.assertTrue(expected <= selection.select_mcp_servers(
+            config, "unrelated", ["unity-mcp-orchestrator"]).keys())
+        self.assertTrue(expected <= selection.select_mcp_servers(
+            config, "unrelated", [], {"unitymcp": "1"}).keys())
+        self.assertFalse(expected & selection.select_mcp_servers(
+            config, "Tune model sampling settings", []).keys())
     def test_dataset_leakage_request_selects_dataset_validation(self):
         result = selection.rank_skills(SKILLS, "Check whether training and test IDs leak across dataset splits")
         self.assertEqual(result[0], "dataset-validation")
@@ -47,7 +72,8 @@ class SkillSelectionTests(unittest.TestCase):
     def test_mcp_selection_keeps_core_tools_and_adds_only_relevant_browser(self):
         config = {name: {"enabled": True} for name in (
             "local-file-edit", "local-repo-context", "local-memory", "local-web-search",
-            "context7", "npm-playwright-mcp", "npm-browsermcp-mcp", "serena")}
+            "local-filesystem", "context7", "lazy-tools", "npm-playwright-mcp",
+            "npm-browsermcp-mcp", "serena", "ssh-hosts")}
         result = selection.select_mcp_servers(
             config, "Check the frontend browser rendering at a narrow viewport",
             ["frontend-visual-testing"],
@@ -73,24 +99,47 @@ class SkillSelectionTests(unittest.TestCase):
         )
         self.assertIn("serena", result)
 
+    def test_filesystem_ssh_and_browser_extension_requests_select_their_mcps(self):
+        config = {name: {"enabled": True} for name in (
+            "local-file-edit", "local-repo-context", "local-filesystem",
+            "ssh-hosts", "npm-browsermcp-mcp", "npm-playwright-mcp",
+        )}
+        self.assertIn("local-filesystem", selection.select_mcp_servers(
+            config, "List the files in this directory", []))
+        self.assertIn("ssh-hosts", selection.select_mcp_servers(
+            config, "SSH into my Jetson host", []))
+        browser = selection.select_mcp_servers(config, "Connect to the browser extension", [])
+        self.assertIn("npm-browsermcp-mcp", browser)
+
     def test_mcp_selection_routes_each_specialized_request_and_respects_server_state(self):
         names = (
-            "local-file-edit", "local-repo-context", "local-memory", "local-web-search", "context7",
-            "npm-playwright-mcp", "npm-browsermcp-mcp", "serena", "github", "mlflow", "arxiv",
+            "local-file-edit", "local-repo-context", "local-memory", "local-web-search",
+            "local-filesystem", "context7", "lazy-tools", "npm-playwright-mcp",
+            "npm-browsermcp-mcp", "serena", "github", "mlflow", "arxiv",
             "sentry", "npm-wonderwhy-er-desktop-commander", "postgres", "database", "ssh-hosts",
+            "local-blender", "upstream-blender", "local-3mf-maker", "unity-mcp", "unity-mcp-resources",
         )
         config = {name: {"enabled": True} for name in names}
         cases = (
             ("Remember this checkpoint", [], {}, {"local-memory"}),
             ("Search the latest sources online", [], {}, {"local-web-search"}),
             ("Use Context7", [], {}, {"context7"}),
+            ("List files in this directory", [], {}, {"local-filesystem"}),
+            ("Find available MCP tools", [], {}, {"lazy-tools"}),
             ("Take a browser screenshot", [], {}, {"npm-playwright-mcp"}),
+            ("Connect to the browser extension", [], {}, {"npm-browsermcp-mcp"}),
+            ("SSH into the Jetson host", [], {}, {"ssh-hosts"}),
             ("Use Serena", [], {}, {"serena"}),
+            ("Create a scene in Unity", [], {}, {"unity-mcp", "unity-mcp-resources"}),
             ("Inspect github workflows", [], {}, {"github"}),
             ("Check mlflow", [], {}, {"mlflow"}),
             ("Search arxiv papers", [], {}, {"arxiv"}),
             ("Inspect sentry", [], {}, {"sentry"}),
             ("Use desktop commander", [], {}, {"npm-wonderwhy-er-desktop-commander"}),
+            ("Improve the Porsche 3D model in Blender and export a colored 3MF for the slicer", [], {},
+             {"local-blender", "upstream-blender", "local-3mf-maker"}),
+            ("Build a multi-part mechanical CAD assembly", [], {},
+             {"local-blender", "upstream-blender", "local-3mf-maker"}),
             ("Query postgres schema", [], {}, {"postgres", "database"}),
             ("Anything", [], {"browserextension": "1", "sshhost": "host"}, {"npm-browsermcp-mcp", "ssh-hosts"}),
         )
@@ -100,6 +149,9 @@ class SkillSelectionTests(unittest.TestCase):
         config["local-memory"] = SimpleNamespace(enabled=False)
         result = selection.select_mcp_servers(config, "Remember a checkpoint", [])
         self.assertNotIn("local-memory", result)
+        unrelated = selection.select_mcp_servers(config, "Tune Qwen model sampling parameters", [])
+        self.assertNotIn("local-blender", unrelated)
+        self.assertNotIn("local-3mf-maker", unrelated)
 
     def test_skill_and_tag_routes_can_select_memory_docs_and_browser_extension(self):
         config = {name: {"enabled": True} for name in (

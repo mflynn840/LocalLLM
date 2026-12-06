@@ -10,6 +10,7 @@
 /runtime/
 /.cache/
 /llama.cpp/
+/tools/blender-4.2.5-linux-x64/
 *.gguf
 *.ggml
 *.safetensors
