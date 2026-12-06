@@ -320,6 +320,11 @@ up() {
     local model_path
     model_path="$("$ROOT/scripts/models.sh" resolve "$model" "$quant")"
     export MODEL_PATH="$model_path"
+    # Compose's Strata service uses these values to mount the same model and
+    # quantization selected by this startup. Compose itself keeps Qwen4 as its
+    # fallback so a direct `docker compose --profile strata up` is usable too.
+    export STRATA_MODEL_PATH="$model_path"
+    export STRATA_MODEL_QUANT="$quant"
     export CONTEXT_SIZE="$context"
     export GPU_LAYERS="$gpu_layers"
     export LLAMA_API_BASE

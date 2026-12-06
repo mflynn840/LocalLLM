@@ -550,9 +550,9 @@ services:
     profiles: ["strata"]
     environment:
       FAMILY: qwen
-      MODEL: Q4_K_M
-      MODEL_PATH: /models/qwen4-35b-a3b-heretic/Qwen4-35B-A3B-heretic-Q4_K_M.gguf
-      CUSTOM_LABEL: qwen4-35b-a3b-heretic
+      MODEL: ${STRATA_MODEL_QUANT:-Q4_K_M}
+      MODEL_PATH: /models/${STRATA_MODEL_PATH:-qwen4-35b-a3b-heretic/Qwen4-35B-A3B-heretic-Q4_K_M.gguf}
+      CUSTOM_LABEL: ${LOCAL_MODEL_ALIAS:-qwen4-35b-a3b-heretic}
       API_KEY: ${LLAMA_API_KEY:?Set LLAMA_API_KEY in .env}
       CONTEXT: ${CONTEXT_SIZE:-32768}
       PARALLEL: "1"

@@ -24,6 +24,23 @@ The default Qwen4-35B-A3B Heretic Q4_K_M GGUF is about 36 GB. Strata needs addit
 
 ## Install and start
 
+For a one-command Qwen4 Heretic setup, use:
+
+```sh
+./setup.sh
+```
+
+This installs or reuses the Qwen4-35B-A3B Heretic Q4_K_M model, saves it as
+`DEFAULT_MODEL`/`DEFAULT_QUANT` in the private `.env`, and starts the Strata
+Docker backend with that model. Pass `--context 200000` to select a 200k
+context for that startup, or `--dry-run` to see the actions without changing
+files or containers. The Compose Strata service also defaults to this Qwen4
+model when used directly.
+
+To install without starting the backend, use `./install.sh`; it uses the same
+Qwen4 default. You can select another catalog model with `--model`, and that
+choice becomes the persisted startup default.
+
 Run installation while online:
 
 ```sh
