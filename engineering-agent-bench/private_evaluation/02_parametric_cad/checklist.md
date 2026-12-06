@@ -58,6 +58,8 @@ Geometry validation
 
 Deliverables
 [ ] Individual STL files
+[ ] `output/3mf/assembly.3mf` is a valid millimeter 3MF package with nonempty build geometry
+[ ] Orca Slicer CLI inspection attempted where available; outcome recorded
 [ ] Individual STEP files
 [ ] Complete assembly model
 [ ] Exploded assembly rendering

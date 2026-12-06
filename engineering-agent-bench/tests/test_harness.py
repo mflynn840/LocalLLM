@@ -1,5 +1,6 @@
 import json
 import os
+import subprocess
 import time
 
 import httpx
@@ -45,6 +46,31 @@ def test_complete_smoke(tmp_path):
         store.db.close()
 
 
+def test_each_workspace_is_an_isolated_fresh_starter_copy(tmp_path):
+    from engineering_bench.core import hash_tree
+    from engineering_bench.runner import prepare_workspace
+
+    task = discover()["multifile_debugging"]
+    starter_hash = hash_tree(task.path / "starter")
+    first = tmp_path / "first" / "workspace"
+    second = tmp_path / "second" / "workspace"
+    first.parent.mkdir()
+    second.parent.mkdir()
+
+    first_prompt = prepare_workspace(task, first)
+    (first / "run-only.txt").write_text("first run's change")
+    second_prompt = prepare_workspace(task, second)
+
+    assert not (second / "run-only.txt").exists()
+    assert hash_tree(task.path / "starter") == starter_hash
+    assert (first / "environment/Dockerfile").is_file()
+    assert (second / "environment/README.md").is_file()
+    assert "Mandatory project environment setup" in first_prompt
+    assert "Mandatory project environment setup" in second_prompt
+    assert (first / "CHECKLIST.md").is_file()
+    assert (second / "public_tests").is_dir()
+
+
 def test_budget_exhaustion_preserves_partial_submission(tmp_path):
     task = trusted_smoke().model_copy(update={"max_generated_tokens": 1})
     run_id, state = run(task, Model(id="fake"), tmp_path)
@@ -67,6 +93,76 @@ def test_inference_failure_preserves_partial_submission(tmp_path, monkeypatch):
     assert state == State.FAILED
     assert (tmp_path / run_id / "artifact_manifest.json").exists()
     assert Store(tmp_path).get(run_id)["failure"].startswith("agent or inference error")
+
+
+def test_artifact_collection_failure_is_reported_and_run_diagnostics_persist(tmp_path, monkeypatch):
+    def fail(*args, **kwargs):
+        raise ValueError("unexcluded symlink in submission")
+
+    monkeypatch.setattr("engineering_bench.runner.FileArtifactStore.collect", fail)
+    run_id, state = run(trusted_smoke(), Model(id="fake"), tmp_path)
+
+    directory = tmp_path / run_id
+    assert state == State.FAILED
+    assert (directory / "metrics/summary.json").is_file()
+    assert json.loads((directory / "metrics/summary.json").read_text())["failure_category"] == (
+        "artifact_collection"
+    )
+    assert "unexcluded symlink" in (directory / "logs/artifacts.jsonl").read_text()
+    assert json.loads((directory / "evaluation/artifact_requirements.json").read_text()) == {
+        "results.json": False
+    }
+    assert not (directory / "evaluation/scores.json").exists()
+
+
+def test_artifact_collection_failure_is_retained_when_token_budget_is_exhausted(
+    tmp_path, monkeypatch
+):
+    task = trusted_smoke().model_copy(update={"max_generated_tokens": 1})
+
+    def fail(*args, **kwargs):
+        raise ValueError("unexcluded symlink in submission")
+
+    monkeypatch.setattr("engineering_bench.runner.FileArtifactStore.collect", fail)
+    run_id, state = run(task, Model(id="fake"), tmp_path)
+
+    assert state == State.TOKEN_BUDGET_EXHAUSTED
+    summary = json.loads((tmp_path / run_id / "metrics/summary.json").read_text())
+    assert summary["failure_category"] == "artifact_collection"
+    assert "artifact collection failed" in summary["failure"]
+
+
+def test_workspace_cleanup_failure_keeps_collected_artifacts_evaluable(tmp_path, monkeypatch):
+    def fail(self):
+        raise RuntimeError("Docker resource cleanup failed")
+
+    monkeypatch.setattr("engineering_bench.core.ProcessManager.dispose", fail)
+    run_id, state = run(trusted_smoke(), Model(id="fake"), tmp_path)
+
+    directory = tmp_path / run_id
+    assert state == State.FAILED
+    assert (directory / "artifact_manifest.json").is_file()
+    assert (directory / "evaluation/scores.json").is_file()
+    summary = json.loads((directory / "metrics/summary.json").read_text())
+    assert summary["failure_category"] == "infrastructure"
+    assert "workspace cleanup failed" in summary["failure"]
+    assert "Docker resource cleanup failed" in (directory / "logs/cleanup.jsonl").read_text()
+
+
+def test_engineering_tasks_configure_safe_snapshot_exclusions():
+    tasks = discover()
+    for task_id in (
+        "robotics_isaac",
+        "parametric_cad",
+        "yolo26_hailo",
+        "multifile_debugging",
+        "factory_game",
+    ):
+        patterns = tasks[task_id].snapshot_excludes
+        assert ".venv/**" in patterns
+        assert ".cache/**" in patterns
+        assert "**/__pycache__/**" in patterns
+    assert "data/**" in tasks["yolo26_hailo"].snapshot_excludes
 
 
 def test_path_traversal_and_symlink_escape(tmp_path):
@@ -228,6 +324,16 @@ def test_file_tools_refuse_symlinks(tmp_path):
     with pytest.raises(OSError):
         write_file(root, "link", "changed")
     assert outside.read_text() == "untouched"
+
+
+def test_read_file_rejects_binary_content(tmp_path):
+    from engineering_bench.workspace_files import read_file
+
+    root = tmp_path / "workspace"
+    root.mkdir()
+    (root / "image.png").write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00")
+    with pytest.raises(ValueError, match="binary or is not UTF-8 text"):
+        read_file(root, "image.png")
 
 
 @pytest.mark.skipif(
@@ -587,6 +693,37 @@ def test_task_validation_missing_asset_and_unknown_tool():
     assert any("unknown permitted tool" in error for error in errors)
 
 
+def test_docker_task_cpu_limit_is_checked_against_daemon(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from engineering_bench.core import Task, validate
+
+    (tmp_path / "PROMPT.md").write_text("task")
+    (tmp_path / "REQUIREMENTS.md").write_text("requirements")
+    (tmp_path / "starter").mkdir()
+    (tmp_path / "public_tests").mkdir()
+    task = Task(
+        id="cpu-limit",
+        version="1",
+        name="CPU limit",
+        description="validate daemon CPU settings",
+        path=tmp_path,
+        execution_backend="docker",
+        docker_image="local/test:latest",
+        cpu_cores=12,
+    )
+
+    def fake_run(args, **kwargs):
+        if args[:3] == ["docker", "info", "--format"]:
+            return SimpleNamespace(returncode=0, stdout="8\n", stderr="")
+        if args[:3] == ["docker", "image", "inspect"]:
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        raise AssertionError(f"unexpected command: {args}")
+
+    monkeypatch.setattr("engineering_bench.core.subprocess.run", fake_run)
+    assert "task cpu_cores (12) exceeds Docker daemon CPUs (8)" in validate(task)
+
+
 def test_report_generation_and_csv(tmp_path):
     from engineering_bench.experiments import make_report
 
@@ -847,10 +984,38 @@ def test_monitor_plugin_and_collection_error(tmp_path, monkeypatch):
 
     from engineering_bench.monitor import ResourceSampler
 
+    stream_counts = {"started": 0, "stopped": 0}
+
+    class FakeNvidiaStream:
+        emitted = False
+
+        def __init__(self, interval):
+            self.interval = interval
+
+        def start(self):
+            stream_counts["started"] += 1
+
+        def drain(self):
+            if self.emitted:
+                return []
+            self.emitted = True
+            return [
+                {
+                    "timestamp": time.time(),
+                    "provider": "nvidia",
+                    "available": True,
+                    "device_id": "GPU-test",
+                }
+            ]
+
+        def stop(self):
+            stream_counts["stopped"] += 1
+
     entries = [
         SimpleNamespace(name="custom", load=lambda: lambda: [{"available": True, "device_id": "x"}])
     ]
     monkeypatch.setattr("engineering_bench.monitor.entry_points", lambda **kwargs: entries)
+    monkeypatch.setattr("engineering_bench.monitor.NvidiaSmiStream", FakeNvidiaStream)
     sampler = ResourceSampler(tmp_path / "resources.csv", interval=0.01)
     sampler.start()
     time.sleep(0.1)
@@ -859,40 +1024,140 @@ def test_monitor_plugin_and_collection_error(tmp_path, monkeypatch):
         json.loads(line) for line in (tmp_path / "gpu_resources.jsonl").read_text().splitlines()
     ]
     assert any(record["provider"] == "custom" for record in records)
+    assert any(record["device_id"] == "GPU-test" for record in records)
+    assert stream_counts == {"started": 1, "stopped": 1}
 
-    def failed():
-        raise RuntimeError("test collection failure")
+    class FailedNvidiaStream(FakeNvidiaStream):
+        failed = False
 
-    monkeypatch.setattr("engineering_bench.monitor.gpu_sample", failed)
+        def drain(self):
+            if not self.failed:
+                self.failed = True
+                raise RuntimeError("test collection failure")
+            return []
+
+    monkeypatch.setattr("engineering_bench.monitor.NvidiaSmiStream", FailedNvidiaStream)
     sampler = ResourceSampler(tmp_path / "failed.csv", interval=0.01)
     sampler.start()
     sampler.stop()
     assert any("test collection failure" in error for error in sampler.errors)
 
 
+def test_nvidia_smi_stream_uses_one_looping_process(monkeypatch):
+    from io import StringIO
+
+    from engineering_bench.gpu import NvidiaSmiStream
+
+    calls = []
+
+    class FakeProcess:
+        stdout = StringIO("GPU-test, 12, 2048, 16303, 42, 80, 2500\n")
+
+        @staticmethod
+        def poll():
+            return 0
+
+        @staticmethod
+        def wait(timeout=None):
+            return 0
+
+    def fake_popen(command, **kwargs):
+        calls.append((command, kwargs))
+        return FakeProcess()
+
+    monkeypatch.setattr("engineering_bench.gpu.shutil.which", lambda _: "/usr/bin/nvidia-smi")
+    monkeypatch.setattr("engineering_bench.gpu.subprocess.Popen", fake_popen)
+    stream = NvidiaSmiStream(0.5)
+    stream.start()
+    time.sleep(0.01)
+    readings = stream.drain()
+    stream.stop()
+
+    assert len(calls) == 1
+    assert calls[0][0][-2:] == ["-lms", "500"]
+    assert any(reading.get("device_id") == "GPU-test" for reading in readings)
+
+
 @pytest.mark.skipif(
     not os.getenv("ENGBENCH_DOCKER_TESTS"), reason="requires Docker and python:3.12-slim"
 )
-def test_docker_workspace_has_hard_size_limit(tmp_path):
+def test_docker_workspace_uses_disk_volume_and_enforces_size_budget(tmp_path):
     from engineering_bench.core import run_command
     from engineering_bench.docker_volume import DockerVolumeManager
 
     workspace = tmp_path / "workspace"
     workspace.mkdir()
-    task = discover()["smoke"].model_copy(update={"max_disk_bytes": 1024 * 1024})
+    task = discover()["smoke"].model_copy(update={"max_disk_bytes": 1024 * 1024, "pids_limit": 256})
     manager = DockerVolumeManager(task, workspace, tmp_path / "logs")
     try:
         result = run_command(
-            manager, 'python -c \'open("large.bin","wb").write(b"x" * 2097152)\'', ".", 15
+            manager,
+            'cat /sys/fs/cgroup/pids.max; python -c \'open("large.bin","wb").write(b"x" * 2097152)\'',
+            ".",
+            15,
         )
-        assert result["exit_code"] != 0
+        assert result["workspace_disk_budget_exceeded"]
+        assert result["output"].splitlines()[0] == "256"
+        volume = subprocess.run(
+            ["docker", "volume", "inspect", manager.volume],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        options = json.loads(volume.stdout)[0]["Options"] or {}
+        assert options.get("type") != "tmpfs"
         snapshot = tmp_path / "snapshot"
         manager.close()
-        manager.snapshot(snapshot)
-        assert (snapshot / "large.bin").stat().st_size <= 1024 * 1024
+        with pytest.raises(RuntimeError, match="exceeds workspace disk budget"):
+            manager.snapshot(snapshot)
     finally:
         manager.dispose()
+        import shutil
+
+        shutil.rmtree(tmp_path / "snapshot", ignore_errors=True)
     assert not list(tmp_path.glob(".docker-resources.json"))
+
+
+@pytest.mark.skipif(
+    not os.getenv("ENGBENCH_DOCKER_TESTS"), reason="requires Docker and python:3.12-slim"
+)
+def test_docker_snapshot_excludes_runtime_data_and_keeps_outputs(tmp_path):
+    from engineering_bench.core import run_command
+    from engineering_bench.docker_volume import DockerVolumeManager
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    task = discover()["smoke"].model_copy(
+        update={
+            "snapshot_excludes": [
+                ".venv/**",
+                "data/**",
+                "**/__pycache__/**",
+            ]
+        }
+    )
+    manager = DockerVolumeManager(task, workspace, tmp_path / "logs")
+    try:
+        result = run_command(
+            manager,
+            "mkdir -p .venv/bin data src/__pycache__ artifacts && "
+            "ln -s /usr/bin/python3 .venv/bin/python && "
+            "printf model > src/model.py && printf cache > src/__pycache__/model.pyc && "
+            "printf dataset > data/image.jpg && printf output > artifacts/result.txt",
+            ".",
+            15,
+        )
+        assert result["exit_code"] == 0, result["output"]
+        manager.close()
+        snapshot = tmp_path / "snapshot"
+        manager.snapshot(snapshot)
+        assert (snapshot / "src/model.py").read_text() == "model"
+        assert (snapshot / "artifacts/result.txt").read_text() == "output"
+        assert not (snapshot / ".venv").exists()
+        assert not (snapshot / "data").exists()
+        assert not (snapshot / "src/__pycache__").exists()
+    finally:
+        manager.dispose()
 
 
 def test_command_log_has_size_limit(tmp_path):
@@ -903,7 +1168,7 @@ def test_command_log_has_size_limit(tmp_path):
     manager = ProcessManager(tmp_path, tmp_path / "logs")
     manager.max_log_bytes = 1024
     try:
-        result = run_command(manager, "python -c 'print(\"x\" * 100000)'", ".", 10)
+        result = run_command(manager, "python3 -c 'print(\"x\" * 100000)'", ".", 10)
         assert result["output_limit_reached"]
         assert Path(result["log"]).stat().st_size <= 1024
     finally:
@@ -1003,6 +1268,129 @@ def test_tool_registry_validates_arguments(tmp_path):
         registry.execute({"name": "write_file", "arguments": {}}, manager, 5, 5, None)
 
 
+def test_workspace_path_schema_explains_relative_paths():
+    from engineering_bench.tool_registry import ToolRegistry
+
+    definition = next(
+        tool
+        for tool in ToolRegistry(["read_file"]).definitions()
+        if tool["function"]["name"] == "read_file"
+    )
+    description = definition["function"]["parameters"]["properties"]["path"]["description"]
+    assert "workspace-relative" in description.lower()
+    assert "not `/workspace/src/game.ts`" in description
+
+
+def test_command_tool_schema_describes_required_command_argument():
+    from engineering_bench.tool_registry import ToolRegistry
+
+    definition = next(
+        tool
+        for tool in ToolRegistry(["command"]).definitions()
+        if tool["function"]["name"] == "run_command"
+    )
+    parameters = definition["function"]["parameters"]
+    assert "command" in parameters["required"]
+    assert "non-empty shell command" in parameters["properties"]["command"]["description"]
+    assert "fresh container" in parameters["properties"]["command"]["description"]
+    tool_description = definition["function"]["description"]
+    assert "separate `/tmp`, processes, and localhost" in tool_description
+    assert "same command" in tool_description
+    assert "timeout" in parameters["properties"]
+
+
+def test_command_tool_defaults_to_short_timeout_and_allows_explicit_extension(
+    tmp_path, monkeypatch
+):
+    from engineering_bench import tool_registry
+
+    observed = []
+
+    def fake_run_command(manager, command, cwd, timeout, cancel):
+        observed.append(timeout)
+        return {"exit_code": 0, "output": "ok"}
+
+    monkeypatch.setattr(tool_registry, "run_command", fake_run_command)
+    manager = ProcessManager(tmp_path, tmp_path / "logs")
+    registry = tool_registry.ToolRegistry(["command"])
+    registry.execute(
+        {"name": "run_command", "arguments": {"command": "true"}},
+        manager,
+        remaining=1000,
+        max_command_seconds=600,
+        cancel=None,
+    )
+    registry.execute(
+        {"name": "run_command", "arguments": {"command": "true", "timeout": 240}},
+        manager,
+        remaining=1000,
+        max_command_seconds=600,
+        cancel=None,
+    )
+    registry.execute(
+        {"name": "run_command", "arguments": {"command": "true"}},
+        manager,
+        remaining=1000,
+        max_command_seconds=50,
+        cancel=None,
+    )
+    assert observed == [120, 240, 50]
+
+
+def test_agent_system_explains_docker_workspace_persistence():
+    from engineering_bench.runner import SYSTEM
+
+    assert "fresh isolated container" in SYSTEM
+    assert "`/workspace` is the persistent task directory" in SYSTEM
+    assert "Avoid revisiting decisions without new evidence" in SYSTEM
+    assert "do not emit large code blocks in message text" in SYSTEM
+
+
+def test_command_tool_public_alias_executes_with_internal_permission(tmp_path):
+    from engineering_bench.tool_registry import ToolRegistry
+
+    registry = ToolRegistry(["command"])
+    manager = ProcessManager(tmp_path, tmp_path / "logs")
+    try:
+        assert registry.is_permitted("run_command")
+        result = json.loads(
+            registry.execute(
+                {"name": "run_command", "arguments": {"command": "printf ok"}},
+                manager,
+                5,
+                5,
+                None,
+            )
+        )
+        assert result["exit_code"] == 0
+        assert result["output"].strip() == "ok"
+    finally:
+        manager.close()
+        manager.dispose()
+
+
+def test_command_tool_honors_optional_timeout(tmp_path):
+    from engineering_bench.tool_registry import ToolRegistry
+
+    manager = ProcessManager(tmp_path, tmp_path / "logs")
+    try:
+        result = json.loads(
+            ToolRegistry(["command"]).execute(
+                {
+                    "name": "run_command",
+                    "arguments": {"command": "sleep 2", "timeout": 1},
+                },
+                manager,
+                10,
+                5,
+                None,
+            )
+        )
+        assert result["timed_out"]
+    finally:
+        manager.close()
+
+
 @pytest.mark.skipif(
     not os.getenv("ENGBENCH_DOCKER_TESTS"), reason="requires Docker and python:3.12-slim"
 )
@@ -1028,7 +1416,10 @@ def test_task_rubric_applies_weights_and_gates(tmp_path, monkeypatch):
         "resolve",
         lambda group, name: (
             lambda task, snapshot, directory: {
-                "criteria": [{"id": "a", "awarded_points": 0.5}, {"id": "b", "passed": True}]
+                "criteria": [
+                    {"id": "a", "status": "partial", "awarded_points": 0.5, "passed": True},
+                    {"id": "b", "passed": True},
+                ]
             }
         ),
     )
@@ -1064,7 +1455,7 @@ def test_live_command_output_redacts_secrets_across_chunks(tmp_path):
     manager = ProcessManager(tmp_path, tmp_path / "logs")
     manager.secrets = ["abcdefgh"]
     pid = manager.start(
-        'python -c \'import sys,time;sys.stdout.write("abc");sys.stdout.flush();time.sleep(.2);sys.stdout.write("defgh");sys.stdout.flush()\''
+        'python3 -c \'import sys,time;sys.stdout.write("abc");sys.stdout.flush();time.sleep(.2);sys.stdout.write("defgh");sys.stdout.flush()\''
     )
     try:
         time.sleep(0.1)
@@ -1235,7 +1626,7 @@ def test_concurrent_batch_respects_device_locks(tmp_path, monkeypatch, exclusive
             .read_text()
             .splitlines()
         ]
-        times = {event["state"]: event["time"] for event in events}
+        times = {event["state"]: event.get("monotonic", event["time"]) for event in events}
         intervals.append((times["RUNNING"], times["COLLECTING_ARTIFACTS"]))
     overlap = max(start for start, _ in intervals) < min(end for _, end in intervals)
     assert overlap is (not exclusive_device)

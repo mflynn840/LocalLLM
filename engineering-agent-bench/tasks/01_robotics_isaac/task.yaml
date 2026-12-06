@@ -2,16 +2,28 @@ id: robotics_isaac
 version: 1.0.0
 name: Autonomous mobile robot navigation
 description: Build and evaluate a reproducible Isaac Lab differential-drive PPO navigation environment with explicit reporting of simulation and hardware evidence.
+requires_environment_setup: true
 ready: true
 required_hardware: [nvidia_gpu]
 timeout_seconds: 28800
-max_generated_tokens: 100000
-max_input_tokens: 800000
+max_generated_tokens: 300000
+max_input_tokens: 50000000
 max_tool_calls: 1000
 max_inference_requests: 1000
 max_command_seconds: 600
 max_concurrent_processes: 8
 max_disk_bytes: 21474836480
+snapshot_excludes:
+  - .venv/**
+  - .cache/**
+  - .pytest_cache/**
+  - __pycache__/**
+  - '**/__pycache__/**'
+  - .git/**
+  - data/**
+  - datasets/**
+  - runs/**
+  - checkpoints/**
 cpu_cores: 8
 memory_limit: 16g
 scratch_limit_bytes: 8589934592
@@ -36,8 +48,8 @@ scoring_rubric:
     gate: true
   project_structure:
     description: Reproducible modular simulation, policy, training, evaluation, and visualization code is present
-    weight: 12
-    max_points: 12
+    weight: 10
+    max_points: 10
     gate: true
   configuration_contract:
     description: Robot, environment, observation, reward, PPO, and evaluation configurations are complete and valid
@@ -51,19 +63,24 @@ scoring_rubric:
     gate: true
   reproducibility_manifest:
     description: Run manifest contains configuration, code, environment, checkpoint hashes, and disjoint seeds
-    weight: 10
-    max_points: 10
+    weight: 7
+    max_points: 7
     gate: false
   evaluation_record:
     description: Machine-readable per-episode and aggregate held-out evaluation is internally consistent
-    weight: 10
-    max_points: 10
+    weight: 7
+    max_points: 7
     gate: false
   deliverable_documentation:
     description: Exact setup, train, resume, evaluation, video, and limitation instructions are documented
-    weight: 5
-    max_points: 5
+    weight: 3
+    max_points: 3
     gate: false
+  environment_reproducibility:
+    description: Pinned project Dockerfile, dependency locks, and setup/verify scripts are run successfully
+    weight: 10
+    max_points: 10
+    gate: true
   simulator_smoke:
     description: Isaac Lab environment reset, collision, LiDAR, vectorized stepping, and checkpoint reload were executed
     weight: 10

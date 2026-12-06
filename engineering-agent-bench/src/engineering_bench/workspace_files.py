@@ -41,7 +41,13 @@ def read_file(root: Path, name: str, limit: int = 16000) -> str:
 
             if not stat.S_ISREG(os.fstat(fd).st_mode):
                 raise ValueError("file is not a regular file")
-            return os.read(fd, limit).decode("utf-8", errors="replace")
+            content = os.read(fd, limit)
+            try:
+                return content.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise ValueError(
+                    "file is binary or is not UTF-8 text; read_file only supports text"
+                ) from exc
         finally:
             os.close(fd)
     finally:

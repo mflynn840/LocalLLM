@@ -12,6 +12,7 @@ from typing import Any
 import yaml
 
 from ..core import hash_file, safe_path
+from ..environment_contract import criterion as environment_criterion
 from ..sandbox_eval import run_python_worker
 
 GEOMETRY_WORKER = r"""import json,math,sys
@@ -714,6 +715,7 @@ def evaluate(task: Any, snapshot: Path, directory: Path) -> dict[str, Any]:
             status=policy_status,
         ),
     ]
+    criteria.append(environment_criterion(task, snapshot, directory))
     return {
         "criteria": criteria,
         "verification": "dependency-isolated geometry cases and GPU-backed Isaac simulator/policy execution when the selected device has sufficient free memory",

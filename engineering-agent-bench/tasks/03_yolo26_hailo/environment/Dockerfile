@@ -1,38 +1,42 @@
-ARG YOLO_BASE_IMAGE
+ARG YOLO_BASE_IMAGE=nvcr.io/nvidia/isaac-lab:3.0.0@sha256:f70acc9ed3bc3fc67099a0c5715379c432cc9965623cabbaf54f74599997e245
 FROM ${YOLO_BASE_IMAGE}
 
-ARG HAILO_DFC_WHEEL
+ARG HAILO_DFC_WHEEL=hailo_dataflow_compiler-3.34.0-py3-none-linux_x86_64.whl
 ARG HAILO_DFC_SHA256
-ARG HAILORT_WHEEL
-ARG HAILORT_WHEEL_SHA256
-ARG HAILORT_DEB
-ARG HAILORT_DEB_SHA256
 
-LABEL org.engbench.hailo-dfc-sha256=${HAILO_DFC_SHA256} \
-      org.engbench.hailort-wheel-sha256=${HAILORT_WHEEL_SHA256} \
-      org.engbench.hailort-deb-sha256=${HAILORT_DEB_SHA256}
+LABEL org.engbench.hailo-dfc-sha256=${HAILO_DFC_SHA256}
 
+USER root
 WORKDIR /workspace
+ENV PATH="/opt/isaaclab-venv/bin:${PATH}"
 
-COPY wheels/ /opt/hailo-wheels/
-
-RUN ln -sfn /opt/isaaclab-venv/bin/python3 /usr/local/bin/python \
-    && test -n "${HAILO_DFC_WHEEL}" \
-    && test -n "${HAILORT_WHEEL}" \
-    && test -n "${HAILORT_DEB}" \
-    && test -f "/opt/hailo-wheels/${HAILO_DFC_WHEEL}" \
-    && test -f "/opt/hailo-wheels/${HAILORT_WHEEL}" \
-    && test -f "/opt/hailo-wheels/${HAILORT_DEB}" \
-    && echo "${HAILO_DFC_SHA256}  /opt/hailo-wheels/${HAILO_DFC_WHEEL}" | sha256sum -c - \
-    && echo "${HAILORT_WHEEL_SHA256}  /opt/hailo-wheels/${HAILORT_WHEEL}" | sha256sum -c - \
-    && echo "${HAILORT_DEB_SHA256}  /opt/hailo-wheels/${HAILORT_DEB}" | sha256sum -c - \
+RUN test "$(uname -m)" = x86_64 \
     && apt-get update \
     && apt-get install -y --no-install-recommends \
         build-essential=12.10ubuntu1 \
         cmake=3.28.3-1build7 \
         libopencv-dev=4.6.0+dfsg-13.1ubuntu1 \
-        "/opt/hailo-wheels/${HAILORT_DEB}" \
-    && python -m pip install --no-cache-dir "/opt/hailo-wheels/${HAILORT_WHEEL}" "/opt/hailo-wheels/${HAILO_DFC_WHEEL}" \
-    && rm -rf /var/lib/apt/lists/* /opt/hailo-wheels
+        lsb-release=12.0-2 \
+        python3-tk=3.12.3-0ubuntu1 \
+        python3.12-dev=3.12.3-1ubuntu0.18 \
+        graphviz=2.42.2-9ubuntu0.1 \
+        libgraphviz-dev=2.42.2-9ubuntu0.1 \
+        bsdextrautils=2.39.3-9ubuntu6.7 \
+    && rm -rf /var/lib/apt/lists/*
 
+COPY --from=hailo_vendor ${HAILO_DFC_WHEEL} /opt/${HAILO_DFC_WHEEL}
+
+RUN test -n "${HAILO_DFC_SHA256}" \
+    && echo "${HAILO_DFC_SHA256}  /opt/${HAILO_DFC_WHEEL}" | sha256sum -c - \
+    && python3 -m venv /opt/hailo-dfc \
+    && /opt/hailo-dfc/bin/python -m pip install --no-cache-dir "/opt/${HAILO_DFC_WHEEL}" \
+    && /opt/hailo-dfc/bin/python -c 'import hailo_sdk_client' \
+    && python3 -c 'import torch; print(torch.__version__)' \
+    && rm "/opt/${HAILO_DFC_WHEEL}"
+
+ENV HAILO_DFC_PYTHON=/opt/hailo-dfc/bin/python
+# This workbench does not launch Omniverse Kit, so disable the base image's
+# inherited Isaac Sim healthcheck.
+HEALTHCHECK NONE
+USER isaaclab
 CMD ["python", "--version"]

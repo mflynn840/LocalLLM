@@ -1,0 +1,20 @@
+name: qwen4_heretic_full_suite
+agent: native
+models: [qwen4_heretic]
+tasks:
+  - robotics_isaac
+  - parametric_cad
+  - yolo26_hailo
+  - multifile_debugging
+  - factory_game
+repetitions: 1
+backend: docker
+max_concurrent_runs: 1
+max_run_retries: 3
+allow_shared_hardware: false
+profile:
+  mode: capability
+  # Long engineering tasks make many requests with an expanding source/tool history.
+  # Let per-request context, output, request-count, and wall-time limits govern the run.
+  max_generated_tokens: 1000000
+  max_input_tokens: 50000000

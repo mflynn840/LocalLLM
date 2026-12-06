@@ -5,8 +5,10 @@ from __future__ import annotations
 import csv
 import io
 import itertools
+import queue
 import shutil
 import subprocess
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -19,13 +21,32 @@ def _number(value: str) -> float | None:
         return None
 
 
+_NVIDIA_FIELDS = "uuid,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,clocks.gr"
+
+
+def _nvidia_row(row: list[str], timestamp: float | None = None) -> dict[str, Any]:
+    if len(row) != 7:
+        return {"provider": "nvidia", "available": False, "reason": "malformed output"}
+    return {
+        "timestamp": time.time() if timestamp is None else timestamp,
+        "provider": "nvidia",
+        "available": True,
+        "device_id": row[0].strip(),
+        "gpu_percent": _number(row[1]),
+        "vram_used_mib": _number(row[2]),
+        "vram_total_mib": _number(row[3]),
+        "temperature_c": _number(row[4]),
+        "power_w": _number(row[5]),
+        "clock_mhz": _number(row[6]),
+    }
+
+
 def nvidia() -> list[dict[str, Any]]:
     if not shutil.which("nvidia-smi"):
         return [{"provider": "nvidia", "available": False, "reason": "nvidia-smi unavailable"}]
-    fields = "uuid,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,clocks.gr"
     try:
         result = subprocess.run(
-            ["nvidia-smi", "--query-gpu=" + fields, "--format=csv,noheader,nounits"],
+            ["nvidia-smi", "--query-gpu=" + _NVIDIA_FIELDS, "--format=csv,noheader,nounits"],
             capture_output=True,
             text=True,
             timeout=2,
@@ -35,23 +56,125 @@ def nvidia() -> list[dict[str, Any]]:
         return [{"provider": "nvidia", "available": False, "reason": type(exc).__name__}]
     output: list[dict[str, Any]] = []
     for row in csv.reader(io.StringIO(result.stdout)):
-        if len(row) != 7:
-            output.append({"provider": "nvidia", "available": False, "reason": "malformed output"})
-            continue
-        output.append(
-            {
-                "provider": "nvidia",
-                "available": True,
-                "device_id": row[0].strip(),
-                "gpu_percent": _number(row[1]),
-                "vram_used_mib": _number(row[2]),
-                "vram_total_mib": _number(row[3]),
-                "temperature_c": _number(row[4]),
-                "power_w": _number(row[5]),
-                "clock_mhz": _number(row[6]),
-            }
-        )
+        output.append(_nvidia_row(row))
     return output or [{"provider": "nvidia", "available": False, "reason": "no devices"}]
+
+
+class NvidiaSmiStream:
+    """Keep one NVML client alive; short-lived WSL GPU-PV NVML clients leak host pool."""
+
+    def __init__(self, interval: float):
+        self.interval_ms = max(100, round(interval * 1000))
+        self._process: subprocess.Popen[str] | None = None
+        self._reader: threading.Thread | None = None
+        self._stopping = threading.Event()
+        self._readings: queue.Queue[dict[str, Any]] = queue.Queue(maxsize=256)
+
+    def _publish(self, reading: dict[str, Any]) -> None:
+        reading.setdefault("timestamp", time.time())
+        try:
+            self._readings.put_nowait(reading)
+        except queue.Full:
+            try:
+                self._readings.get_nowait()
+            except queue.Empty:
+                pass
+            try:
+                self._readings.put_nowait(reading)
+            except queue.Full:
+                pass
+
+    def start(self) -> None:
+        executable = shutil.which("nvidia-smi")
+        if not executable:
+            self._publish(
+                {"provider": "nvidia", "available": False, "reason": "nvidia-smi unavailable"}
+            )
+            return
+        try:
+            self._process = subprocess.Popen(
+                [
+                    executable,
+                    "--query-gpu=" + _NVIDIA_FIELDS,
+                    "--format=csv,noheader,nounits",
+                    "-lms",
+                    str(self.interval_ms),
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                bufsize=1,
+            )
+        except OSError as exc:
+            self._publish(
+                {
+                    "provider": "nvidia",
+                    "available": False,
+                    "reason": type(exc).__name__,
+                }
+            )
+            return
+        self._reader = threading.Thread(target=self._read_output, daemon=True)
+        self._reader.start()
+
+    def _read_output(self) -> None:
+        process = self._process
+        if process is None or process.stdout is None:
+            return
+        try:
+            for line in process.stdout:
+                if not line.strip():
+                    continue
+                self._publish(_nvidia_row(next(csv.reader([line])), time.time()))
+        except (OSError, ValueError) as exc:
+            if not self._stopping.is_set():
+                self._publish(
+                    {
+                        "provider": "nvidia",
+                        "available": False,
+                        "reason": type(exc).__name__,
+                    }
+                )
+        return_code = process.wait()
+        if not self._stopping.is_set():
+            self._publish(
+                {
+                    "provider": "nvidia",
+                    "available": False,
+                    "reason": f"nvidia-smi stream exited ({return_code})",
+                }
+            )
+
+    def drain(self) -> list[dict[str, Any]]:
+        readings = []
+        while True:
+            try:
+                readings.append(self._readings.get_nowait())
+            except queue.Empty:
+                return readings
+
+    def stop(self) -> None:
+        self._stopping.set()
+        process = self._process
+        if process is not None and process.poll() is None:
+            try:
+                process.terminate()
+                process.wait(timeout=2)
+            except (OSError, subprocess.TimeoutExpired):
+                try:
+                    process.kill()
+                    process.wait()
+                except OSError:
+                    pass
+        if process is not None and process.stdout is not None:
+            try:
+                process.stdout.close()
+            except OSError:
+                pass
+        if self._reader is not None:
+            self._reader.join(timeout=2)
 
 
 def amd(sysfs: Path = Path("/sys/class/drm")) -> list[dict[str, Any]]:

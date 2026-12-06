@@ -56,6 +56,7 @@ class DockerProcessManager(ProcessManager):
         *,
         memory: str = "1g",
         cpus: float = 2,
+        pids_limit: int = 128,
         network: str = "none",
         gpu_devices: list[str] | None = None,
         devices: list[str] | None = None,
@@ -69,6 +70,9 @@ class DockerProcessManager(ProcessManager):
         self.image = image
         self.memory = memory
         self.cpus = cpus
+        if not 16 <= pids_limit <= 65536:
+            raise ValueError("Docker PID limit must be between 16 and 65536")
+        self.pids_limit = pids_limit
         self.network = network
         self.gpu_devices = gpu_devices or []
         self.devices = devices or []
@@ -122,7 +126,7 @@ class DockerProcessManager(ProcessManager):
             "--security-opt",
             "no-new-privileges",
             "--pids-limit",
-            "128",
+            str(self.pids_limit),
             "--memory",
             self.memory,
             "--cpus",

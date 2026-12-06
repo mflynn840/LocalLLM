@@ -2,16 +2,25 @@ id: multifile_debugging
 version: 1.0.0
 name: Repair a computer-vision inference pipeline
 description: Reproduce and repair interacting geometry, backend, tracking, timing, metric, configuration, and memory regressions in a deterministic Python repository.
+requires_environment_setup: true
 ready: true
 required_hardware: []
 timeout_seconds: 3600
-max_generated_tokens: 30000
-max_input_tokens: 300000
+max_generated_tokens: 300000
+max_input_tokens: 50000000
 max_tool_calls: 500
 max_inference_requests: 500
 max_command_seconds: 300
 max_concurrent_processes: 4
 max_disk_bytes: 1073741824
+snapshot_excludes:
+  - .venv/**
+  - .cache/**
+  - .pytest_cache/**
+  - __pycache__/**
+  - '**/__pycache__/**'
+  - .git/**
+  - node_modules/**
 cpu_cores: 2
 memory_limit: 1g
 docker_image: python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
@@ -26,48 +35,48 @@ supervisor:
 scoring_rubric:
   letterbox_geometry:
     description: Aspect-preserving letterbox dimensions and per-axis padding
-    weight: 12
-    max_points: 12
+    weight: 10
+    max_points: 10
     gate: true
   box_restoration:
     description: Correct inverse coordinate transform and width/height bounds
-    weight: 10
-    max_points: 10
+    weight: 9
+    max_points: 9
     gate: true
   backend_parity:
     description: Identical RGB scaling for the PyTorch and ONNX adapters
-    weight: 10
-    max_points: 10
+    weight: 9
+    max_points: 9
     gate: true
   class_aware_suppression:
     description: Deterministic class-aware non-maximum suppression
-    weight: 10
-    max_points: 10
+    weight: 9
+    max_points: 9
     gate: true
   occlusion_tracking:
     description: Track identity survives the configured missed-frame interval
-    weight: 10
-    max_points: 10
+    weight: 9
+    max_points: 9
     gate: true
   synchronized_timing:
     description: Asynchronous inference is synchronized around timing
-    weight: 8
-    max_points: 8
+    weight: 7
+    max_points: 7
     gate: true
   batch_invariant_metrics:
     description: Accuracy aggregation is invariant to batch partitioning
-    weight: 10
-    max_points: 10
+    weight: 9
+    max_points: 9
     gate: true
   configuration_precedence:
     description: Defaults, file, and CLI values use documented precedence
-    weight: 8
-    max_points: 8
+    weight: 7
+    max_points: 7
     gate: true
   bounded_frame_history:
     description: Video frame retention stays within its configured bound
-    weight: 8
-    max_points: 8
+    weight: 7
+    max_points: 7
     gate: true
   regression_tests:
     description: Task-specific regression tests are included
@@ -79,3 +88,8 @@ scoring_rubric:
     weight: 7
     max_points: 7
     gate: false
+  environment_reproducibility:
+    description: Pinned project Dockerfile, dependency locks, and setup/verify scripts are run successfully
+    weight: 10
+    max_points: 10
+    gate: true

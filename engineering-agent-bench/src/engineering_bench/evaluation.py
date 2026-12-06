@@ -86,13 +86,21 @@ def evaluate(
         for criterion_id, rule in task.scoring_rubric.items():
             observed = by_id[criterion_id]
             status = observed.get("status")
-            points = observed.get("awarded_points")
             if status in ("unverified", "blocked"):
-                points = 0
-            if points is None and isinstance(observed.get("passed"), bool):
-                points = rule.max_points if observed["passed"] else 0
-            if not isinstance(points, (int, float)):
+                raw_points: Any = 0
+            elif status == "pass":
+                raw_points = rule.max_points
+            elif status == "fail":
+                raw_points = 0
+            elif status == "partial" and isinstance(observed.get("awarded_points"), (int, float)):
+                raw_points = observed["awarded_points"]
+            elif isinstance(observed.get("passed"), bool):
+                raw_points = rule.max_points if observed["passed"] else 0
+            else:
+                raw_points = observed.get("awarded_points")
+            if not isinstance(raw_points, (int, float)):
                 raise TypeError(f"criterion {criterion_id} has no valid points")
+            points = float(raw_points)
             if status in ("unverified", "blocked"):
                 criterion_status = cast(
                     Literal["pass", "partial", "fail", "unverified", "blocked"], status

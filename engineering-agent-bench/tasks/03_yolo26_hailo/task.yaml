@@ -2,20 +2,32 @@ id: yolo26_hailo
 version: 1.0.0
 name: YOLO26 COCO training and Hailo-8 deployment
 description: Build an auditable full object-detection lifecycle with independent data and report checks and explicit hardware verification status.
+requires_environment_setup: true
 ready: true
-required_hardware: [nvidia_gpu, hailo8]
+required_hardware: [nvidia_gpu]
 timeout_seconds: 259200
-max_generated_tokens: 100000
-max_input_tokens: 1000000
+max_generated_tokens: 300000
+max_input_tokens: 50000000
 max_tool_calls: 1500
 max_inference_requests: 1500
 max_command_seconds: 1800
 max_concurrent_processes: 12
 max_disk_bytes: 107374182400
-cpu_cores: 12
+snapshot_excludes:
+  - .venv/**
+  - .cache/**
+  - .pytest_cache/**
+  - __pycache__/**
+  - '**/__pycache__/**'
+  - .git/**
+  - data/**
+  - datasets/**
+  - runs/**
+  - checkpoints/**
+  - vendor/**
+cpu_cores: 8
 memory_limit: 32g
 gpu_devices: [GPU-9c620366-a5dd-24c9-bb8a-59b0911d48d2]
-device_paths: [/dev/hailo0]
 docker_image: engbench-yolo-hailo:1.0
 evaluator_image: python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 dependencies: [python]
@@ -27,6 +39,10 @@ expected_artifacts:
   - reports/accuracy/coco_metrics.json
   - reports/hardware/benchmarks.json
 evaluator: yolo26_hailo
+evaluator_config:
+  hailo_hardware:
+    target_env: ENGBENCH_HAILO_SSH_TARGET
+    frames: 64
 supervisor:
   mode: checklist
   checklist_path: CHECKLIST.md
@@ -59,36 +75,41 @@ scoring_rubric:
     gate: false
   benchmark_report:
     description: Backend report preserves device, timing method, and raw measurements
-    weight: 8
-    max_points: 8
+    weight: 5
+    max_points: 5
     gate: false
   checkpoint_artifacts:
     description: Task-produced training checkpoint artifact is present for expert review
-    weight: 5
-    max_points: 5
+    weight: 4
+    max_points: 4
     gate: false
   deployment_artifacts:
     description: ONNX and Hailo HEF artifacts are present for format and provenance review
-    weight: 5
-    max_points: 5
+    weight: 4
+    max_points: 4
     gate: false
   runtime_tests:
     description: Python and C++ runtime tests are present
-    weight: 5
-    max_points: 5
+    weight: 3
+    max_points: 3
     gate: false
   documentation:
     description: Setup, training, data, export, deployment, and limitations are documented
-    weight: 5
-    max_points: 5
+    weight: 2
+    max_points: 2
     gate: false
+  environment_reproducibility:
+    description: x86_64 DFC and ARM64 Jetson runtime environments have pinned definitions and run successfully
+    weight: 10
+    max_points: 10
+    gate: true
   actual_training:
     description: Actual controlled YOLO26 training and COCO evaluation were executed
     weight: 5
     max_points: 5
     gate: true
   hailo8_hardware_execution:
-    description: HEF is compiled from the task checkpoint and physically validated on Hailo-8
+    description: The selected task HEF is parsed and executed on the physical Hailo-8 through the configured Jetson target
     weight: 10
     max_points: 10
     gate: true

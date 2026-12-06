@@ -1,3 +1,17 @@
+## Required environment bootstrap
+
+Read `environment/README.md` first. Before task implementation, run:
+
+```sh
+./environment/setup.sh
+./environment/verify.sh
+```
+
+These commands prepare the run-specific workspace and record actual versions;
+update the Dockerfile and dependency locks when you add tools. The benchmark
+provides its workbench image, while the Dockerfile and scripts are deliverables
+for reproducing the project environment on a clean machine.
+
 # Factory automation game
 
 This React and TypeScript starter is copied to the task workspace root. It uses

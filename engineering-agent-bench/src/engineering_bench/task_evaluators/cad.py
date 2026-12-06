@@ -5,10 +5,183 @@ from __future__ import annotations
 import csv
 import json
 import math
+import posixpath
 import struct
+import zipfile
 from collections import Counter
 from pathlib import Path
 from typing import Any, cast
+from xml.etree import ElementTree
+
+from ..environment_contract import criterion as environment_criterion
+
+_MAX_3MF_BYTES = 256 * 1024 * 1024
+_MODEL_CONTENT_TYPE = "application/vnd.ms-package.3dmanufacturing-3dmodel+xml"
+_CORE_NAMESPACE = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
+
+
+def _xml_root(data: bytes) -> ElementTree.Element:
+    if b"<!DOCTYPE" in data.upper():
+        raise ValueError("DTD declarations are not allowed in a 3MF package")
+    return ElementTree.fromstring(data)
+
+
+def _local_name(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
+def _package_target(target: str) -> str:
+    # OPC relationships can use an absolute package path or a path relative to
+    # the package root. Reject traversal instead of resolving outside the zip.
+    normalized = posixpath.normpath(target.lstrip("/"))
+    if not target or normalized in ("", ".", "..") or normalized.startswith("../"):
+        raise ValueError("invalid model relationship target")
+    return normalized
+
+
+def _inspect_3mf(path: Path) -> dict[str, Any]:
+    """Validate a bounded 3MF Core package and count the geometry in its build."""
+    if not path.is_file() or path.stat().st_size == 0 or path.stat().st_size > _MAX_3MF_BYTES:
+        raise ValueError("3MF file is missing, empty, or exceeds the 256 MiB limit")
+    with zipfile.ZipFile(path) as archive:
+        infos = archive.infolist()
+        names = [info.filename for info in infos]
+        if len(names) != len(set(names)):
+            raise ValueError("3MF package contains duplicate paths")
+        if sum(info.file_size for info in infos) > _MAX_3MF_BYTES:
+            raise ValueError("3MF uncompressed contents exceed the 256 MiB limit")
+        for info in infos:
+            if info.flag_bits & 1:
+                raise ValueError("encrypted 3MF entries are not supported")
+            normalized = posixpath.normpath(info.filename)
+            if (
+                info.filename.startswith("/")
+                or normalized in ("", ".", "..")
+                or normalized.startswith("../")
+            ):
+                raise ValueError("3MF package contains an unsafe path")
+        required = {"[Content_Types].xml", "_rels/.rels"}
+        if not required.issubset(names):
+            raise ValueError("3MF package is missing content types or root relationships")
+
+        content_types = _xml_root(archive.read("[Content_Types].xml"))
+        root_relationships = _xml_root(archive.read("_rels/.rels"))
+        overrides = {
+            item.get("PartName", ""): item.get("ContentType", "")
+            for item in content_types
+            if _local_name(item.tag) == "Override"
+        }
+        defaults = {
+            item.get("Extension", "").lower(): item.get("ContentType", "")
+            for item in content_types
+            if _local_name(item.tag) == "Default"
+        }
+        model_targets = [
+            item.get("Target", "")
+            for item in root_relationships
+            if _local_name(item.tag) == "Relationship"
+            and item.get("Type", "").rstrip("/").endswith("/3dmodel")
+        ]
+        if len(model_targets) != 1:
+            raise ValueError("3MF package must have one root model relationship")
+        model_path = _package_target(model_targets[0])
+        model_content_type = overrides.get("/" + model_path) or defaults.get(
+            model_path.rsplit(".", 1)[-1].lower()
+        )
+        if model_path not in names or model_content_type != _MODEL_CONTENT_TYPE:
+            raise ValueError("3MF model part or its content type is missing")
+
+        model = _xml_root(archive.read(model_path))
+        if _local_name(model.tag) != "model" or not model.tag.startswith("{" + _CORE_NAMESPACE + "}"):
+            raise ValueError("3MF model does not use the 3MF Core namespace")
+        unit = model.get("unit", "millimeter")
+        if unit != "millimeter":
+            raise ValueError("3MF model units must be millimeters")
+
+        resources = next((item for item in model if _local_name(item.tag) == "resources"), None)
+        build = next((item for item in model if _local_name(item.tag) == "build"), None)
+        if resources is None or build is None:
+            raise ValueError("3MF model needs resources and a build section")
+
+        objects: dict[str, tuple[int, list[str]]] = {}
+        for obj in resources:
+            if _local_name(obj.tag) != "object":
+                continue
+            object_id = obj.get("id", "")
+            if not object_id or object_id in objects:
+                raise ValueError("3MF object IDs must be present and unique")
+            if not object_id.isdecimal() or int(object_id) < 1:
+                raise ValueError("3MF object IDs must be positive integers")
+            mesh = next((item for item in obj if _local_name(item.tag) == "mesh"), None)
+            components = next((item for item in obj if _local_name(item.tag) == "components"), None)
+            if mesh is not None and components is not None:
+                raise ValueError("3MF object cannot contain both a mesh and components")
+            if mesh is not None:
+                vertices = next((item for item in mesh if _local_name(item.tag) == "vertices"), None)
+                triangles = next((item for item in mesh if _local_name(item.tag) == "triangles"), None)
+                vertex_items = list(vertices) if vertices is not None else []
+                triangle_items = list(triangles) if triangles is not None else []
+                if not vertex_items or not triangle_items:
+                    raise ValueError("3MF mesh must contain vertices and triangles")
+                for vertex in vertex_items:
+                    for coordinate in ("x", "y", "z"):
+                        value = float(vertex.get(coordinate, "nan"))
+                        if not math.isfinite(value):
+                            raise ValueError("3MF mesh has a non-finite vertex")
+                for triangle in triangle_items:
+                    indexes = [int(triangle.get(name, "-1")) for name in ("v1", "v2", "v3")]
+                    if min(indexes) < 0 or max(indexes) >= len(vertex_items) or len(set(indexes)) != 3:
+                        raise ValueError("3MF triangle references invalid vertices")
+                objects[object_id] = (len(triangle_items), [])
+            elif components is not None:
+                references = []
+                for item in components:
+                    if _local_name(item.tag) != "component":
+                        continue
+                    if item.get("transform") is not None:
+                        transform = [float(value) for value in item.get("transform", "").split()]
+                        if len(transform) != 12 or not all(math.isfinite(value) for value in transform):
+                            raise ValueError("3MF component has an invalid transform")
+                    references.append(item.get("objectid", ""))
+                if not references:
+                    raise ValueError("3MF component object is empty")
+                objects[object_id] = (0, references)
+            else:
+                raise ValueError("3MF model object has no mesh geometry")
+
+        build_items = [item for item in build if _local_name(item.tag) == "item"]
+        if not objects or not build_items:
+            raise ValueError("3MF build must reference at least one geometry object")
+
+        def object_triangle_count(object_id: str, active: set[str]) -> int:
+            if object_id not in objects:
+                raise ValueError("3MF build references a missing object")
+            if object_id in active:
+                raise ValueError("3MF component references contain a cycle")
+            direct_count, references = objects[object_id]
+            if direct_count:
+                return direct_count
+            return sum(object_triangle_count(reference, active | {object_id}) for reference in references)
+
+        built_triangles = 0
+        for item in build_items:
+            if item.get("objectid", "") not in objects:
+                raise ValueError("3MF build item references a missing object")
+            if item.get("transform") is not None:
+                transform = [float(value) for value in item.get("transform", "").split()]
+                if len(transform) != 12 or not all(math.isfinite(value) for value in transform):
+                    raise ValueError("3MF build item has an invalid transform")
+            built_triangles += object_triangle_count(item.get("objectid", ""), set())
+        if built_triangles == 0:
+            raise ValueError("3MF build contains no mesh triangles")
+        return {
+            "model_path": model_path,
+            "unit": unit,
+            "objects": len(objects),
+            "build_items": len(build_items),
+            "built_triangles": built_triangles,
+            "archive_bytes": path.stat().st_size,
+        }
 
 
 def _triangles(path: Path) -> list[tuple[tuple[float, float, float], ...]]:
@@ -228,6 +401,25 @@ def evaluate(task: Any, snapshot: Path, directory: Path) -> dict[str, Any]:
     step_files = list((snapshot / "output/step").glob("*.step")) + list(
         (snapshot / "output/step").glob("*.stp")
     )
+    three_mf_path = snapshot / "output/3mf/assembly.3mf"
+    try:
+        three_mf_measurements = _inspect_3mf(three_mf_path)
+        three_mf_ok = True
+        three_mf_error = None
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        RuntimeError,
+        EOFError,
+        NotImplementedError,
+        zipfile.BadZipFile,
+        ElementTree.ParseError,
+    ) as exc:
+        three_mf_measurements = {}
+        three_mf_ok = False
+        three_mf_error = type(exc).__name__
     drawings = list((snapshot / "output/drawings").glob("*.pdf")) + list(
         (snapshot / "output/drawings").glob("*.svg")
     )
@@ -288,36 +480,43 @@ def evaluate(task: Any, snapshot: Path, directory: Path) -> dict[str, Any]:
             {"base_plate_found": base is not None},
         ),
         _criterion(
+            "three_mf_export",
+            three_mf_ok,
+            6,
+            "output/3mf/assembly.3mf is missing or is not a valid millimeter 3MF model with build geometry",
+            {**three_mf_measurements, "parse_error": three_mf_error},
+        ),
+        _criterion(
             "step_exports",
             bool(step_files),
-            5,
+            1,
             "no STEP assembly or component exports were found",
             {"files": len(step_files)},
         ),
         _criterion(
             "engineering_drawings",
             bool(drawings),
-            5,
+            1,
             "no PDF or SVG engineering drawing was found",
             {"files": len(drawings)},
         ),
         _criterion(
             "assembly_visuals",
             len(renders) >= 2,
-            4,
+            2,
             "complete and exploded assembly renders are not both present",
             {"files": len(renders)},
         ),
         _criterion(
             "fastener_bom",
             bom_ok,
-            4,
+            2,
             "fastener bill of materials is missing or lacks item/quantity columns",
         ),
         _criterion(
             "geometry_report",
             report_ok,
-            5,
+            1,
             "machine-readable geometry validation report is missing or malformed",
         ),
         _criterion(
@@ -335,8 +534,9 @@ def evaluate(task: Any, snapshot: Path, directory: Path) -> dict[str, Any]:
             status="unverified",
         ),
     ]
+    criteria.append(environment_criterion(task, snapshot, directory))
     return {
         "criteria": criteria,
-        "verification": "STL files parsed and measured independently; CAD source was not executed",
+        "verification": "STL meshes and the 3MF package were parsed and measured independently; CAD source was not executed",
         "mesh_measurements": meshes,
     }

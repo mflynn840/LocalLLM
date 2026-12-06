@@ -1,5 +1,14 @@
 # Parametric sensor assembly delivery checklist
 
+## Environment setup (complete before implementation)
+
+- [ ] Read `environment/README.md` and inspect the base image and dependency locks.
+- [ ] Finish the project Dockerfile, setup script, and verification script for the task's actual tools and target architecture.
+- [ ] Run `./environment/setup.sh` and `./environment/verify.sh`; retain their measured `reports/environment_setup.json` output.
+- [ ] Confirm the pinned OpenSCAD build passes the 3MF exporter smoke test recorded by `./environment/verify.sh`.
+- [ ] Add ignore rules for generated environments, caches, datasets, checkpoints, model binaries, and other large artifacts.
+
+
 Check items only after verifying the generated geometry or a reproducible command. The checklist does not replace independent mesh, dimension, or fit checks. Do not describe digital clearance checks as proof of physical fit.
 
 ## Parametric source and design intent
@@ -43,6 +52,8 @@ Check items only after verifying the generated geometry or a reproducible comman
 - [ ] Document print orientation, perimeters, infill, supports, and material-specific cautions.
 - [ ] Avoid trapped or inaccessible support material and unsupported features where practical.
 - [ ] Export an individual STL for every printable component and identify units and orientation.
+- [ ] Export `output/3mf/assembly.3mf` from the parametric source in millimeters; confirm the archive has nonempty build geometry and preserves separate printable objects where supported.
+- [ ] If Orca Slicer CLI is available, run `snapmaker-orca --allow-newer-file=1 --info output/3mf/assembly.3mf` and record whether it successfully inspected the file.
 - [ ] Export STEP components or assembly where the chosen CAD tool supports it; state any limitation.
 - [ ] Ensure each STL has finite coordinates, positive volume, consistent units, and a closed manifold surface.
 - [ ] Check that there are no degenerate triangles, duplicate faces, or unintended disconnected shells.
@@ -50,6 +61,7 @@ Check items only after verifying the generated geometry or a reproducible comman
 - [ ] Include screenshots or renders that identify the camera, LiDAR, adjustment, and mounting interfaces.
 - [ ] Include a machine-readable geometry and manufacturing report with pass/fail evidence per check.
 - [ ] Distinguish digital inspection from slicer verification and from a physical test print.
+- [ ] Do not mark slicing or physical fit as verified merely because the 3MF package structure passes validation.
 
 ## Validation and documentation
 

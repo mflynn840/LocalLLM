@@ -18,7 +18,7 @@ from typing import Any, Literal
 
 import psutil
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .supervisor_config import SupervisorConfig
 
@@ -85,6 +85,7 @@ class Task(BaseModel):
     ready: bool = True
     name: str
     description: str
+    requires_environment_setup: bool = False
     timeout_seconds: int = Field(default=60, gt=0)
     max_generated_tokens: int = Field(default=10000, gt=0)
     max_tool_calls: int = Field(default=100, gt=0)
@@ -109,6 +110,7 @@ class Task(BaseModel):
     )
     network_policy: Literal["none", "allowed"] = "none"
     cpu_cores: float = Field(default=2, gt=0)
+    pids_limit: int = Field(default=128, ge=16, le=65536)
     memory_limit: str = Field(default="1g", pattern=r"^[1-9][0-9]*[kKmMgG]$")
     scratch_limit_bytes: int = Field(default=134217728, gt=0)
     scratch_executable: bool = False
@@ -116,6 +118,7 @@ class Task(BaseModel):
     gpu_devices: list[str] = []
     device_paths: list[str] = []
     read_only_mounts: list[ReadOnlyMount] = []
+    snapshot_excludes: list[str] = Field(default_factory=list)
     expected_artifacts: list[str] = []
     evaluator: str | None = None
     evaluator_config: dict[str, Any] = Field(default_factory=dict)
@@ -133,6 +136,21 @@ class Task(BaseModel):
     container_environment: list[str] = Field(default_factory=list)
     container_environment_values: dict[str, str] = Field(default_factory=dict)
     path: Path = Path(".")
+
+    @field_validator("snapshot_excludes")
+    @classmethod
+    def validate_snapshot_excludes(cls, patterns: list[str]) -> list[str]:
+        for pattern in patterns:
+            if (
+                not isinstance(pattern, str)
+                or not pattern
+                or pattern.startswith("/")
+                or "\\" in pattern
+                or "\x00" in pattern
+                or ".." in Path(pattern).parts
+            ):
+                raise ValueError("snapshot exclusion patterns must be safe relative globs")
+        return patterns
 
 
 class Model(BaseModel):
@@ -264,6 +282,24 @@ def validate(task: Task) -> list[str]:
         except ValueError:
             errors.append(f"invalid asset path: {asset}")
     if task.execution_backend == "docker":
+        try:
+            cpu_info = subprocess.run(
+                ["docker", "info", "--format", "{{.NCPU}}"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            if cpu_info.returncode == 0:
+                daemon_cpus = float(cpu_info.stdout.strip())
+                if task.cpu_cores > daemon_cpus:
+                    errors.append(
+                        f"task cpu_cores ({task.cpu_cores:g}) exceeds Docker daemon CPUs "
+                        f"({daemon_cpus:g})"
+                    )
+        except (OSError, ValueError, subprocess.SubprocessError):
+            # The image checks below provide the main Docker availability diagnostic.
+            pass
         images = [task.docker_image]
         images.append(DOCKER_HELPER_IMAGE)
         if task.evaluator_image:
@@ -544,6 +580,7 @@ class ProcessManager:
     def __init__(self, workspace: Path, output: Path):
         self.workspace = workspace
         self.output = output
+        self.snapshot_excludes: list[str] = []
         self.processes: dict[int, tuple[subprocess.Popen[bytes], Any]] = {}
         self.max_concurrent_processes = 4
         self.secrets: list[str] = []
@@ -553,6 +590,10 @@ class ProcessManager:
         self._readers: dict[int, threading.Thread] = {}
         self._truncated: set[int] = set()
         self._log_errors: list[str] = []
+        self.disk_budget_bytes: int | None = None
+        self.disk_budget_exceeded = False
+        self.disk_usage_bytes = 0
+        self._disk_usage_checked_at = 0.0
 
     def read_file(self, path: str) -> str:
         from .workspace_files import read_file
@@ -565,12 +606,32 @@ class ProcessManager:
         write_file(self.workspace, path, content)
 
     def snapshot(self, destination: Path) -> None:
-        for entry in self.workspace.rglob("*"):
-            if entry.is_symlink():
-                raise ValueError(
-                    f"refusing to collect symbolic link: {entry.relative_to(self.workspace)}"
-                )
-        shutil.copytree(self.workspace, destination, symlinks=True)
+        from .workspace_snapshot import copy_filtered_workspace
+
+        copy_filtered_workspace(self.workspace, destination, self.snapshot_excludes)
+
+    def workspace_size_bytes(self) -> int:
+        """Return the logical size of regular workspace files."""
+        total = 0
+        for path in self.workspace.rglob("*"):
+            try:
+                if path.is_file() and not path.is_symlink():
+                    total += path.stat().st_size
+            except FileNotFoundError:
+                continue
+        return total
+
+    def check_workspace_budget(self, *, force: bool = False) -> bool:
+        """Check the configured workspace budget, throttling repeated filesystem walks."""
+        if self.disk_budget_bytes is None or self.disk_budget_exceeded:
+            return self.disk_budget_exceeded
+        now = time.monotonic()
+        if not force and now - self._disk_usage_checked_at < 2.0:
+            return False
+        self.disk_usage_bytes = self.workspace_size_bytes()
+        self._disk_usage_checked_at = now
+        self.disk_budget_exceeded = self.disk_usage_bytes > self.disk_budget_bytes
+        return self.disk_budget_exceeded
 
     def dispose(self) -> None:
         pass
@@ -717,6 +778,9 @@ def run_command(
             cancelled = True
             manager.stop(pid)
             break
+        if manager.check_workspace_budget():
+            manager.stop(pid)
+            break
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             timed_out = True
@@ -726,7 +790,14 @@ def run_command(
             proc.wait(timeout=min(0.1, remaining))
         except subprocess.TimeoutExpired:
             continue
-    return {**manager.status(pid), "timed_out": timed_out, "cancelled": cancelled}
+    manager.check_workspace_budget(force=True)
+    return {
+        **manager.status(pid),
+        "timed_out": timed_out,
+        "cancelled": cancelled,
+        "workspace_disk_budget_exceeded": manager.disk_budget_exceeded,
+        "workspace_bytes": manager.disk_usage_bytes,
+    }
 
 
 def resources() -> dict[str, Any]:

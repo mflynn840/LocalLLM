@@ -1,3 +1,16 @@
+## Mandatory first step: set up the project environment
+
+Before changing task code, read `environment/README.md`, inspect the pinned
+Dockerfile and lock files, and complete `./environment/setup.sh` followed by
+`./environment/verify.sh`. Setup is required work and a hard-scored task
+criterion. Update the environment recipe and dependency locks whenever you add
+a tool or package. Record measured versions in
+`reports/environment_setup.json`; never hand-write a success result. Keep
+caches, datasets, checkpoints, model files, build output, and credentials out
+of Git. Docker is unavailable inside the benchmark workbench, so setup and
+verification prepare the active environment while the Dockerfile is the
+reproducible image recipe you deliver.
+
 
 Task 5: Browser-Based Factory Automation Game
 
@@ -78,3 +91,24 @@ Performance measurements.
 README containing setup instructions and gameplay controls.
 
 Launch the application, interact with it, inspect its visual appearance and correct any discovered functional or graphical defects.
+
+## Public acceptance details
+
+- `stepWorld(world)` is a pure transition: return the next world with `tick`
+  increased by exactly one, without mutating `world`.
+- Save data must include an integer `version` or `schemaVersion` and preserve
+  all state needed for identical deterministic continuation after loading.
+- Include a visible, accessible `h1` that describes the active world after the
+  new-game control is selected.
+- `reports/performance.json` must use the keys `browser`, `hardware`,
+  `viewport`, `seed`, `entity_count`, `warmup_count`, `duration_seconds`,
+  `frame_time_samples_ms`, and `memory_method`. Use at least 1,000 entities;
+  provide a non-empty array of finite positive frame-time samples and a
+  positive duration. `viewport` must be an object with positive integer
+  `width` and `height` fields, such as `{"width": 1280, "height": 720}`.
+- Keep the exact report and screenshot paths from `REQUIREMENTS.md`, and run
+  the browser smoke, end-to-end, production build, and test commands before
+  finishing.
+- `reports/screenshots/03-production-line.png` must show the seeded demo after
+  production has started, with the tutorial overlay dismissed. Do not submit a
+  screenshot of an empty world for this path.

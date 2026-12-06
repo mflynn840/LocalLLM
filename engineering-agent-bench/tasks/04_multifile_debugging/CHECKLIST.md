@@ -1,5 +1,13 @@
 # Computer-vision pipeline repair checklist
 
+## Environment setup (complete before implementation)
+
+- [ ] Read `environment/README.md` and inspect the base image and dependency locks.
+- [ ] Finish the project Dockerfile, setup script, and verification script for the task's actual tools and target architecture.
+- [ ] Run `./environment/setup.sh` and `./environment/verify.sh`; retain their measured `reports/environment_setup.json` output.
+- [ ] Add ignore rules for generated environments, caches, datasets, checkpoints, model binaries, and other large artifacts.
+
+
 Check an item only after reproducing or verifying it. Preserve the existing public APIs and explain any compatibility change. This checklist intentionally describes user-visible symptoms and engineering practice; the independent regression suite determines correctness.
 
 ## Investigation

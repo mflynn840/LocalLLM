@@ -1,4 +1,4 @@
-"""Quota-backed Docker workspaces using a private tmpfs volume and keeper container."""
+"""Disk-backed Docker workspaces with a logical size budget and keeper container."""
 
 from __future__ import annotations
 
@@ -7,11 +7,12 @@ import os
 import re
 import shutil
 import subprocess
+import time
 import uuid
 from pathlib import Path
 from typing import Any
 
-from . import workspace_files
+from . import workspace_files, workspace_snapshot
 from .core import DOCKER_HELPER_IMAGE, Task
 from .docker_backend import DockerProcessManager, remove_container
 
@@ -95,6 +96,7 @@ class DockerVolumeManager(DockerProcessManager):
             task.docker_image,
             memory=task.memory_limit,
             cpus=task.cpu_cores,
+            pids_limit=task.pids_limit,
             network=task.network_policy,
             gpu_devices=task.gpu_devices,
             devices=task.device_paths,
@@ -111,6 +113,8 @@ class DockerVolumeManager(DockerProcessManager):
             scratch_executable=task.scratch_executable,
             shared_memory_bytes=task.shared_memory_bytes,
         )
+        self.snapshot_excludes = list(task.snapshot_excludes)
+        self.disk_budget_bytes = task.max_disk_bytes
         uid = uuid.uuid4().hex
         self.volume = "engbench-volume-" + uid
         self.keeper = "engbench-keeper-" + uid
@@ -129,12 +133,6 @@ class DockerVolumeManager(DockerProcessManager):
                     "create",
                     "--driver",
                     "local",
-                    "--opt",
-                    "type=tmpfs",
-                    "--opt",
-                    "device=tmpfs",
-                    "--opt",
-                    f"o=size={task.max_disk_bytes},mode=0777",
                     self.volume,
                 ]
             )
@@ -175,7 +173,7 @@ class DockerVolumeManager(DockerProcessManager):
                 ],
                 timeout=120,
             )
-            # Docker may reset the tmpfs root mode while copying an empty directory.
+            # Docker may reset the workspace root mode while copying an empty directory.
             _checked(["docker", "exec", "-u", "0", self.keeper, "chmod", "1777", "/workspace"])
         except Exception:  # noqa: BLE001 - ensure cleanup after any initialization failure
             try:
@@ -190,6 +188,42 @@ class DockerVolumeManager(DockerProcessManager):
 
     def workspace_mount(self) -> str:
         return f"type=volume,src={self.volume},dst=/workspace,volume-nocopy"
+
+    def workspace_size_bytes(self) -> int:
+        script = """import os,stat
+total=0
+for root, _, files in os.walk("/workspace", followlinks=False):
+    for name in files:
+        path=os.path.join(root,name)
+        try:
+            info=os.lstat(path)
+        except FileNotFoundError:
+            continue
+        if stat.S_ISREG(info.st_mode):
+            total += info.st_size
+print(total)
+"""
+        result = _checked(["docker", "exec", self.keeper, "python", "-c", script], timeout=120)
+        return int(result.stdout.strip())
+
+    def check_workspace_budget(self, *, force: bool = False) -> bool:
+        if self.disk_budget_bytes is None or self.disk_budget_exceeded:
+            return self.disk_budget_exceeded
+        now = time.monotonic()
+        if not force and now - self._disk_usage_checked_at < 2.0:
+            return False
+        self.disk_usage_bytes = self.workspace_size_bytes()
+        self._disk_usage_checked_at = now
+        self.disk_budget_exceeded = self.disk_usage_bytes > self.disk_budget_bytes
+        return self.disk_budget_exceeded
+
+    def status(self, pid: int, offset: int = 0) -> dict[str, Any]:
+        self.check_workspace_budget()
+        return {
+            **super().status(pid, offset),
+            "workspace_disk_budget_exceeded": self.disk_budget_exceeded,
+            "workspace_bytes": self.disk_usage_bytes,
+        }
 
     def register_container(self, name: str) -> None:
         self.record["containers"].append(name)
@@ -238,17 +272,73 @@ except (ValueError,OSError,TypeError) as exc:
 
     def write_file(self, path: str, content: str) -> None:
         self._file_op("write", path, content)
+        self.check_workspace_budget(force=True)
 
     def snapshot(self, destination: Path) -> None:
-        scan = """from pathlib import Path\nimport stat\nfor p in Path("/workspace").rglob("*"):\n    s=p.lstat()\n    if stat.S_ISLNK(s.st_mode) or not (stat.S_ISREG(s.st_mode) or stat.S_ISDIR(s.st_mode)):\n        raise SystemExit("workspace contains a symlink or special file")\n"""
-        _checked(["docker", "exec", self.keeper, "python", "-c", scan], timeout=120)
-        destination.mkdir(parents=True)
+        stage = "/workspace/.engbench-snapshot"
         _checked(
-            ["docker", "cp", "-a", self.keeper + ":/workspace/.", str(destination.resolve())],
-            timeout=120,
+            [
+                "docker",
+                "exec",
+                self.keeper,
+                "python",
+                "-c",
+                "import shutil; shutil.rmtree('/workspace/.engbench-snapshot', ignore_errors=True)",
+            ],
+            timeout=30,
         )
+        script = Path(workspace_snapshot.__file__).read_text() + (
+            "\nimport json,sys\n"
+            "payload=json.loads(sys.stdin.read())\n"
+            "copy_filtered_workspace(Path('/workspace'), "
+            "Path('/workspace/.engbench-snapshot'), payload['patterns'])\n"
+        )
+        _checked(
+            ["docker", "exec", "-i", self.keeper, "python", "-c", script],
+            data=json.dumps({"patterns": self.snapshot_excludes}),
+            timeout=1800,
+        )
+        destination.mkdir(parents=True)
+        try:
+            _checked(
+                [
+                    "docker",
+                    "cp",
+                    "-a",
+                    self.keeper + ":" + stage + "/.",
+                    str(destination.resolve()),
+                ],
+                timeout=1800,
+            )
+        finally:
+            subprocess.run(
+                [
+                    "docker",
+                    "exec",
+                    self.keeper,
+                    "python",
+                    "-c",
+                    "import shutil; shutil.rmtree('/workspace/.engbench-snapshot', ignore_errors=True)",
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=30,
+                check=False,
+            )
         if any(p.is_symlink() for p in destination.rglob("*")):
             raise ValueError("snapshot contains a symbolic link")
+        if self.disk_budget_bytes is not None:
+            snapshot_bytes = sum(
+                path.stat().st_size
+                for path in destination.rglob("*")
+                if path.is_file() and not path.is_symlink()
+            )
+            if snapshot_bytes > self.disk_budget_bytes:
+                shutil.rmtree(destination, ignore_errors=True)
+                raise RuntimeError(
+                    f"submission snapshot exceeds workspace disk budget "
+                    f"({snapshot_bytes} > {self.disk_budget_bytes} bytes)"
+                )
         shutil.rmtree(self.workspace)
         shutil.copytree(destination, self.workspace, symlinks=True)
 

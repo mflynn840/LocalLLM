@@ -1,5 +1,13 @@
 # YOLO26 and Hailo-8 delivery checklist
 
+## Environment setup (complete before implementation)
+
+- [ ] Read `environment/README.md` and inspect the base image and dependency locks.
+- [ ] Finish the project Dockerfile, setup script, and verification script for the task's actual tools and target architecture.
+- [ ] Run `./environment/setup.sh` and `./environment/verify.sh`; retain their measured `reports/environment_setup.json` output.
+- [ ] Add ignore rules for generated environments, caches, datasets, checkpoints, model binaries, and other large artifacts.
+
+
 Use this checklist to track work, not to claim acceptance. Record actual commands and artifact hashes. A report or screenshot alone does not prove training, compilation, or physical accelerator execution. Mark a hardware stage blocked when the required device or licensed SDK is unavailable.
 
 ## Data and reproducibility
@@ -69,6 +77,7 @@ Use this checklist to track work, not to claim acceptance. Record actual command
 ## Physical validation and performance
 
 - [ ] Verify the physical device, runtime, firmware, and driver versions before loading the HEF.
+- [ ] Save the selected Hailo-8 artifact at `artifacts/hef/yolo26n_hailo8.hef` and run the configured Jetson smoke with `ENGBENCH_HAILO_SSH_TARGET` set on the harness host.
 - [ ] Show that inference was executed on the physical Hailo-8, with device identity and runtime evidence.
 - [ ] Run real-image and continuous-video inference and preserve sample outputs.
 - [ ] Evaluate the HEF on the official COCO validation set and compare against PyTorch and ONNX.

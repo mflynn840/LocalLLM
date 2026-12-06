@@ -24,7 +24,7 @@ while (($#)); do
   esac
 done
 
-for variable in HAILO_DFC_WHEEL_PATH HAILORT_WHEEL_PATH HAILORT_DEB_PATH; do
+for variable in HAILO_DFC_WHEEL_PATH HAILORT_DEB_PATH HAILORT_DRIVER_DEB_PATH; do
   if [[ -z "${!variable:-}" || ! -f "${!variable}" ]]; then
     echo "Provide ${variable} from the authorized Hailo download." >&2
     exit 2
@@ -45,11 +45,11 @@ mkdir -p -- "$(dirname -- "${OUTPUT}")"
 TEMP="$(mktemp "${OUTPUT}.tmp.XXXXXX")"
 trap 'rm -f -- "${TEMP}"' EXIT
 {
-  echo '# sha256-lock-v1; contains vendor package names and hashes, never package data.'
+  echo '# sha256-lock-v1; package names and hashes only, never vendor package data.'
   for record in \
     "HAILO_DFC_WHEEL_PATH=${HAILO_DFC_WHEEL_PATH}" \
-    "HAILORT_WHEEL_PATH=${HAILORT_WHEEL_PATH}" \
-    "HAILORT_DEB_PATH=${HAILORT_DEB_PATH}"; do
+    "HAILORT_DEB_PATH=${HAILORT_DEB_PATH}" \
+    "HAILORT_DRIVER_DEB_PATH=${HAILORT_DRIVER_DEB_PATH}"; do
     variable="${record%%=*}"
     path="${record#*=}"
     digest="$(sha256sum -- "${path}" | awk '{print $1}')"

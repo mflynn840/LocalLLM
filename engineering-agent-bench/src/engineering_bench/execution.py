@@ -11,8 +11,11 @@ from .plugins import resolve
 
 def create(task: Task, workspace: Path, logs: Path) -> ProcessManager:
     if task.execution_backend == "local":
-        return ProcessManager(workspace, logs)
-    if task.execution_backend == "docker":
-        return DockerVolumeManager(task, workspace, logs)
-    plugin = resolve("engineering_bench.executors", task.execution_backend)
-    return plugin.create(task, workspace, logs)
+        manager = ProcessManager(workspace, logs)
+    elif task.execution_backend == "docker":
+        manager = DockerVolumeManager(task, workspace, logs)
+    else:
+        plugin = resolve("engineering_bench.executors", task.execution_backend)
+        manager = plugin.create(task, workspace, logs)
+    manager.snapshot_excludes = list(task.snapshot_excludes)
+    return manager

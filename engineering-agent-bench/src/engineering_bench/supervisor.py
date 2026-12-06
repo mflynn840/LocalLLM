@@ -24,6 +24,15 @@ class SupervisorError(RuntimeError):
     pass
 
 
+def _write_atomic(path: Path, content: str) -> None:
+    temporary = path.with_name(f".{path.name}-{uuid.uuid4().hex}.tmp")
+    try:
+        temporary.write_text(content)
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 class Decision(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: Literal["continue", "finish"]
@@ -111,7 +120,8 @@ class Supervisor:
             folder.mkdir(mode=0o700, exist_ok=True)
             request_id = uuid.uuid4().hex
             target = folder / "request.json"
-            target.write_text(
+            _write_atomic(
+                target,
                 json.dumps(
                     {
                         "request_id": request_id,
@@ -250,8 +260,7 @@ def submit_manual(
         "reason": "manual review",
     }
     target = request_path.with_name("response.json")
-    temporary = target.with_name(f".response-{uuid.uuid4().hex}.tmp")
-    temporary.write_text(
-        json.dumps({"request_id": request_data["request_id"], "decision": decision})
+    _write_atomic(
+        target,
+        json.dumps({"request_id": request_data["request_id"], "decision": decision}),
     )
-    os.replace(temporary, target)

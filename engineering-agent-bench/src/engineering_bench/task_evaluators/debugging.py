@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from ..environment_contract import criterion as environment_criterion
 from ..sandbox_eval import run_python_worker
 
 WORKER = r"""import dataclasses,json,sys
@@ -264,6 +265,7 @@ def evaluate(task: Any, snapshot: Path, directory: Path) -> dict[str, Any]:
             {"bytes": reports.stat().st_size if reports.is_file() else 0},
         ),
     ]
+    criteria.append(environment_criterion(task, snapshot, directory))
     return {
         "criteria": criteria,
         "verification": "hidden deterministic black-box cases; no model weights or GPU required",

@@ -1,0 +1,16 @@
+name: qwen4_heretic_followup
+agent: native
+models: [qwen4_heretic]
+tasks:
+  - robotics_isaac
+  - yolo26_hailo
+  - factory_game
+repetitions: 1
+backend: docker
+max_concurrent_runs: 1
+max_run_retries: 3
+allow_shared_hardware: false
+profile:
+  mode: capability
+  max_generated_tokens: 300000
+  max_input_tokens: 50000000

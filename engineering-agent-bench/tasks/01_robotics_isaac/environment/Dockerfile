@@ -6,6 +6,10 @@ WORKDIR /workspace
 ENV PATH="/opt/isaaclab-venv/bin:${PATH}"
 USER root
 RUN ln -sfn /opt/isaaclab-venv/bin/python3 /usr/local/bin/python \
-    && ln -sfn /workspace/isaaclab/isaaclab.sh /usr/local/bin/isaaclab
+    && mv /workspace/isaaclab /opt/isaaclab-source \
+    && find /opt/isaaclab-venv/lib/python3.12/site-packages -type f -name '__editable__*_finder.py' \
+        -exec sed -i 's#/workspace/isaaclab#/opt/isaaclab-source#g' {} + \
+    && ln -sfn /opt/isaaclab-source/isaaclab.sh /usr/local/bin/isaaclab \
+    && python -c 'import isaaclab; print("Isaac Lab source:", isaaclab.__file__)'
 USER isaaclab
 

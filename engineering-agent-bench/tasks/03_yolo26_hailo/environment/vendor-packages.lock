@@ -1,0 +1,4 @@
+# sha256-lock-v1; package names and hashes only, never vendor package data.
+HAILO_DFC_WHEEL_PATH hailo_dataflow_compiler-3.34.0-py3-none-linux_x86_64.whl f539ebb5997149ec68ca443a547196a03d28c624fbb072fdcd22a7d37fad9fb1
+HAILORT_DEB_PATH hailort_4.24.0_arm64.deb 9ac1a633cf8adb3e036544ddc2ac9568acacc31bef41a518da7e14343b4e5cc6
+HAILORT_DRIVER_DEB_PATH hailort-pcie-driver_4.24.0_all.deb 3d13d833cfafe1231f42ead9b02f1c08348fa640fd282119e57baa848b31618b

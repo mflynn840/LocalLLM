@@ -1,18 +1,28 @@
 id: factory_game
-version: 1.0.0
+version: 1.0.3
 name: Browser-based factory automation game
 description: Build a deterministic and locally playable browser factory game with independent simulation contracts and clearly separated browser-review criteria.
+requires_environment_setup: true
 ready: true
 required_hardware: []
 timeout_seconds: 14400
-max_generated_tokens: 60000
-max_input_tokens: 600000
+max_generated_tokens: 300000
+max_input_tokens: 50000000
 max_tool_calls: 1000
 max_inference_requests: 1000
 max_command_seconds: 600
 max_concurrent_processes: 8
 max_disk_bytes: 5368709120
+snapshot_excludes:
+  - .venv/**
+  - .cache/**
+  - .pytest_cache/**
+  - __pycache__/**
+  - '**/__pycache__/**'
+  - .git/**
+  - node_modules/**
 cpu_cores: 4
+pids_limit: 256
 memory_limit: 8g
 docker_image: engbench-game:1.0
 dependencies: [node, npm, chromium]
@@ -29,33 +39,33 @@ supervisor:
 scoring_rubric:
   world_contract:
     description: Seeded 64 by 64 world state satisfies hidden deterministic cases
-    weight: 20
-    max_points: 20
+    weight: 18
+    max_points: 18
     gate: true
   placement_safety:
     description: Invalid placements are rejected with an explanation and no state mutation
-    weight: 10
-    max_points: 10
+    weight: 9
+    max_points: 9
     gate: true
   persistence_contract:
     description: Versioned save/load round trip preserves state and deterministic continuation
-    weight: 15
-    max_points: 15
+    weight: 13
+    max_points: 13
     gate: true
   project_structure:
     description: React/TypeScript app, modular simulation, tests, and local browser entry point are present
-    weight: 10
-    max_points: 10
+    weight: 9
+    max_points: 9
     gate: true
   browser_smoke:
     description: Built app launches offline in Chromium, enters a world, renders a grid, fits mobile viewports, and has no browser errors
-    weight: 5
-    max_points: 5
+    weight: 4
+    max_points: 4
     gate: true
   production_chain_review:
     description: A human-verified mine-to-product chain works in a fresh world
-    weight: 10
-    max_points: 10
+    weight: 9
+    max_points: 9
     gate: true
   performance_report:
     description: Machine-readable 1,000-entity performance report includes method metadata and raw frame-time samples
@@ -64,11 +74,16 @@ scoring_rubric:
     gate: false
   browser_scenario:
     description: Browser interaction, save flow, and console behavior were reviewed in a real browser
-    weight: 10
-    max_points: 10
+    weight: 9
+    max_points: 9
     gate: true
   visual_review:
     description: Human reviewer confirmed visual hierarchy, responsive behavior, and legibility
+    weight: 9
+    max_points: 9
+    gate: true
+  environment_reproducibility:
+    description: Pinned project Dockerfile, dependency locks, and setup/verify scripts are run successfully
     weight: 10
     max_points: 10
     gate: true

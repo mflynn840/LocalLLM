@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
+import os
+import re
+import subprocess
+import uuid
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+from ..environment_contract import criterion as environment_criterion
 from ..sandbox_eval import run_python_worker
 
 WORKER = r"""import json,sys
@@ -250,6 +256,135 @@ def _configs_valid(root: Path) -> tuple[bool, list[str]]:
     return not errors, errors
 
 
+def _hailo_hardware_smoke(task: Any, snapshot: Path, directory: Path) -> dict[str, Any]:
+    """Run a fixed HailoRT CLI smoke on the configured Jetson, never submission code."""
+    config = task.evaluator_config.get("hailo_hardware", {})
+    target_env = config.get("target_env", "ENGBENCH_HAILO_SSH_TARGET")
+    if not isinstance(target_env, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]*", target_env):
+        return {"status": "blocked", "reason": "invalid SSH target environment setting"}
+    target = os.environ.get(target_env, "").strip()
+    if not target:
+        return {"status": "unverified", "reason": f"{target_env} is not configured"}
+    if not re.fullmatch(r"[A-Za-z0-9_.@-]+", target):
+        return {"status": "blocked", "reason": "SSH target must be a host or configured SSH alias"}
+
+    hef = snapshot / "artifacts/hef/yolo26n_hailo8.hef"
+    if not hef.is_file() or hef.is_symlink():
+        return {"status": "unverified", "reason": "selected Hailo-8 HEF is missing"}
+    resolved_hef = hef.resolve()
+    if not resolved_hef.is_relative_to(snapshot.resolve()):
+        return {"status": "blocked", "reason": "selected HEF escapes the submission snapshot"}
+    if resolved_hef.stat().st_size <= 0 or resolved_hef.stat().st_size > 1024**3:
+        return {
+            "status": "fail",
+            "reason": "selected HEF is empty or exceeds the 1 GiB transfer limit",
+        }
+
+    remote_dir = f"/tmp/engbench-hailo-{uuid.uuid4().hex}"
+    remote_hef = f"{remote_dir}/candidate.hef"
+    ssh = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "--", target]
+    scp = ["scp", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8"]
+    frames = config.get("frames", 64)
+    if not isinstance(frames, int) or not 1 <= frames <= 10000:
+        return {"status": "blocked", "reason": "configured Hailo smoke frame count is invalid"}
+    details: dict[str, Any] = {"target": target, "frames": frames, "hef": hef.name}
+    created = False
+
+    def remote(command: str, timeout: float = 30) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [*ssh, command], capture_output=True, text=True, timeout=timeout, check=False
+        )
+
+    try:
+        mkdir = remote(f"install -d -m 700 -- '{remote_dir}'")
+        if mkdir.returncode:
+            return {
+                **details,
+                "status": "blocked",
+                "reason": (mkdir.stderr or mkdir.stdout)[-2000:],
+            }
+        created = True
+        transfer = subprocess.run(
+            [*scp, str(resolved_hef), f"{target}:{remote_hef}"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        if transfer.returncode:
+            return {
+                **details,
+                "status": "blocked",
+                "reason": (transfer.stderr or transfer.stdout)[-2000:],
+            }
+
+        identity = remote("hailortcli fw-control identify")
+        identity_text = identity.stdout + identity.stderr
+        if identity.returncode or "Device Architecture: HAILO8" not in identity_text:
+            return {
+                **details,
+                "status": "blocked",
+                "reason": "target did not identify a ready Hailo-8 device",
+                "device_output": identity_text[-2000:],
+            }
+        details["device_architecture"] = "HAILO8"
+
+        parsed = remote(f"hailortcli parse-hef '{remote_hef}'")
+        parse_output = parsed.stdout + parsed.stderr
+        if parsed.returncode or "Architecture HEF was compiled for: HAILO8" not in parse_output:
+            return {
+                **details,
+                "status": "fail",
+                "reason": "selected HEF could not be parsed as a Hailo-8 artifact",
+                "parse_output": parse_output[-4000:],
+            }
+        with resolved_hef.open("rb") as artifact:
+            details["hef_sha256"] = hashlib.file_digest(artifact, "sha256").hexdigest()
+
+        metrics_file = f"{remote_dir}/measurements.csv"
+        run_result = remote(
+            f"hailortcli run '{remote_hef}' --frames-count {frames} "
+            f"--measure-latency --dont-show-progress --csv '{metrics_file}'",
+            timeout=180,
+        )
+        run_output = run_result.stdout + run_result.stderr
+        if run_result.returncode:
+            busy = (
+                "HAILO_OUT_OF_PHYSICAL_DEVICES" in run_output
+                or "not enough free devices" in run_output.lower()
+            )
+            return {
+                **details,
+                "status": "blocked" if busy else "fail",
+                "reason": "Hailo-8 is busy with another workload"
+                if busy
+                else "HailoRT rejected the inference run",
+                "run_output": run_output[-4000:],
+            }
+        csv_result = remote(f"cat '{metrics_file}'")
+        if csv_result.returncode:
+            return {
+                **details,
+                "status": "blocked",
+                "reason": "inference completed but HailoRT metrics could not be collected",
+                "run_output": run_output[-4000:],
+            }
+        details["run_output"] = run_output[-4000:]
+        details["metrics_csv"] = csv_result.stdout[-100000:]
+        details["status"] = "pass"
+        return details
+    except subprocess.TimeoutExpired:
+        return {**details, "status": "blocked", "reason": "remote Hailo command timed out"}
+    except OSError as error:
+        return {**details, "status": "blocked", "reason": f"SSH/SCP unavailable: {error}"}
+    finally:
+        if created:
+            try:
+                remote(f"rm -rf -- '{remote_dir}'", timeout=15)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+
+
 def evaluate(task: Any, snapshot: Path, directory: Path) -> dict[str, Any]:
     worker = run_python_worker(
         snapshot,
@@ -308,6 +443,10 @@ def evaluate(task: Any, snapshot: Path, directory: Path) -> dict[str, Any]:
         else ""
     )
     docs_ok = all(word in readme for word in ("coco", "train", "onnx", "hailo", "limitations"))
+    hardware = _hailo_hardware_smoke(task, snapshot, directory)
+    hardware_evidence = directory / "evaluation/hailo-hardware-smoke.json"
+    hardware_evidence.parent.mkdir(parents=True, exist_ok=True)
+    hardware_evidence.write_text(json.dumps(hardware, indent=2, allow_nan=False) + "\n")
     criteria = [
         _criterion(
             "data_integrity_contract",
@@ -383,19 +522,21 @@ def evaluate(task: Any, snapshot: Path, directory: Path) -> dict[str, Any]:
         _criterion(
             "actual_training",
             False,
-            10,
+            5,
             "training history and experiment records are not independently executed by the portable evaluator",
             status="unverified",
         ),
         _criterion(
             "hailo8_hardware_execution",
-            False,
-            15,
-            "physical Hailo-8 compilation, inference, and sustained testing need an attached accelerator and vendor SDK verifier",
-            status="unverified",
+            hardware.get("status") == "pass",
+            10,
+            str(hardware.get("reason", "remote Hailo-8 hardware smoke failed")),
+            {**hardware, "evidence_file": "evaluation/hailo-hardware-smoke.json"},
+            status=hardware.get("status", "unverified"),
         ),
     ]
+    criteria.append(environment_criterion(task, snapshot, directory))
     return {
         "criteria": criteria,
-        "verification": "hidden Python data-contract tests and independent report/split checks; model training and Hailo hardware execution are unverified",
+        "verification": "hidden Python data-contract tests and report/split audits; model training remains unverified; when configured, a fixed HailoRT CLI check transfers only the HEF to the Jetson and runs inference on the physical Hailo-8",
     }

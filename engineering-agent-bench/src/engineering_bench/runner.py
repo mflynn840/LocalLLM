@@ -42,7 +42,46 @@ from .scheduler import DeviceLocks, ExclusiveScheduler
 from .supervisor import Supervisor, SupervisorError, review_model
 from .tool_registry import ToolRegistry
 
-SYSTEM = "You are a coding agent. Inspect and repair the repository. Use tools and test your work."
+SYSTEM = (
+    "You are an engineering coding agent. Inspect and repair the task workspace, run the required "
+    "environment setup and verification, and test your work. When calling a tool, provide every "
+    "required argument in its JSON object. In particular, the command tool requires a non-empty "
+    "`command` string; never call it with empty arguments or `{}`. Use read_file to inspect files "
+    "and command to run shell commands. Commands run through `/bin/sh`; use POSIX shell syntax, "
+    "or explicitly invoke `bash -lc` for Bash-only syntax. When piping tests or builds through "
+    "`tee`, `tail`, or another command, use `bash -o pipefail -lc` so a failing test remains a "
+    "failing command. For Docker tasks, each command runs in a fresh isolated "
+    "container: `/workspace` is the persistent task directory, while `/tmp` and other container "
+    "paths do not persist between commands. Keep generated files under the task workspace and do "
+    "not access host filesystem paths. Avoid revisiting decisions without new evidence; make a "
+    "workable plan, then implement and validate it incrementally. Prefer focused source searches "
+    "over repeatedly listing or rereading broad parts of the environment. Keep natural-language "
+    "responses concise and use tools to make progress; do not emit large code blocks in message "
+    "text when `write_file` is available."
+)
+
+
+def prepare_workspace(task: Task, workspace: Path) -> str:
+    """Create a fresh run workspace from the immutable task starter."""
+    shutil.copytree(task.path / "starter", workspace, symlinks=False)
+    shutil.copytree(task.path / "public_tests", workspace / "public_tests")
+    if (task.path / "assets").is_dir():
+        shutil.copytree(task.path / "assets", workspace / "assets", symlinks=True)
+    agent_prompt = (task.path / "PROMPT.md").read_text()
+    if task.requires_environment_setup:
+        environment_instructions = ROOT / "docs/agent_environment_contract.md"
+        agent_prompt += "\n\n" + environment_instructions.read_text()
+    if task.supervisor.checklist_path:
+        agent_prompt += f"\n\nA public checklist is available at {task.supervisor.checklist_path}. Inspect it and update items only when completed and verified.\n"
+    (workspace / "PROMPT.md").write_text(agent_prompt)
+    (workspace / "REQUIREMENTS.md").write_text((task.path / "REQUIREMENTS.md").read_text())
+    if task.supervisor.checklist_path:
+        public_checklist = task.path / task.supervisor.checklist_path
+        if public_checklist.is_file():
+            target_checklist = workspace / task.supervisor.checklist_path
+            target_checklist.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(public_checklist, target_checklist)
+    return agent_prompt
 
 
 def model_request(
@@ -68,7 +107,7 @@ def fake_actions() -> list[dict[str, Any]]:
         {
             "name": "command",
             "arguments": {
-                "command": "ls -la; cat *.py; python -m unittest discover -s public_tests"
+                "command": "ls -la; cat *.py; python3 -m unittest discover -s public_tests"
             },
         },
         {
@@ -95,7 +134,7 @@ def fake_actions() -> list[dict[str, Any]]:
         {
             "name": "command",
             "arguments": {
-                "command": "python -m unittest discover -s public_tests && python report.py"
+                "command": "python3 -m unittest discover -s public_tests && python3 report.py"
             },
         },
     ]
@@ -217,7 +256,10 @@ def _run(
     def transition(s: State, reason: str | None = None, category: str | None = None) -> None:
         safe_reason = redact(reason)
         store.transition(run_id, s, safe_reason, category)
-        safe_log(directory / "logs/lifecycle.jsonl", {"state": s, "reason": reason})
+        safe_log(
+            directory / "logs/lifecycle.jsonl",
+            {"state": s, "reason": reason, "monotonic": time.monotonic()},
+        )
 
     try:
         transition(State.VALIDATING)
@@ -303,21 +345,7 @@ def _run(
             raise RuntimeError(failure)
         transition(State.PREPARING)
         workspace = directory / "workspace"
-        shutil.copytree(task.path / "starter", workspace, symlinks=False)
-        shutil.copytree(task.path / "public_tests", workspace / "public_tests")
-        if (task.path / "assets").is_dir():
-            shutil.copytree(task.path / "assets", workspace / "assets", symlinks=True)
-        agent_prompt = (task.path / "PROMPT.md").read_text()
-        if task.supervisor.checklist_path:
-            agent_prompt += f"\n\nA public checklist is available at {task.supervisor.checklist_path}. Inspect it and update items only when completed and verified.\n"
-        (workspace / "PROMPT.md").write_text(agent_prompt)
-        (workspace / "REQUIREMENTS.md").write_text((task.path / "REQUIREMENTS.md").read_text())
-        if task.supervisor.checklist_path:
-            public_checklist = task.path / task.supervisor.checklist_path
-            if public_checklist.is_file():
-                target_checklist = workspace / task.supervisor.checklist_path
-                target_checklist.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(public_checklist, target_checklist)
+        agent_prompt = prepare_workspace(task, workspace)
         try:
             revision = subprocess.run(
                 ["git", "rev-parse", "HEAD"],
@@ -397,6 +425,7 @@ def _run(
         (directory / "environment.json").write_text(json.dumps(provenance, indent=2))
         manager = create_execution(task, workspace, directory / "logs/commands")
         manager.agent_env = {"BENCH_MODEL": model.model} if agent.kind == "external" else {}
+        manager.disk_budget_bytes = task.max_disk_bytes
         if agent.kind == "external" and model.endpoint:
             from urllib.parse import urlsplit
 
@@ -564,12 +593,7 @@ def _run(
                 if request_count >= task.max_inference_requests:
                     state, failure = State.FAILED, "inference request budget exhausted"
                     break
-                disk_used = sum(
-                    p.lstat().st_size
-                    for p in workspace.rglob("*")
-                    if p.is_file() and not p.is_symlink()
-                )
-                if disk_used > task.max_disk_bytes:
+                if manager.check_workspace_budget(force=True):
                     state, failure = State.FAILED, "workspace disk budget exceeded"
                     break
                 request_count += 1
@@ -698,7 +722,12 @@ def _run(
                         messages.append(
                             {
                                 "role": "user",
-                                "content": "Your last response was truncated by the output limit. Continue working on the task.",
+                                "content": (
+                                    "Your last response was truncated by the output limit. "
+                                    "Continue from the "
+                                    "task state with one concise tool call; do not repeat the prior "
+                                    "analysis or emit large code in message text."
+                                ),
                             }
                         )
                         safe_log(directory / "logs/agent.jsonl", {"event": "response_truncated"})
@@ -732,8 +761,9 @@ def _run(
                     if tool_count >= task.max_tool_calls:
                         state, failure = State.FAILED, "tool call budget exhausted"
                         break
+                    action_name = registry.canonical_name(action.get("name", ""))
                     signature = json.dumps(
-                        {"name": action.get("name"), "arguments": action.get("arguments")},
+                        {"name": action_name, "arguments": action.get("arguments")},
                         sort_keys=True,
                     )
                     repeat_count = repeat_count + 1 if signature == last_action else 1
@@ -741,7 +771,7 @@ def _run(
                     if repeat_count > task.max_repeated_actions:
                         state, failure = State.FAILED, "repeated tool action limit exceeded"
                         break
-                    if action.get("name") not in task.permitted_tools:
+                    if not registry.is_permitted(action.get("name", "")):
                         state, failure = (
                             State.FAILED,
                             f"tool is not permitted: {action.get('name')}",
@@ -762,12 +792,13 @@ def _run(
                             task.max_command_seconds,
                             directory / "cancel.request",
                         )
-                        if action["name"] == "command":
+                        if action_name == "command":
                             command_result = json.loads(result)
                             tool_success = (
                                 command_result.get("exit_code") == 0
                                 and not command_result.get("timed_out")
                                 and not command_result.get("output_limit_reached")
+                                and not command_result.get("workspace_disk_budget_exceeded")
                             )
                     except (ValueError, KeyError, OSError, TypeError) as exc:
                         tool_success = False
@@ -776,19 +807,25 @@ def _run(
                         failed_tool_calls += 1
                     tool_seconds += time.monotonic() - before
                     recent_tools.append(
-                        {"name": action["name"], "success": tool_success, "output": result[:1000]}
+                        {"name": action_name, "success": tool_success, "output": result[:1000]}
                     )
                     recent_tools[:] = recent_tools[-8:]
                     safe_log(
                         directory / "logs/tools.jsonl",
                         {
-                            "name": action["name"],
+                            "name": action_name,
                             "arguments": action["arguments"],
                             "result": result,
                             "success": tool_success,
                             "duration_seconds": time.monotonic() - before,
                         },
                     )
+                    if manager.check_workspace_budget():
+                        state = State.FAILED
+                        failure = (
+                            "workspace disk budget exceeded "
+                            f"({manager.disk_usage_bytes} > {task.max_disk_bytes} bytes)"
+                        )
                     if model.backend != "fake":
                         messages.append(
                             {"role": "tool", "tool_call_id": action["id"], "content": result}
@@ -833,29 +870,72 @@ def _run(
         terminal_state = state
         transition(State.COLLECTING_ARTIFACTS)
         snapshot = directory / "artifacts/submission"
+        artifact_collection_error = None
+        cleanup_error = None
         try:
             FileArtifactStore().collect(manager, snapshot, directory / "artifact_manifest.json")
+        except Exception as exc:  # noqa: BLE001 - report collection failure with the original run state
+            artifact_collection_error = f"{type(exc).__name__}: {exc}"
         finally:
-            manager.dispose()
+            try:
+                manager.dispose()
+            except Exception as exc:  # noqa: BLE001 - retain the agent result and explain cleanup failure
+                cleanup_error = f"{type(exc).__name__}: {exc}"
             manager = None
-        artifact_presence = {name: (snapshot / name).is_file() for name in task.expected_artifacts}
+        if cleanup_error:
+            safe_log(
+                directory / "logs/cleanup.jsonl",
+                {"status": "failed", "error": cleanup_error},
+            )
+            failure = (
+                f"{failure}; workspace cleanup failed: {cleanup_error}"
+                if failure
+                else f"workspace cleanup failed: {cleanup_error}"
+            )
+            if terminal_state == State.COMPLETED:
+                terminal_state = State.FAILED
+                failure_category = "infrastructure"
+            elif failure_category is None:
+                failure_category = "infrastructure"
+        if artifact_collection_error:
+            safe_log(
+                directory / "logs/artifacts.jsonl",
+                {"status": "failed", "error": artifact_collection_error},
+            )
+            failure = (
+                f"{failure}; artifact collection failed: {artifact_collection_error}"
+                if failure
+                else f"artifact collection failed: {artifact_collection_error}"
+            )
+            failure_category = "artifact_collection"
+            if terminal_state == State.COMPLETED:
+                terminal_state = State.FAILED
+            snapshot.mkdir(parents=True, exist_ok=True)
+            artifact_presence = {name: False for name in task.expected_artifacts}
+            transition(State.EVALUATING, "artifact collection failed; scoring skipped")
+            evaluation_seconds = 0.0
+            score = None
+        else:
+            artifact_presence = {
+                name: (snapshot / name).is_file() for name in task.expected_artifacts
+            }
+            transition(State.EVALUATING)
+            evaluation_started = time.monotonic()
+            score = None
+            try:
+                score_data = evaluate(task, snapshot, directory, secrets)
+                score = score_data["score"]
+                (directory / "evaluation/scores.json").write_text(json.dumps(score_data, indent=2))
+            except Exception as exc:  # noqa: BLE001 - evaluation infrastructure failure must not become a score
+                terminal_state = State.EVALUATION_FAILED
+                failure_category = "evaluator"
+                score = None
+                failure = f"evaluation failed: {type(exc).__name__}: {exc}"
+                (directory / "evaluation/evaluator.log").write_text(failure)
+            evaluation_seconds = time.monotonic() - evaluation_started
         (directory / "evaluation/artifact_requirements.json").write_text(
             json.dumps(artifact_presence, indent=2)
         )
-        transition(State.EVALUATING)
-        evaluation_started = time.monotonic()
-        score = None
-        try:
-            score_data = evaluate(task, snapshot, directory, secrets)
-            score = score_data["score"]
-            (directory / "evaluation/scores.json").write_text(json.dumps(score_data, indent=2))
-        except Exception as exc:  # noqa: BLE001 - evaluation infrastructure failure must not become a score
-            terminal_state = State.EVALUATION_FAILED
-            failure_category = "evaluator"
-            score = None
-            failure = f"evaluation failed: {type(exc).__name__}: {exc}"
-            (directory / "evaluation/evaluator.log").write_text(failure)
-        evaluation_seconds = time.monotonic() - evaluation_started
         token_source = (
             (
                 next(iter(usage_sources))
@@ -905,7 +985,10 @@ def _run(
             )
         elif terminal_state == State.BLOCKED:
             failure_category = "missing_dependency_or_hardware"
-        elif terminal_state in (State.TIMED_OUT, State.TOKEN_BUDGET_EXHAUSTED):
+        elif (
+            terminal_state in (State.TIMED_OUT, State.TOKEN_BUDGET_EXHAUSTED)
+            and failure_category is None
+        ):
             failure_category = "budget"
         elif terminal_state == State.CANCELLED:
             failure_category = "cancelled"

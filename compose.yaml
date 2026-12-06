@@ -559,12 +559,18 @@ services:
       KV: int8
       DRAFTING: ${STRATA_DRAFTING:-off}
       TUNE: ${STRATA_TUNE:-skip}
+      STRATA_SET: ${STRATA_SET:-}
       RETUNE: "0"
       VISION: "off"
     volumes:
       - ./runtime/strata:/data
       - ./models:/models:ro
-    networks: [local]
+    networks:
+      local:
+        aliases:
+          # The model clients use the stable llama-server hostname for both
+          # the llama.cpp and Strata-backed profiles.
+          - llama-server
     gpus: all
     ulimits:
       memlock: -1

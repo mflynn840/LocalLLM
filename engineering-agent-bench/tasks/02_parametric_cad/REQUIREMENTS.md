@@ -31,6 +31,7 @@ Use CadQuery or OpenSCAD to generate the geometry programmatically.
 
 - Parametric CAD source code.
 - Individual STL files.
+- `output/3mf/assembly.3mf`, exported in millimeters for Orca Slicer.
 - STEP files where supported.
 - Complete assembly visualization.
 - Exploded assembly visualization.
@@ -45,9 +46,11 @@ Execute the CAD generation scripts and validate the exported geometry. Verify mo
 
 - Parametric source must be under `src/` and use OpenSCAD or CadQuery.
 - Export individual printable parts under `output/stl/`, plus `output/stl/assembly.stl` for the assembled envelope.
+- Export `output/3mf/assembly.3mf` from the parametric source. It must be a valid 3MF Core package with millimeter units and nonempty build geometry; a renamed STL or empty archive does not satisfy this requirement. Preserve printable parts as separate slicer objects where the exporter supports it.
 - Export STEP parts/assembly under `output/step/`, dimensioned PDF or SVG drawings under `output/drawings/`, and at least two named renders under `output/renders/` including an exploded view.
 - Provide `bom/fasteners.csv` with at least `item` and `quantity` columns and `reports/geometry_validation.json` with a `parts` array.
 - Regenerate all outputs from a clean checkout with one documented command.
+- The pinned OpenSCAD image supports native 3MF export. An OpenSCAD assembly can be exported with `openscad --export-format 3mf -o output/3mf/assembly.3mf src/assembly.scad`. Run `./environment/verify.sh` to smoke-test the 3MF exporter. If the Orca Slicer command line is available, inspect the generated package with `snapmaker-orca --allow-newer-file=1 --info output/3mf/assembly.3mf` and record the measured result.
 - Digital STL measurements are independently checked. Printability and physical fit require separate human or physical evidence and are reported as unverified by the automated evaluator.
 
 ![alt text](image.png)

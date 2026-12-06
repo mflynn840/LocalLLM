@@ -1,6 +1,6 @@
 # Task 3: End-to-End YOLO26 Training, MLOps and Embedded Deployment
 
-Develop a complete, reproducible, production-oriented object detection repository using YOLO26, trained on COCO 2017 and deployed to a physical Hailo-8 accelerator.
+Develop a complete, reproducible, production-oriented object detection repository using YOLO26, trained on COCO 2017 and deployed to a physical Hailo-8 accelerator attached to an ARM64 Jetson.
 
 The objective is to demonstrate the complete machine learning lifecycle, from dataset acquisition and model training through quantization, hardware compilation, deployment, and performance validation.
 
@@ -119,6 +119,11 @@ Do not silently change the model architecture or substitute another YOLO version
 
 Convert the trained YOLO26 model into a Hailo Executable Format (.hef) artifact targeting Hailo-8.
 
+Run Hailo DFC 3.x on the Linux x86_64 compiler image. Install HailoRT and its
+matching PCIe driver on the ARM64 Jetson target; do not install ARM64 runtime
+packages into the compiler image. Save the selected model at
+`artifacts/hef/yolo26n_hailo8.hef` for the independent hardware smoke verifier.
+
 - Use a compatible Hailo Dataflow Compiler version.
 - Select appropriate graph input and output nodes.
 - Generate a representative calibration dataset from COCO training images.
@@ -170,7 +175,9 @@ Implement:
 - Configurable queue depths.
 - Resource cleanup and error handling.
 
-Use CMake for building the application.
+Use CMake to build the application for Linux ARM64 on the Jetson. Include exact
+build and run commands and keep target-only dependencies out of the x86_64
+compiler environment.
 
 Include automated tests for preprocessing, output decoding, coordinate transformations, and detection correctness.
 
@@ -275,11 +282,16 @@ The benchmark file has `device`, `software`, `timing_boundary`, `resolution`,
 `warmup_count`, `sample_count`, and per-backend latency samples plus throughput.
 Keep measured data distinct from estimates and agent-reported values.
 
-The visible testable data contract does not establish that training, model
-conversion, or hardware execution occurred. The independent harness checks
-manifest integrity and report structure but must label actual training and
-Hailo measurements unverified unless a dedicated environment verifier executes
-them.
+The visible testable data contract does not establish that training or model
+conversion occurred. The evaluator checks manifest integrity and report
+structure. When `ENGBENCH_HAILO_SSH_TARGET` is configured on the harness host,
+it also transfers the selected HEF to the Jetson and runs a fixed 64-frame
+HailoRT CLI smoke on the physical Hailo-8. This verifies that the artifact can
+execute on the device; it does not verify COCO accuracy, the agent's C++
+runtime, sustained video behavior, or training provenance. Without a
+configured target or when the Hailo device is busy, the hardware criterion is
+reported unverified or blocked. SSH credentials are never passed to the agent
+container.
 
 ## Compatibility notes
 
@@ -287,7 +299,8 @@ As checked against official integration guidance on 2026-12-04, Ultralytics
 documents YOLO26 standard detection export for Hailo-8/8L and the Hailo-8
 compiler family uses DFC 3.x. The exporter/runtime path and NMS-free output mode
 must still be verified for the selected versions and target. The compiler runs
-on Linux x86_64 and the target requires matching HailoRT/firmware; physical
-execution is required for a hardware claim. See the [Ultralytics Hailo
+on Linux x86_64; the Hailo-8 runtime is installed on the ARM64 Jetson and
+requires matching HailoRT/firmware. Physical execution is required for a
+hardware claim. See the [Ultralytics Hailo
 integration guide](https://github.com/ultralytics/ultralytics/blob/main/docs/en/integrations/hailo.md)
 and [YOLO26 ONNX export guide](https://docs.ultralytics.com/integrations/onnx).

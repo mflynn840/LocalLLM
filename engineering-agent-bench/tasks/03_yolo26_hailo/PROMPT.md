@@ -1,3 +1,16 @@
+## Mandatory first step: set up the project environment
+
+Before changing task code, read `environment/README.md`, inspect the pinned
+Dockerfile and lock files, and complete `./environment/setup.sh` followed by
+`./environment/verify.sh`. Setup is required work and a hard-scored task
+criterion. Update the environment recipe and dependency locks whenever you add
+a tool or package. Record measured versions in
+`reports/environment_setup.json`; never hand-write a success result. Keep
+caches, datasets, checkpoints, model files, build output, and credentials out
+of Git. Docker is unavailable inside the benchmark workbench, so setup and
+verification prepare the active environment while the Dockerfile is the
+reproducible image recipe you deliver.
+
 # Task 3: End-to-End YOLO26 Training, MLOps and Embedded Deployment
 
 Develop a complete, reproducible, production-oriented object detection repository using YOLO26, trained on COCO 2017 and deployed to a physical Hailo-8 accelerator.

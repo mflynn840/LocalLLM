@@ -1,17 +1,26 @@
 id: parametric_cad
-version: 1.0.0
+version: 1.1.0
 name: Parametric robotics sensor assembly
 description: Design, export, and digitally validate a parametric 3D-printable stereo camera and LiDAR assembly for a mobile robot.
+requires_environment_setup: true
 ready: true
 required_hardware: []
 timeout_seconds: 14400
-max_generated_tokens: 60000
-max_input_tokens: 600000
+max_generated_tokens: 300000
+max_input_tokens: 50000000
 max_tool_calls: 800
 max_inference_requests: 800
 max_command_seconds: 300
 max_concurrent_processes: 4
 max_disk_bytes: 5368709120
+snapshot_excludes:
+  - .venv/**
+  - .cache/**
+  - .pytest_cache/**
+  - __pycache__/**
+  - '**/__pycache__/**'
+  - .git/**
+  - node_modules/**
 cpu_cores: 4
 memory_limit: 4g
 docker_image: engbench-cad:1.0
@@ -20,6 +29,7 @@ dependencies: [python, openscad]
 network_policy: none
 expected_artifacts:
   - output/stl/assembly.stl
+  - output/3mf/assembly.3mf
   - output/step/assembly.step
   - output/drawings/assembly.svg
   - bom/fasteners.csv
@@ -60,31 +70,41 @@ scoring_rubric:
     weight: 10
     max_points: 10
     gate: true
+  three_mf_export:
+    description: Valid millimeter 3MF assembly package contains build geometry for Orca Slicer
+    weight: 6
+    max_points: 6
+    gate: true
   step_exports:
     description: STEP component or assembly files are present
-    weight: 5
-    max_points: 5
+    weight: 1
+    max_points: 1
     gate: false
   engineering_drawings:
     description: Dimensioned PDF or SVG engineering drawings are present
-    weight: 5
-    max_points: 5
+    weight: 1
+    max_points: 1
     gate: false
   assembly_visuals:
     description: Complete and exploded assembly renders are present
-    weight: 4
-    max_points: 4
+    weight: 2
+    max_points: 2
     gate: false
   fastener_bom:
     description: Fastener bill of materials includes item and quantity
-    weight: 4
-    max_points: 4
+    weight: 2
+    max_points: 2
     gate: false
   geometry_report:
     description: Machine-readable geometry report is present
-    weight: 5
-    max_points: 5
+    weight: 1
+    max_points: 1
     gate: false
+  environment_reproducibility:
+    description: Pinned project Dockerfile, dependency locks, and setup/verify scripts are run successfully
+    weight: 10
+    max_points: 10
+    gate: true
   printability_review:
     description: Slicer behavior and support needs are independently reviewed
     weight: 5

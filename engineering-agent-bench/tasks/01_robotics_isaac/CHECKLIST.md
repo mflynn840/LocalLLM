@@ -1,5 +1,13 @@
 # Robotics navigation delivery checklist
 
+## Environment setup (complete before implementation)
+
+- [ ] Read `environment/README.md` and inspect the base image and dependency locks.
+- [ ] Finish the project Dockerfile, setup script, and verification script for the task's actual tools and target architecture.
+- [ ] Run `./environment/setup.sh` and `./environment/verify.sh`; retain their measured `reports/environment_setup.json` output.
+- [ ] Add ignore rules for generated environments, caches, datasets, checkpoints, model binaries, and other large artifacts.
+
+
 Check an item only after you have verified it with a command, test, or inspectable artifact. A checked item is a progress aid; the independent evaluator determines the score. Do not invent training or evaluation results. Record any blocked work and the exact reason.
 
 ## Reproducible project

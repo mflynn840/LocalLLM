@@ -56,7 +56,14 @@ def test_imported_task_materials_have_public_checklists_and_evaluators():
 
 def test_generated_heavy_artifacts_are_ignored_by_git():
     rules = (ROOT / ".gitignore").read_text()
-    for pattern in ("**/node_modules/", "**/*.stl", "**/*.onnx", "**/*.pt", "**/*.mp4"):
+    for pattern in (
+        "**/node_modules/",
+        "**/*.stl",
+        "**/*.3mf",
+        "**/*.onnx",
+        "**/*.pt",
+        "**/*.mp4",
+    ):
         assert pattern in rules
 
 

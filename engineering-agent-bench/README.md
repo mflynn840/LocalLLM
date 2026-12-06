@@ -26,6 +26,17 @@ uv run bench report RUN_ID
 uv run bench evaluate RUN_ID
 ```
 
+Every run copies the selected task's tracked `starter/` tree into its own
+`runs/<run-id>/workspace/`. Agents edit only that copy; a later run starts
+from a new copy, and the tracked starter stays unchanged. Each of the five
+engineering task starters includes a mandatory environment guide, Dockerfile, setup and verification
+scripts, and dependency/base-image locks. The agent must run its setup scripts
+before the task implementation; the environment is a hard-gated criterion.
+Each task YAML also declares `snapshot_excludes` for disposable caches,
+virtual environments, and large input datasets. Those files remain available
+to the agent during its run but are omitted from the saved submission snapshot;
+explicit deliverables under `artifacts/` and `reports/` remain available to the evaluator.
+
 The smoke agent is scripted. Its score validates the harness workflow, not a model's ability. Individual task workspaces and SQLite metadata have owner-only permissions. Do not put credentials in prompts, task files, command strings, endpoint URLs, or output: known API-key values are redacted from structured and streamed command logs, but arbitrary secrets cannot be guaranteed redacted.
 
 ## Experiments
@@ -41,6 +52,9 @@ uv run bench export --experiment EXPERIMENT_ID --format json
 
 Experiments expand model/task/repetition/seed/context combinations. They run sequentially by default. `max_concurrent_runs` greater than one requires `allow_shared_hardware: true`; accelerator UUIDs and device paths are locked exclusively within the same output root. This is not hardware-wide coordination across different output roots or machines. `bench run list`, `bench run cancel RUN_ID`, and `bench experiment cancel EXPERIMENT_ID` provide status and cancellation. A cancelled or interrupted batch can be restarted with `bench experiment resume EXPERIMENT_ID`; a conversation is never resumed. OpenAI-compatible requests check cancellation while in flight; custom model plugins must implement their own cancellation. An interrupted run is recorded as infrastructure failure on the next run using the same result root.
 
+For a complete Qwen4 Heretic walkthrough, including the checked-in model and
+five-task experiment YAML, see [benchmarking a model](docs/benchmarking.md).
+
 ## Models and agents
 
 Copy `configs/models/openai_example.yaml` to a new name and set its endpoint and model. The endpoint is the base OpenAI-compatible URL ending in `/v1`. `api_key_env` names an environment variable; the key is used only for the model HTTP request and is not passed to task containers. `bench models validate NAME` validates configuration; `--connect` additionally calls `/models` when the server supports it. The adapter supports non-streaming and OpenAI-style streaming tool calls, optional deterministic retries, and explicitly declared `seed`/`top_k` capabilities. A server must report prompt and completion token usage for budget tracking. Unsupported settings are rejected. No real server has been certified against this implementation; test each server and model's tool-call format and capabilities.
@@ -49,9 +63,9 @@ The native agent has workspace file tools, command execution, and background-pro
 
 ## Isolation and security
 
-Docker runs use a size-limited tmpfs workspace volume, non-root host UID, read-only container root, dropped capabilities, no-new-privileges, a PID limit, CPU and memory limits, and no network by default. No Docker socket is mounted. Task authors can explicitly permit networking, devices, GPUs, and read-only dataset mounts; these choices widen access. Agent containers are removed before snapshotting. The smoke verifier runs submitted Python in separate network-disabled containers with a read-only submission; expected outputs and verifier files stay on the host. Docker shares the host kernel: use a hardened VM or other stronger boundary for hostile workloads. Docker daemon access itself is privileged.
+Docker runs use a disk-backed private volume for `/workspace`, a non-root UID, read-only container root, dropped capabilities, no-new-privileges, CPU and memory limits, and no network by default. Each task's `pids_limit` is configurable in YAML (default 128) for tools such as Chromium that need additional worker threads. The harness checks the configured logical workspace disk budget while commands run and before each model request, then rejects over-budget submission snapshots. This avoids keeping large datasets in guest RAM; it is a tool-boundary budget, not a filesystem-enforced quota. Container scratch remains a separately size-limited tmpfs. No Docker socket is mounted. Task authors can explicitly permit networking, devices, GPUs, and read-only dataset mounts; these choices widen access. Agent containers are removed before snapshotting. The smoke verifier runs submitted Python in separate network-disabled containers with a read-only submission; expected outputs and verifier files stay on the host. Docker shares the host kernel: use a hardened VM or other stronger boundary for hostile workloads. Docker daemon access itself is privileged.
 
-`--backend local` runs commands and the smoke evaluator with the user's host permissions and network access. It is **only for trusted workloads** and cannot protect private evaluators or other files. File-tool path checks alone do not constrain shell commands. The Docker workspace volume has a hard size limit and command logs have per-process caps; separate container scratch tmpfs, snapshots, monitoring files, and reports are not included in a single total disk quota. The local backend has no hard workspace quota. Vendor simulators and accelerator passthrough increase the trusted computing base; use only environments whose licenses and hardware you control. Review [architecture](docs/architecture.md) and [reproducibility and limitations](docs/reproducibility.md).
+`--backend local` runs commands and the smoke evaluator with the user's host permissions and network access. It is **only for trusted workloads** and cannot protect private evaluators or other files. File-tool path checks alone do not constrain shell commands. The Docker workspace budget does not include container scratch, snapshots, monitoring files, and reports in one total disk quota. The local backend has no workspace budget enforcement. Vendor simulators and accelerator passthrough increase the trusted computing base; use only environments whose licenses and hardware you control. Review [architecture](docs/architecture.md) and [reproducibility and limitations](docs/reproducibility.md).
 
 ## Development checks
 

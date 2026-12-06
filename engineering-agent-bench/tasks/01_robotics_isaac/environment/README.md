@@ -4,6 +4,22 @@ The agent and independent simulation evaluator use a thin local image based
 on the official NVIDIA Isaac Lab `3.0.0` image. `base-image.lock` pins the
 exact registry digest. The image is stored in Docker's image store; no
 simulator files or model weights are vendored in this repository.
+The wrapper relocates the base image's editable Isaac Lab source tree to
+`/opt/isaaclab-source` and updates its editable-package paths. The harness mounts
+each agent workspace at `/workspace`; keeping simulator source under `/opt`
+prevents that workspace mount from hiding the runtime.
+
+Isaac Lab 3.0 `InteractiveSceneCfg` fields take asset configuration objects.
+Primitive `CuboidCfg` and `CylinderCfg` configs are spawners; wrap them in
+`isaaclab.assets.RigidObjectCfg(spawn=..., init_state=...)`. The ground plane
+is similarly wrapped in `AssetBaseCfg`, and `GroundPlaneCfg` accepts `color`
+rather than `visual_material`. See the task starter environment README for
+version-matched examples.
+
+Inside the task container, launch Isaac Sim scripts through `isaaclab -p
+<script.py>` (the `isaaclab` command links to `/opt/isaaclab-source/isaaclab.sh`).
+Plain `python` can import the Isaac Lab package but does not initialize the Kit
+runtime needed to create a simulator application.
 
 NVIDIA's published license says pulling and using the image accepts the Isaac
 Sim Additional Software and Materials License. Run the setup command only

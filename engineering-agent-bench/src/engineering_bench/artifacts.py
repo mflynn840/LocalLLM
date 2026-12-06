@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +12,11 @@ from .core import ProcessManager, hash_file
 
 class FileArtifactStore:
     def collect(self, manager: ProcessManager, destination: Path, manifest: Path) -> dict[str, str]:
-        manager.snapshot(destination)
+        try:
+            manager.snapshot(destination)
+        except Exception:
+            shutil.rmtree(destination, ignore_errors=True)
+            raise
         entries = {
             str(path.relative_to(destination)): hash_file(path)
             for path in destination.rglob("*")

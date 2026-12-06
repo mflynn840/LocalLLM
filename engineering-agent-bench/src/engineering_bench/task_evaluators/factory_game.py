@@ -9,6 +9,8 @@ import math
 from pathlib import Path
 from typing import Any
 
+from ..environment_contract import criterion as environment_criterion
+
 WORKER = r"""(async()=>{
 const chunks=[];for await(const chunk of process.stdin)chunks.push(chunk);
 const request=JSON.parse(Buffer.concat(chunks).toString());
@@ -29,8 +31,9 @@ try{
         const world=game.createWorld(55),before=JSON.stringify(world),one=game.stepWorld(world),repeat=game.stepWorld(game.createWorld(55));
         out.push({name,value:{deterministic:JSON.stringify(one)===JSON.stringify(repeat),incrementsOneTick:one.tick===world.tick+1,inputUnchanged:JSON.stringify(world)===before}});
       }else if(name==="persistence"){
-        const world=game.stepWorld(game.createWorld(77)),serialized=game.saveWorld(world),loaded=game.loadWorld(serialized),nextA=game.stepWorld(loaded),nextB=game.stepWorld(world);
-        out.push({name,value:{roundTrip:JSON.stringify(loaded)===JSON.stringify(world),futureMatches:JSON.stringify(nextA)===JSON.stringify(nextB),versioned:loaded.schemaVersion!==undefined}});
+        const world=game.stepWorld(game.createWorld(77)),serialized=game.saveWorld(world),envelope=JSON.parse(serialized),loaded=game.loadWorld(serialized),nextA=game.stepWorld(loaded),nextB=game.stepWorld(world);
+        const versioned=Number.isInteger(envelope.schemaVersion)||Number.isInteger(envelope.version)||Number.isInteger(loaded.schemaVersion)||Number.isInteger(loaded.version);
+        out.push({name,value:{roundTrip:JSON.stringify(loaded)===JSON.stringify(world),futureMatches:JSON.stringify(nextA)===JSON.stringify(nextB),versioned}});
       }
     }catch(error){out.push({name,error:error?.name||"Error"});}
   }
@@ -109,6 +112,43 @@ try{
   out.checks.browserErrors=out.consoleErrors.length===0&&out.pageErrors.length===0&&out.failedRequests.length===0;
   out.checks.responsive=[out.checks.mobileMenu,out.checks.mobileWorld].every(item=>item.document<=item.viewport&&item.body<=item.viewport);
   out.checks.navigation=out.checks.httpStatus===200&&out.checks.menuVisible&&out.checks.startControlCount>0&&out.checks.worldLandmarkCount>0&&!!out.checks.worldHeading;
+  try{
+    await page.setViewportSize({width:1280,height:800});
+    await page.goto(`http://127.0.0.1:${port}/?autostart=1&seed=42&demo=1`,{waitUntil:'domcontentloaded',timeout:20000});
+    const metricInPage=()=>{
+      const metric=label=>{const node=Array.from(document.querySelectorAll('span')).find(item=>item.textContent?.trim()===label);return Number.parseInt(node?.nextElementSibling?.textContent||'0',10)||0;};
+      return {entities:metric('Entities'),mined:metric('Mined'),crafted:metric('Crafted')};
+    };
+    await page.waitForFunction(()=>{
+      const metric=label=>{const node=Array.from(document.querySelectorAll('span')).find(item=>item.textContent?.trim()===label);return Number.parseInt(node?.nextElementSibling?.textContent||'0',10)||0;};
+      return metric('Entities')>0&&metric('Mined')>0&&metric('Crafted')>0;
+    },null,{timeout:25000});
+    const skip=page.getByRole('button',{name:/dismiss tutorial|skip/i});
+    if(await skip.count())await skip.first().click({timeout:3000}).catch(()=>{});
+    await page.waitForTimeout(150);
+    out.checks.productionChain=await page.evaluate(metricInPage);
+    out.checks.productionChainPassed=out.checks.productionChain.entities>0&&out.checks.productionChain.mined>0&&out.checks.productionChain.crafted>0;
+    out.screenshots.productionChain=(await page.screenshot({type:'jpeg',quality:50,animations:'disabled'})).toString('base64');
+    const save=page.getByRole('button',{name:/^save$/i});
+    const load=page.getByRole('button',{name:/^load$/i});
+    await save.first().click({timeout:3000});
+    const saved=await page.evaluate(()=>{
+      for(const key of Object.keys(localStorage)){
+        const value=localStorage.getItem(key);if(!value)continue;
+        try{const parsed=JSON.parse(value);if(Number.isInteger(parsed.version)||Number.isInteger(parsed.schemaVersion))return {present:true,versioned:true};}catch{}
+      }
+      return {present:false,versioned:false};
+    });
+    await load.first().click({timeout:3000});
+    await page.locator('h1:visible').first().waitFor({state:'visible',timeout:3000});
+    out.checks.saveLoadFlow=saved.present&&saved.versioned&&await load.count()>0;
+    out.checks.saveLoadDetails=saved;
+  }catch(error){
+    out.checks.productionScenarioError=String(error?.message||error).slice(0,300);
+    out.checks.productionChainPassed=false;
+    out.checks.saveLoadFlow=false;
+  }
+  out.checks.browserErrors=out.consoleErrors.length===0&&out.pageErrors.length===0&&out.failedRequests.length===0;
   out.ok=out.checks.navigation&&out.checks.browserErrors&&out.checks.responsive;
 }catch(error){out.ok=false;out.error=String(error?.message||error).slice(0,3000);out.checks.browserErrors=out.consoleErrors.length===0&&out.pageErrors.length===0&&out.failedRequests.length===0;}
 finally{if(browser)await browser.close().catch(()=>{});await new Promise(resolve=>server.close(()=>resolve()));}
@@ -173,17 +213,52 @@ def _performance_report(root: Path) -> tuple[bool, dict[str, Any]]:
     missing = [key for key in keys if key not in report]
     samples = report.get("frame_time_samples_ms")
     errors = list(missing)
+    for key in ("browser", "hardware", "memory_method"):
+        if key in report and (not isinstance(report[key], str) or not report[key].strip()):
+            errors.append(f"{key} must be a non-empty string")
+    viewport = report.get("viewport")
+    if "viewport" in report and (
+        not isinstance(viewport, dict)
+        or not isinstance(viewport.get("width"), int)
+        or isinstance(viewport.get("width"), bool)
+        or not isinstance(viewport.get("height"), int)
+        or isinstance(viewport.get("height"), bool)
+        or viewport["width"] <= 0
+        or viewport["height"] <= 0
+    ):
+        errors.append("viewport must contain positive integer width and height")
+    if "seed" in report and (
+        not isinstance(report["seed"], int) or isinstance(report["seed"], bool)
+    ):
+        errors.append("seed must be an integer")
+    if "warmup_count" in report and (
+        not isinstance(report["warmup_count"], int)
+        or isinstance(report["warmup_count"], bool)
+        or report["warmup_count"] < 0
+    ):
+        errors.append("warmup_count must be a non-negative integer")
     if not isinstance(samples, list) or not samples:
         errors.append("frame-time samples are missing")
+    elif len(samples) > 10000:
+        errors.append("frame-time samples exceed the 10000 sample limit")
     elif any(
-        not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0
+        not isinstance(value, (int, float))
+        or isinstance(value, bool)
+        or not math.isfinite(value)
+        or value <= 0
         for value in samples
     ):
         errors.append("frame-time samples must be finite and positive")
-    if not isinstance(report.get("entity_count"), int) or report["entity_count"] < 1000:
+    if (
+        not isinstance(report.get("entity_count"), int)
+        or isinstance(report.get("entity_count"), bool)
+        or report["entity_count"] < 1000
+    ):
         errors.append("entity_count must be at least 1000")
     if (
         not isinstance(report.get("duration_seconds"), (int, float))
+        or isinstance(report.get("duration_seconds"), bool)
+        or not math.isfinite(report["duration_seconds"])
         or report["duration_seconds"] <= 0
     ):
         errors.append("duration_seconds must be positive")
@@ -368,10 +443,19 @@ def evaluate(task: Any, snapshot: Path, directory: Path) -> dict[str, Any]:
         except (RuntimeError, TimeoutError, ValueError) as error:
             browser_result = {"ok": False, "error": str(error)[:2000]}
         screenshot_paths: list[str] = []
+        scenario_screenshot_paths: list[str] = []
         screenshot_data = browser_result.get("screenshots", {})
         if isinstance(screenshot_data, dict):
-            screenshot_root = directory / "evaluation/browser-smoke"
-            for name in ("menu", "world"):
+            for name, folder, target_name, bucket in (
+                ("menu", "browser-smoke", "menu.jpg", screenshot_paths),
+                ("world", "browser-smoke", "world.jpg", screenshot_paths),
+                (
+                    "productionChain",
+                    "browser-scenario",
+                    "production-chain.jpg",
+                    scenario_screenshot_paths,
+                ),
+            ):
                 encoded = screenshot_data.get(name)
                 if not isinstance(encoded, str) or len(encoded) > 500_000:
                     continue
@@ -381,10 +465,11 @@ def evaluate(task: Any, snapshot: Path, directory: Path) -> dict[str, Any]:
                     continue
                 if not payload.startswith(b"\xff\xd8\xff"):
                     continue
+                screenshot_root = directory / "evaluation" / folder
                 screenshot_root.mkdir(parents=True, exist_ok=True)
-                target = screenshot_root / f"{name}.jpg"
+                target = screenshot_root / target_name
                 target.write_bytes(payload)
-                screenshot_paths.append(target.relative_to(directory).as_posix())
+                bucket.append(target.relative_to(directory).as_posix())
         criteria[4] = _criterion(
             "browser_smoke",
             browser_result.get("ok") is True,
@@ -399,7 +484,41 @@ def evaluate(task: Any, snapshot: Path, directory: Path) -> dict[str, Any]:
             },
         )
         criteria[4]["evidence"] = screenshot_paths
+        browser_checks = _mapping(browser_result.get("checks"))
+        chain_passed = browser_checks.get("productionChainPassed") is True
+        scenario_passed = (
+            browser_result.get("ok") is True
+            and chain_passed
+            and browser_checks.get("saveLoadFlow") is True
+        )
+        criteria[5] = _criterion(
+            "production_chain_review",
+            chain_passed,
+            10,
+            "the seeded browser scenario must mine and craft items through the production chain",
+            {
+                "mechanic_modules_present": chain_structure,
+                "browser_scenario": browser_checks.get("productionChain", {}),
+                "browser_scenario_error": browser_checks.get("productionScenarioError"),
+            },
+        )
+        criteria[5]["evidence"] = scenario_screenshot_paths
+        criteria[7] = _criterion(
+            "browser_scenario",
+            scenario_passed,
+            10,
+            "the seeded browser scenario must produce items and complete a versioned save/load flow without browser errors",
+            {
+                "production_chain_passed": chain_passed,
+                "save_load_flow": browser_checks.get("saveLoadFlow") is True,
+                "save_load_details": browser_checks.get("saveLoadDetails", {}),
+                "browser_errors": browser_checks.get("browserErrors") is True,
+                "responsive": browser_checks.get("responsive") is True,
+            },
+        )
+        criteria[7]["evidence"] = scenario_screenshot_paths
+    criteria.append(environment_criterion(task, snapshot, directory))
     return {
         "criteria": criteria,
-        "verification": "hidden deterministic Node simulation cases, isolated offline Chromium launch and navigation smoke, and lockfile/report checks; production gameplay and visual review remain unverified",
+        "verification": "hidden deterministic Node simulation cases, offline Chromium smoke and seeded production/save-load scenario, and lockfile/report checks; visual review remains unverified",
     }

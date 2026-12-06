@@ -43,6 +43,7 @@
 │   └── test_adjustment.py
 ├── output/
 │   ├── stl/
+│   ├── 3mf/
 │   ├── step/
 │   ├── drawings/
 │   └── renders/

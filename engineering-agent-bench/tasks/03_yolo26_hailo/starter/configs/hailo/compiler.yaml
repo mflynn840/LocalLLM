@@ -1,9 +1,13 @@
 hailo:
   target: hailo8
   compiler_generation: "3.x"
+  compile_platform: linux_x86_64
+  deployment_platform: linux_aarch64
   image_size: 640
   nms: false
   calibration_role: calibration
   calibration_image_count: 1024
   compiler_sdk_wheel: ${oc.env:HAILO_DFC_WHEEL,unset}
   runtime_device: /dev/hailo0
+  runtime_target_env: ENGBENCH_HAILO_SSH_TARGET
+  runtime_transport: ssh

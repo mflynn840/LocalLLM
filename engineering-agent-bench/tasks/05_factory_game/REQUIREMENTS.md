@@ -96,6 +96,12 @@ Node integration surface in `src/simulation/benchmark.mjs` with these exports:
 - `saveWorld(world)` and `loadWorld(serialized)`: round-trip the complete
   versioned simulation state and preserve its future deterministic behavior.
 
+`stepWorld` must be a pure transition: it returns the next world with `tick`
+increased by exactly one and leaves the input world unchanged. `saveWorld`
+must persist an integer schema version (`version` or `schemaVersion`) along
+with all simulation fields; loading and stepping a saved world must match
+stepping the original world.
+
 Keep the React and rendering layer in `src/`; simulation code must not import
 React or inspect wall-clock frame duration. The public black-box contract checks
 deterministic generation, invalid placement, immutable failed actions, fixed
@@ -109,6 +115,20 @@ for the main menu, production line, inspector, objectives, and save/continue.
 The verifier checks report structure only; a human or dedicated browser session
 must review the game interaction and visual evidence before those criteria can
 pass.
+
+Use these exact JSON keys in the performance report: `browser`, `hardware`,
+`viewport`, `seed`, `entity_count` (at least 1,000), `warmup_count`,
+`duration_seconds`, `frame_time_samples_ms` (a non-empty array of finite,
+positive samples), and `memory_method`. Record tick timing as additional data
+if useful. `viewport` must be an object with positive integer `width` and
+`height` fields, for example `{"width": 1280, "height": 720}`. Include a
+visible, accessible `h1` describing the game world after
+the player starts a new game; the local browser smoke check uses it to confirm
+that the start control entered gameplay.
+
+The `reports/screenshots/03-production-line.png` image must show the seeded
+demo after production has started, with the tutorial overlay dismissed. Do not
+label a fresh, empty world as a production-line screenshot.
 
 ## Toolchain baseline
 

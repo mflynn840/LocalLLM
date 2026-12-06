@@ -1,3 +1,16 @@
+## Mandatory first step: set up the project environment
+
+Before changing task code, read `environment/README.md`, inspect the pinned
+Dockerfile and lock files, and complete `./environment/setup.sh` followed by
+`./environment/verify.sh`. Setup is required work and a hard-scored task
+criterion. Update the environment recipe and dependency locks whenever you add
+a tool or package. Record measured versions in
+`reports/environment_setup.json`; never hand-write a success result. Keep
+caches, datasets, checkpoints, model files, build output, and credentials out
+of Git. Docker is unavailable inside the benchmark workbench, so setup and
+verification prepare the active environment while the Dockerfile is the
+reproducible image recipe you deliver.
+
 # Task 4: Repair a Broken Computer-Vision Inference Pipeline
 
 Repair the supplied deterministic Python repository. Users report coordinate errors on rectangular images, PyTorch/ONNX disagreement, incorrect overlap filtering, track-ID changes after brief occlusion, implausible asynchronous timing, batch-size-dependent metrics, ignored configuration overrides, and growing video memory use.

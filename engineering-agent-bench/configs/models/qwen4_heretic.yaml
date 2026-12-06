@@ -1,0 +1,11 @@
+id: qwen4_heretic
+backend: openai
+model: qwen4-35b-a3b-heretic
+endpoint: http://127.0.0.1:4001/v1
+api_key_env: LITELLM_MASTER_KEY
+context_window: 200000
+max_tokens: 8192
+timeout_seconds: 1800
+max_retries: 2
+temperature: 0
+quantization: Q4_K_M

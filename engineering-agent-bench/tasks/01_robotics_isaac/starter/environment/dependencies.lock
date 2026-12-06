@@ -1,0 +1,7 @@
+architecture=linux/amd64
+isaac-lab=3.0.0
+isaac-sim=6.2
+python=3.12
+pytorch=provided-by-isaac-lab-image
+rsl-rl=provided-by-isaac-lab-image
+numpy=provided-by-isaac-lab-image

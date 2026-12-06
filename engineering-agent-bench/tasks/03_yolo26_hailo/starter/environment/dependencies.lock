@@ -1,0 +1,8 @@
+compiler_architecture=linux/amd64
+python=3.12
+hailo_dataflow_compiler=3.34.0
+deployment_target=Jetson
+deployment_architecture=linux/arm64
+hailort=4.24.0
+hailort_pcie_driver=4.24.0
+hailo8_firmware=4.24.0

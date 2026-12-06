@@ -1,0 +1,17 @@
+.git
+.venv
+node_modules
+dist
+.cache
+.vite
+coverage
+datasets
+data
+checkpoints
+artifacts
+reports
+*.pt
+*.pth
+*.onnx
+*.hef
+*.engine

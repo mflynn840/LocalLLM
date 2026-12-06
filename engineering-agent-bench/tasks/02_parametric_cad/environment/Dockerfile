@@ -5,6 +5,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         openscad=2021.01-8 \
         xvfb=2:21.1.16-1.3+deb13u4 \
+        xauth=1:1.1.2-1.1 \
         ca-certificates=20250419+deb13u1 \
     && rm -rf /var/lib/apt/lists/*
 

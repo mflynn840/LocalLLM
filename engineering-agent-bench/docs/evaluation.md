@@ -1,9 +1,3 @@
----
-noteId: "fa2591f0f04211f183918954e5cd901b"
-tags: []
-
----
-
 # Independent evaluation
 
 After the agent stops, the harness snapshots the workspace, records a file
@@ -23,12 +17,18 @@ The five engineering tasks have independent evaluators in
   Simulator smoke and held-out policy performance are only credited after
   execution in the configured Isaac Lab environment.
 - **Parametric CAD:** parses submitted STL meshes and checks finiteness,
-  watertightness, volume, assembly bounds, and mounting-hole geometry; it also
-  checks requested exports and reports. Slicer printability and physical fit
-  remain unverified until there is corresponding review evidence.
+  watertightness, volume, assembly bounds, and mounting-hole geometry. It also
+  validates the required millimeter 3MF package's content types, model
+  relationship, build objects, and triangle references. Slicer printability
+  and physical fit remain unverified until there is corresponding review
+  evidence.
 - **YOLO26/Hailo:** runs hidden data-contract checks and audits split manifests,
-  configuration, metrics, benchmarks, and artifact formats. A report or HEF
-  file alone does not prove that training ran or that a Hailo-8 executed it.
+  configuration, metrics, benchmarks, and artifact formats. When the host has
+  `ENGBENCH_HAILO_SSH_TARGET` configured, it copies the selected HEF to the
+  ARM64 Jetson and runs fixed `hailortcli` identify/parse/inference commands.
+  It never executes submission code on the Jetson or forwards SSH credentials
+  to the agent container. Without a configured target, the hardware criterion
+  stays unverified; a busy device is reported as blocked.
 - **Multi-file debugging:** runs hidden deterministic regressions in a Python
   worker, then checks for submitted regression tests and a repair report.
 - **Factory game:** checks deterministic simulation and project contracts,
@@ -51,6 +51,20 @@ has `scoring_rubric`, the harness requires an exact match with its criterion
 IDs, applies the YAML weights and hard-gate flags, and computes a normalized
 score. See [`benchmarking.md`](benchmarking.md) for the score formula and each
 task's gate list.
+
+All five supplied engineering tasks also have a 10-point environment
+reproducibility hard gate. It requires a digest-pinned Dockerfile, matching
+base-image lock, dependency lock, executable setup and verification scripts,
+ignore rules for generated and large files, and a measured
+`reports/environment_setup.json`. Both scripts must have succeeded in the run
+tool log, and the verify command's printed JSON must match that saved report.
+The Hailo task additionally requires the delivered deployment target to
+identify `linux/arm64` for the Jetson; its compiler image remains x86_64.
+
+Task YAML `snapshot_excludes` patterns omit disposable virtual environments,
+downloaded datasets, caches, and training scratch from the saved submission.
+They do not affect the live workspace while the agent is working. Required
+source, reports, and explicit deployment outputs remain in the snapshot.
 
 `unverified` and `blocked` criteria receive zero points but are excluded from
 the score denominator. The score is therefore accompanied by

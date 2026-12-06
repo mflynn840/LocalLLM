@@ -7,16 +7,25 @@ comparing models.
 
 ## 1. Prepare the harness and task environment
 
-Install the Python dependencies and list the task IDs:
+Install the harness dependencies and list the task IDs:
 
 ```sh
 uv sync --extra dev
 uv run bench tasks list
 ```
 
-Prepare the selected task image with its checked-in setup script. The commands,
-vendor-package requirements, and license opt-ins are listed in
-[`environments.md`](environments.md). Then validate the task before running it:
+There are two environment layers. The operator prepares the isolated **task
+workbench image** with the task-level scripts documented in
+[`environments.md`](environments.md). Then, inside each new run workspace, the
+agent must prepare the **project environment it is delivering** using the
+copied `environment/README.md`, `environment/setup.sh`, and
+`environment/verify.sh`. The agent sees this requirement in the task prompt
+and checklist, and successful setup is a hard-scored criterion. Docker access
+is unavailable inside the agent container, so the agent runs the workspace
+scripts and completes a reproducible Dockerfile without claiming it built that
+image in the workbench.
+
+Validate the task before running it:
 
 ```sh
 uv run bench tasks validate multifile_debugging
@@ -26,6 +35,31 @@ Validation checks configuration, image availability, and declared host/device
 requirements. A successful validation is a preflight; it does not prove that a
 simulator, model, or physical device works. Tasks may require an accepted
 vendor license, private SDK files, a GPU, or a connected device.
+
+For `yolo26_hailo`, build the x86_64 compiler image with the Hailo-8 DFC wheel
+and check the ARM64 Jetson runtime separately using
+[`environment/README.md`](../tasks/03_yolo26_hailo/environment/README.md). Set
+`ENGBENCH_HAILO_SSH_TARGET` in the harness host environment to enable the
+independent physical-device criterion. It transfers only the selected HEF to
+the Jetson for a fixed HailoRT CLI smoke; SSH credentials are not exposed to
+the agent container. Leave the variable unset to run portable checks only.
+
+### A fresh starter copy for every run
+
+Each run receives a new workspace. The runner copies the tracked
+`tasks/<task-id>/starter/` tree into `runs/<run-id>/workspace/`, then adds the
+task's public tests, assets, prompt, requirements, and public checklist. The
+agent can freely edit this run's copy. The checked-in starter is never mounted
+writable and never receives changes from an agent run.
+
+After the agent finishes, the harness snapshots that workspace at
+`runs/<run-id>/artifacts/submission/`, records a file-hash manifest, and stores
+the starter tree hash in `runs/<run-id>/environment.json`. A new `bench run`
+or experiment attempt gets a new run ID and a fresh copy of the same tracked
+starter. To change what future runs start from, edit
+`tasks/<task-id>/starter/` in the repository; existing run snapshots remain
+unchanged. Re-evaluation uses the saved submission and does not copy the
+starter or run the agent again.
 
 ## 2. Configure the model endpoint
 
@@ -67,6 +101,37 @@ for every server. Confirm the endpoint works with this adapter before running
 long tasks. The `fake` model is intended for harness workflow checks, not model
 quality measurement.
 
+### Use the local Qwen4 Heretic service
+
+The harness includes [`qwen4_heretic.yaml`](../configs/models/qwen4_heretic.yaml)
+for the LocalLLM Strata service. Start that service in a terminal:
+
+```sh
+cd /home/michael/AI/LocalLLM
+STRATA_SET='vram-reserve-mib=6144' \
+  ./start.sh --mode backend --backend strata --model qwen4-35b-a3b-heretic --context 200000
+```
+
+After it reports ready, open a second terminal, load the existing LocalLLM
+`.env` into that shell without printing it, and validate the OpenAI-compatible
+gateway:
+
+```sh
+cd /home/michael/AI/LocalLLM/engineering-agent-bench
+set -a
+. /home/michael/AI/LocalLLM/.env
+set +a
+uv sync --extra dev
+uv run bench models validate qwen4_heretic --connect
+```
+
+The model config uses the `LITELLM_MASTER_KEY` environment variable. The
+runner redacts that value in logs and does not forward it to the task
+container. Keep the Q4_K_M quantization and 200,000-token context fixed when
+comparing results. The `STRATA_SET` reserve leaves VRAM for the GPU-backed task
+containers on a shared RTX 5080. Never put the key in a model YAML file or
+command line.
+
 ## 3. Run one model against one task
 
 Use the same native agent and profile for model comparisons:
@@ -105,7 +170,7 @@ rerun the model.
 | Task ID | Main work | Independent evaluation focus |
 | --- | --- | --- |
 | `robotics_isaac` | Build and train a differential-drive navigation policy in Isaac Lab, with LiDAR, randomized environments, PPO, checkpoints, and held-out evaluation. | Hidden geometry/configuration contracts, public tests, simulator smoke, reproducibility records, and held-out policy results. Simulator and policy gates require actual Isaac execution. |
-| `parametric_cad` | Create a parameterized, printable sensor-mount assembly; generate source, STL/STEP exports, drawings, visualizations, and a bill of materials. | Parsed mesh integrity, watertightness, dimensions, mounting pattern, and deliverables. Printability and physical fit remain review gates. |
+| `parametric_cad` | Create a parameterized, printable sensor-mount assembly; generate source, STL and Orca-ready 3MF exports, STEP files, drawings, visualizations, and a bill of materials. | Parsed STL mesh integrity, watertightness, dimensions, mounting pattern, and a structurally validated millimeter 3MF package. Printability and physical fit remain review gates. |
 | `yolo26_hailo` | Build a reproducible COCO/YOLO26 training and MLOps pipeline, evaluate it, export ONNX, compile a Hailo HEF, and benchmark the target. | Hidden data/report contracts, pipeline/configuration/manifests, training evidence, deployment artifacts, and physical Hailo-8 execution. Training and hardware gates require real runs. |
 | `multifile_debugging` | Reproduce and repair the supplied inference-pipeline defects across geometry, preprocessing, suppression, tracking, metrics, timing, configuration, and frame retention. | Private deterministic regression cases, plus submitted regression tests and a repair report. The reference solution and hidden cases are not agent-visible. |
 | `factory_game` | Build a playable local 2D factory game with deterministic simulation, production mechanics, UI, persistence, tests, and performance evidence. | Hidden simulation contracts, app structure, an offline Chromium launch/navigation/grid/mobile smoke, reports, and separate gameplay/visual review gates. The smoke check is not full gameplay verification. |
@@ -123,11 +188,11 @@ rubrics total 100 points):
 
 | Task | Hard gates (weight) |
 | --- | --- |
-| `robotics_isaac` | Geometry contract (20), project structure (12), configuration contract (10), public tests (8), simulator smoke (10), held-out policy (15). |
-| `parametric_cad` | Parametric source (10), STL integrity (12), watertight meshes (12), print volume (8), assembly envelope (10), mounting pattern (10), printability review (5), physical fit review (10). |
-| `yolo26_hailo` | Data integrity contract (15), pipeline structure (12), pipeline config (10), dataset manifests (10), actual training (5), Hailo-8 hardware execution (10). |
-| `multifile_debugging` | Letterbox geometry (12), box restoration (10), backend parity (10), class-aware suppression (10), occlusion tracking (10), synchronized timing (8), batch-invariant metrics (10), configuration precedence (8), bounded frame history (8). |
-| `factory_game` | World contract (20), placement safety (10), persistence contract (15), project structure (10), browser smoke (5), production-chain review (10), browser scenario (10), visual review (10). |
+| `robotics_isaac` | Geometry contract (20), project structure (10), configuration contract (10), public tests (8), environment reproducibility (10), simulator smoke (10), held-out policy (15). |
+| `parametric_cad` | Parametric source (10), STL integrity (12), watertight meshes (12), print volume (8), assembly envelope (10), mounting pattern (10), 3MF export (6), environment reproducibility (10), printability review (5), physical fit review (10). |
+| `yolo26_hailo` | Data integrity contract (15), pipeline structure (12), pipeline config (10), dataset manifests (10), environment reproducibility (10), actual training (5), Hailo-8 hardware execution (10). |
+| `multifile_debugging` | Letterbox geometry (10), box restoration (9), backend parity (9), class-aware suppression (9), occlusion tracking (9), synchronized timing (7), batch-invariant metrics (9), configuration precedence (7), bounded frame history (7), environment reproducibility (10). |
+| `factory_game` | World contract (18), placement safety (9), persistence contract (13), project structure (9), browser smoke (4), production-chain review (9), browser scenario (9), visual review (9), environment reproducibility (10). |
 
 The remaining criteria contribute to the numeric score but are not hard gates.
 For example, documentation and artifact completeness can earn points even
@@ -205,6 +270,54 @@ uv run bench compare --experiment EXPERIMENT_ID --rank-by quality
 uv run bench report EXPERIMENT_ID --experiment
 uv run bench export --experiment EXPERIMENT_ID --format csv
 ```
+
+For one full pass of all five engineering tasks with Qwen4 Heretic, run the
+checked-in [`qwen4_heretic_full_suite.yaml`](../configs/experiments/qwen4_heretic_full_suite.yaml):
+
+```sh
+cd /home/michael/AI/LocalLLM/engineering-agent-bench
+set -a
+. /home/michael/AI/LocalLLM/.env
+set +a
+ACCEPT_EULA=Y PRIVACY_CONSENT=Y \
+  uv run bench experiment run configs/experiments/qwen4_heretic_full_suite.yaml
+```
+
+Run this after accepting the applicable NVIDIA Isaac Sim terms; the two
+environment values are required for the GPU task containers. To have the Hailo
+hardware criterion run, the Jetson must be connected and idle and
+ENGBENCH_HAILO_SSH_TARGET must identify the configured SSH target.
+
+The suite runs sequentially once per task with the native agent, Docker
+workbench, each task's own wall-time, tool-call, and request budgets, and its
+checklist supervisor. The experiment profile allows up to 300,000 generated
+tokens and 50,000,000 input tokens per run, giving the long-context model room
+for repeated source and test review. Every task gets a separate fresh copy of
+its starter. Robotics and YOLO also require the
+NVIDIA GPU, and Robotics requires the accepted Isaac terms. To enable the
+Hailo hardware gate, export
+`ENGBENCH_HAILO_SSH_TARGET=jetson` in the harness shell before starting the
+experiment; the Jetson's Hailo device must be idle for that run.
+
+On a single RTX 5080, the Q4_K_M Strata server and GPU-backed Robotics/YOLO
+tasks share the same 16 GiB. The documented `vram-reserve-mib=6144` launch
+setting leaves roughly 4 GiB free on this host; verify `nvidia-smi` before
+starting a run because other GPU workloads change the available amount. If
+there is not enough free VRAM, use a separate inference host or stop other GPU
+workloads. Infrastructure blockers are recorded explicitly and are not
+counted as a model score of zero.
+
+When the experiment returns an ID, inspect, compare, and export the results:
+
+```sh
+uv run bench compare --experiment EXPERIMENT_ID --rank-by quality
+uv run bench report EXPERIMENT_ID --experiment
+uv run bench export --experiment EXPERIMENT_ID --format csv
+```
+
+Read per-run `runs/<run-id>/evaluation/scores.json` with the HTML report. It
+contains criterion evidence, hard-gate status, and verification coverage next
+to the normalized score.
 
 Experiments run sequentially by default. Add explicit task seeds only when the
 selected OpenAI-compatible model declares seed support in its model
