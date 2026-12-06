@@ -56,21 +56,33 @@ class CanvasAPI:
                 **(headers or {}),
             },
         )
-        try:
-            with urlopen(request, timeout=12) as response:
-                return json.load(response)
-        except HTTPError as exc:
-            raise RuntimeError(f"Canvas API returned HTTP {exc.code} for {method} {path}") from exc
-        except URLError as exc:
-            raise RuntimeError(f"Canvas API is unavailable for {method} {path}: {exc.reason}") from exc
+        attempts = 4 if method == "GET" else 1
+        for attempt in range(attempts):
+            try:
+                with urlopen(request, timeout=12) as response:
+                    return json.load(response)
+            except HTTPError as exc:
+                raise RuntimeError(f"Canvas API returned HTTP {exc.code} for {method} {path}") from exc
+            except URLError as exc:
+                if attempt + 1 == attempts:
+                    raise RuntimeError(
+                        f"Canvas API is unavailable for {method} {path}: {exc.reason}"
+                    ) from exc
+                time.sleep(0.4 * (attempt + 1))
 
     def settings(self) -> dict:
         return self.request("/settings", headers={"X-Expose-Secrets": "encrypted"})
 
-    def run(self, settings: dict, workspace: Path, prompt: str, *, timeout: int = 300) -> dict:
+    def run(
+        self,
+        settings: dict | None,
+        workspace: Path,
+        prompt: str,
+        *,
+        timeout: int = 300,
+        agent_profile_id: str | None = None,
+    ) -> dict:
         payload = {
-            "agent_settings": settings["agent_settings"],
-            "secrets_encrypted": True,
             "workspace": {"working_dir": str(workspace)},
             "max_iterations": 18,
             "autotitle": False,
@@ -86,6 +98,13 @@ class CanvasAPI:
                 "content": [{"type": "text", "text": prompt}],
             },
         }
+        if agent_profile_id:
+            payload["agent_profile_id"] = agent_profile_id
+        else:
+            if settings is None:
+                raise ValueError("settings are required unless an agent profile ID is supplied")
+            payload["agent_settings"] = settings["agent_settings"]
+            payload["secrets_encrypted"] = True
         conversation = self.request("/conversations", "POST", payload)
         conversation_id = conversation["id"]
         path = "/conversations/" + conversation_id
@@ -129,8 +148,22 @@ class CanvasAPI:
                 "observations": [event for event in events if event.get("kind") == "ObservationEvent"],
                 "seconds": round(time.monotonic() - started, 2),
             }
+        except Exception:
+            try:
+                self.request(path + "/interrupt", "POST")
+                deadline = time.monotonic() + 30
+                while time.monotonic() < deadline:
+                    if self.request(path).get("execution_status") in FINAL_STATES:
+                        break
+                    time.sleep(0.5)
+            except Exception:
+                pass
+            raise
         finally:
-            self.request(path, "DELETE")
+            try:
+                self.request(path, "DELETE")
+            except Exception:
+                pass
 
 
 def action_names(result: dict) -> list[str]:
@@ -171,6 +204,13 @@ def find_key(payload, key):
     elif isinstance(payload, list):
         for value in payload:
             yield from find_key(value, key)
+    elif isinstance(payload, str):
+        try:
+            decoded = json.loads(payload)
+        except json.JSONDecodeError:
+            return
+        if isinstance(decoded, (dict, list)):
+            yield from find_key(decoded, key)
 
 
 class OpenHandsLiveQwenAgentTests(unittest.TestCase):
@@ -189,6 +229,7 @@ class OpenHandsLiveQwenAgentTests(unittest.TestCase):
             raise RuntimeError("The OpenHands model server is not the configured Strata Qwen endpoint")
         cls.api = CanvasAPI()
         cls.settings = cls.api.settings()
+        cls.design_profile = cls.api.request("/agent-profiles/3D-Design-Studio")["profile"]
         agent_settings = cls.settings.get("agent_settings", {})
         configured_model = str((agent_settings.get("llm") or {}).get("model", ""))
         if not configured_model.endswith("/local-model"):
@@ -202,6 +243,41 @@ class OpenHandsLiveQwenAgentTests(unittest.TestCase):
 
     def run_agent(self, prompt: str, *, timeout: int = 300) -> dict:
         return self.api.run(self.settings, self.root, prompt, timeout=timeout)
+
+    def run_design_agent(self, prompt: str, workspace: Path, *, timeout: int = 360) -> dict:
+        return self.api.run(
+            None, workspace, prompt, timeout=timeout,
+            agent_profile_id=self.design_profile["id"],
+        )
+
+    def test_3d_profile_uses_blender_mcp_and_returns_a_png_preview(self):
+        with TemporaryDirectory(prefix="openhands-qwen-blender-", dir=self.root) as directory:
+            workspace = Path(directory)
+            blend = workspace / "blender_profile_smoke.blend"
+            prompt = (
+                f"Create a small, clean red toy-car scene in Blender and save the editable scene as `{blend}`. "
+                "Render and inspect a front view PNG in the same workspace. Keep the scene simple, with smooth body "
+                "shading, visible wheels, a camera, and one area light. Refine it if the preview shows a visible "
+                "problem, then report the saved paths."
+            )
+            result = self.run_design_agent(prompt, workspace)
+
+            names = action_names(result)
+            self.assertEqual(result["status"], "finished", result)
+            self.assertTrue(has_tool(names, "run_blender_script"), names)
+            self.assertTrue(has_tool(names, "look"), names)
+            self.assertFalse(has_tool(names, "terminal"), names)
+            script_actions = [
+                action_payload(event.get("action")) for event in result["actions"]
+                if str(event.get("tool_name", "")).endswith("run_blender_script")
+            ]
+            self.assertTrue(any(list(find_key(action, "script")) for action in script_actions), script_actions)
+            self.assertFalse(any(list(find_key(action, "script_path")) for action in script_actions), script_actions)
+            self.assertFalse(failed_observations(result), result["observations"])
+            self.assertTrue(blend.is_file(), f"Agent did not save {blend}")
+            previews = list(workspace.glob("*.png"))
+            self.assertTrue(previews, f"Agent did not save a rendered PNG under {workspace}")
+            self.assertTrue(any(path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n") for path in previews))
 
     def test_file_tools_create_read_and_guarded_edit_work_together(self):
         token = f"QWEN_FILE_{os.urandom(6).hex()}"

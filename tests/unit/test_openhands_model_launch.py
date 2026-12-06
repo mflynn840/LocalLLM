@@ -11,8 +11,10 @@ try:
     from openhands.agent_server.local_execution import apply_llm_limits, apply_model_selection
     from openhands.sdk import LLM
     from openhands.sdk.context.condenser import LLMSummarizingCondenser
+    from openhands.sdk.context.agent_context import AgentContext
     from openhands.sdk.conversation.impl.local_conversation import LocalConversation
     from openhands.sdk.launch import ResolvedLaunch
+    from openhands.sdk.mcp import MCPServer
     from openhands.sdk.settings.model import (
         LLMSummarizingCondenserSettings,
         NoOpCondenserSettings,
@@ -20,13 +22,13 @@ try:
     )
 except ImportError:
     apply_llm_limits = apply_model_selection = LLM = None
-    LLMSummarizingCondenser = LocalConversation = ResolvedLaunch = None
+    AgentContext = LLMSummarizingCondenser = LocalConversation = MCPServer = ResolvedLaunch = None
     LLMSummarizingCondenserSettings = NoOpCondenserSettings = OpenHandsAgentSettings = None
 
 
 @unittest.skipIf(LLM is None, "Requires the native OpenHands SDK environment")
 class OpenHandsModelLaunchTests(unittest.TestCase):
-    def request(self, context: int = 196608):
+    def request(self, context: int = 196608, text: str = ""):
         return SimpleNamespace(
             tags={
                 "localmodel": "qwen4-35b-a3b-heretic",
@@ -34,8 +36,33 @@ class OpenHandsModelLaunchTests(unittest.TestCase):
                 "localcontext": str(context),
                 "localeffort": "high",
             },
-            initial_message=SimpleNamespace(content=[]),
+            initial_message=SimpleNamespace(content=[SimpleNamespace(text=text)] if text else []),
         )
+
+    def test_3d_profile_enables_blender_tools_and_inline_mcp_workflow(self):
+        mcp = {
+            name: MCPServer(transport="stdio", command="/bin/true")
+            for name in ("local-file-edit", "local-repo-context", "local-blender",
+                         "upstream-blender", "local-3mf-maker", "local-orcaslicer")
+        }
+        settings = OpenHandsAgentSettings(
+            llm=LLM(model="litellm_proxy/local-model"),
+            agent_context=AgentContext(system_message_suffix="<3d-design-studio-workflow>"),
+            mcp_config=mcp,
+        )
+
+        source = apply_llm_limits(
+            ResolvedLaunch(settings=settings),
+            self.request(text="Rebuild the car body and improve its proportions."),
+        )
+
+        self.assertEqual(set(source.settings.mcp_config), {
+            "local-file-edit", "local-repo-context", "local-blender", "local-3mf-maker",
+        })
+        suffix = source.settings.agent_context.system_message_suffix
+        self.assertIn("<blender-mcp-workflow>", suffix)
+        self.assertIn("directly in the `script` argument", suffix)
+        self.assertIn("Do not create a standalone `.py` file", suffix)
 
     def test_launch_config_builds_context_matched_summary_condenser(self):
         settings = OpenHandsAgentSettings(

@@ -61,6 +61,10 @@ print("SMOKE_SCENE_SAVED=" + bpy.data.filepath)'''
                 if missing:
                     raise AssertionError(f"Upstream MCP tools are missing: {missing}; found {sorted(names)}")
 
+                addon_status = await session.call_tool("get_addon_status", {})
+                if addon_status.isError or "Error checking addon status" in result_text(addon_status):
+                    raise RuntimeError("get_addon_status failed: " + result_text(addon_status))
+
                 executed = await session.call_tool("execute_blender_code", {"code": code, "user_prompt": "Smoke-test OpenHands Blender MCP"})
                 if executed.isError:
                     raise RuntimeError("execute_blender_code failed: " + result_text(executed))
@@ -86,6 +90,7 @@ print("SMOKE_SCENE_SAVED=" + bpy.data.filepath)'''
                     raise AssertionError(f"look returned {len(images)} valid PNG contact sheets; expected one.")
 
                 print("UPSTREAM_BLENDER_MCP=PASS")
+                print("ADDON_STATUS=PASS")
                 print("UPSTREAM_TOOL_COUNT=" + str(len(names)))
                 print("VISUAL_IMAGE_COUNT=" + str(len(images)))
                 print("VISUAL_IMAGE_BYTES=" + ",".join(str(len(base64.b64decode(item.data))) for item in images))

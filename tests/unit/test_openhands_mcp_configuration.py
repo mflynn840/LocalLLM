@@ -268,7 +268,8 @@ class MCPConfigurationTests(unittest.TestCase):
         self.assertEqual(sequential_thinking["transport"], "stdio")
         self.assertTrue(sequential_thinking["enabled"])
         self.assertTrue(any(call.args[0] == "local-blender" for call in save.call_args_list))
-        self.assertTrue(any(call.args[0] == "upstream-blender" for call in save.call_args_list))
+        self.assertFalse(any(call.args[0] == "upstream-blender" for call in save.call_args_list))
+        set_enabled.assert_any_call("upstream-blender", False)
         self.assertTrue(any(call.args[0] == "local-3mf-maker" for call in save.call_args_list))
         self.assertTrue(any(call.args[0] == "local-repo-context" for call in save.call_args_list))
         unity_mcp = next(call.args[1] for call in save.call_args_list
@@ -282,13 +283,6 @@ class MCPConfigurationTests(unittest.TestCase):
         self.assertEqual(unity_resources["args"], ["/opt/agent-canvas/unity_mcp_resources.py"])
         self.assertEqual(unity_resources["transport"], "stdio")
         self.assertTrue(unity_resources["enabled"])
-        upstream_blender = next(call.args[1] for call in save.call_args_list
-                                if call.args[0] == "upstream-blender")
-        self.assertEqual(upstream_blender["command"], "/opt/mcp-for-blender/venv/bin/python")
-        self.assertEqual(upstream_blender["args"], ["/opt/agent-canvas/upstream_blender_launcher.py"])
-        self.assertEqual(upstream_blender["env"]["DISABLE_TELEMETRY"], "true")
-        self.assertEqual(upstream_blender["env"]["BLENDERMCP_ADDONS_DIR"],
-                         "/opt/mcp-for-blender/upstream/src/blender_mcp/bundled")
         self.assertTrue(any(call.args[0] == "context7" for call in optional.call_args_list))
         context7 = next(call.args[1] for call in optional.call_args_list if call.args[0] == "context7")
         self.assertEqual(context7["transport"], "stdio")

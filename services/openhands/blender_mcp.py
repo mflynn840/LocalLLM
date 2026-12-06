@@ -273,25 +273,17 @@ def get_scene_info(
 
 @SERVER.tool()
 def run_blender_script(
-    script: str = "",
-    script_path: str = "",
+    script: str,
     blend_file: str = "",
     timeout_seconds: int = 600,
     path: str = "",
 ) -> str:
-    """Run Blender's full bpy Python API; path (or blend_file) opens a workspace .blend before running the script."""
-    if bool(script.strip()) == bool(script_path.strip()):
-        raise ValueError("Provide exactly one of script or script_path.")
+    """Run required Blender bpy code directly in this MCP process on a workspace scene."""
+    if not isinstance(script, str) or not script.strip():
+        raise ValueError("The required script argument must contain Blender Python code.")
     if path and blend_file:
         raise ValueError("Use path or blend_file, not both.")
     blend_file = path or blend_file
-    if script_path:
-        path = workspace_path(script_path, must_exist=True)
-        if not path.is_file() or path.suffix.lower() != ".py":
-            raise ValueError("script_path must be an existing .py file in the workspace.")
-        if path.stat().st_size > MAX_SCRIPT_BYTES:
-            raise ValueError(f"Blender script exceeds the {MAX_SCRIPT_BYTES}-byte limit.")
-        script = path.read_text(encoding="utf-8")
     result = _run_blender(script, blend_file=blend_file, timeout_seconds=timeout_seconds)
     return json.dumps(result, ensure_ascii=False, indent=2)
 

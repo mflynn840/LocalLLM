@@ -10,7 +10,7 @@ from typing import Iterable
 STOP_WORDS = frozenset("""a an and are as at be before between by can could do does for from how i in into is it its me my of on or our please should the their them then this to use using we what when where which with would you your""".split())
 ALWAYS_AVAILABLE = ("verification-before-completion",)
 CORE_MCP_SERVERS = frozenset({"local-file-edit", "local-repo-context"})
-CAD_MCP_SERVERS = frozenset({"local-blender", "upstream-blender", "local-3mf-maker"})
+CAD_MCP_SERVERS = frozenset({"local-blender", "local-3mf-maker"})
 ORCASLICER_MCP_SERVERS = frozenset({"local-orcaslicer"})
 
 
@@ -121,7 +121,7 @@ def select_mcp_servers(config: dict, query: str, skill_names: Iterable[str], tag
         selected.update(("unity-mcp", "unity-mcp-resources"))
     cad_keywords = {"blender", "3mf", "stl", "mesh", "meshes", "cad", "gcode", "slicer", "orca",
                     "orcaslicer", "filament", "printer", "print", "sculpt", "geometry", "mechanical",
-                    "porsche", "vehicle"}
+                    "porsche", "porche", "vehicle", "automotive", "car", "cars"}
     modeling_terms = {"model", "modeling", "modelling", "render", "design", "refine", "improve", "build"}
     if (terms & cad_keywords or ({"3d", "part", "object"} & terms and terms & modeling_terms)
             or tags.get("cadtools") == "1"

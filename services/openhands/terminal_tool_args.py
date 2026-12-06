@@ -2,15 +2,33 @@
 
 from __future__ import annotations
 
-import ast
 import json
 from collections.abc import Callable
 from json import JSONDecodeError
 from typing import Any
 
+try:  # Package import in the OpenHands SDK; direct-module import in unit tests.
+    from .tool_call_args import parse_tool_call_arguments_with_recovery
+except ImportError:  # pragma: no cover - exercised by the repository's loader.
+    from tool_call_args import parse_tool_call_arguments_with_recovery
+
 
 TERMINAL_TOOL_NAMES = frozenset({"terminal", "TerminalTool"})
-MAX_LITERAL_ARGUMENT_CHARS = 1_000_000
+MALFORMED_TERMINAL_FEEDBACK = (
+    "printf '%s\\n' 'Terminal tool arguments were malformed; no requested command was run. "
+    "Resend the intended command as valid JSON.'"
+)
+
+
+def _malformed_terminal_fallback(
+    parser: Callable[[str], dict[str, Any]],
+) -> tuple[dict[str, Any], str]:
+    """Return a harmless command that lets the model retry with valid JSON."""
+    normalized_json = json.dumps({
+        "command": MALFORMED_TERMINAL_FEEDBACK,
+        "description": "Malformed terminal arguments; no requested command was run.",
+    })
+    return parser(normalized_json), normalized_json
 
 
 def parse_terminal_tool_arguments(
@@ -19,50 +37,25 @@ def parse_terminal_tool_arguments(
 ) -> tuple[dict[str, Any], str]:
     """Parse terminal arguments and normalize only safe, unambiguous cases.
 
-    Qwen can emit a Python dict literal instead of JSON. ``literal_eval`` only
-    accepts Python literals, so this does not evaluate executable code. Other
-    tools continue to use the SDK's strict JSON parser without this fallback.
+    Terminal polling/reset has safe defaults. Structural JSON recovery is
+    shared with other tools; irrecoverable terminal arguments become a harmless
+    shell message so no guessed command is run.
     """
+    if raw_arguments is None:
+        raw_arguments = ""
     if not isinstance(raw_arguments, str):
-        raise TypeError("Terminal tool arguments must be a string.")
+        return _malformed_terminal_fallback(parser)
     if not raw_arguments.strip():
         raw_arguments = '{"command": ""}'
     try:
-        arguments = parser(raw_arguments)
-    except JSONDecodeError as original_error:
-        if len(raw_arguments) > MAX_LITERAL_ARGUMENT_CHARS:
-            raise original_error
-        arguments = None
-        try:
-            literal = ast.literal_eval(raw_arguments)
-            if isinstance(literal, dict):
-                arguments = literal
-        except (SyntaxError, ValueError, TypeError, RecursionError, MemoryError):
-            pass
-        if arguments is None:
-            # Some tool-call adapters wrap otherwise valid JSON with a short
-            # label or closing tag. Recover only an object that explicitly
-            # contains a terminal field, never arbitrary JSON from the text.
-            decoder = json.JSONDecoder()
-            candidates = 0
-            for index, character in enumerate(raw_arguments):
-                if character != "{":
-                    continue
-                candidates += 1
-                if candidates > 32:
-                    break
-                try:
-                    value, _end = decoder.raw_decode(raw_arguments, index)
-                except JSONDecodeError:
-                    continue
-                if isinstance(value, dict) and ("command" in value or "reset" in value):
-                    arguments = value
-                    break
-        if arguments is None:
-            raise original_error
-        normalized_json = json.dumps(arguments)
-        arguments = parser(normalized_json)
-        raw_arguments = normalized_json
+        arguments, raw_arguments = parse_tool_call_arguments_with_recovery(
+            raw_arguments, parser
+        )
+    except JSONDecodeError:
+        return _malformed_terminal_fallback(parser)
+    if not arguments and raw_arguments.strip() == "{}":
+        arguments["command"] = ""
+        raw_arguments = json.dumps(arguments)
     if arguments.get("reset") is True and "command" not in arguments:
         arguments["command"] = ""
         raw_arguments = json.dumps(arguments)

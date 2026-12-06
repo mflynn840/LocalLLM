@@ -16,9 +16,13 @@ from .skill_selection import rank_skills, select_mcp_servers
 logger = logging.getLogger(__name__)
 
 VISUAL_VERIFICATION_GUIDANCE = """<visual-verification>
-For every task that creates or edits CAD/3D models, create a PNG render of the current result and inspect its pixels before reporting completion. For workspace `.blend` files use `local-blender.look` with `mode="angles"` or `mode="camera"`; it returns actual render pixels. For an active Blender scene use `upstream-blender.look` to inspect its viewport, camera, frames, or shading. Both tools return actual image content to vision; do not claim you cannot see a returned MCP image. Use `upstream-blender.execute_blender_code` for full `bpy` operations on the live scene and its `search_assets` / `import_asset` tools only when an external model or material would help. Use the local Blender `get_scene_info` for concise workspace scene facts and `inspect_blend` for detailed structure. Blender saves normalize group access for the shared project workspace. Do not copy a file just because it is owned by UID 10001; check its actual mode, group, and the full tool error first. If a write fails, verify the exact path and access before choosing a copy or workaround. For other workspace images use the built-in `file_editor` tool with `command="view"` or the `local-file-edit` MCP `view_image`; these tools deliver image content, while shell listings/descriptions do not. Do not try to open workspace renders with a browser `file://` URL. Check shape, proportions, orientation, openings, hollowed-out areas, and visibly broken geometry; refine the model and render/view it again when the image reveals a problem. For UI design or UI changes, run the application or preview and capture screenshots at relevant viewport sizes and important states. Inspect Playwright screenshot results directly when they include image content; if saved as workspace files, use `file_editor` with `command="view"` or MCP `view_image`. Check visual mismatch, clipping, responsiveness, and interaction issues, then iterate on what you find. For other tasks, capture and inspect screenshots or rendered output whenever seeing the result would materially help improve or verify it. Do not claim visual verification unless image content was delivered to the model and actually inspected. If rendering or image viewing is unavailable, explain the blocker and perform the closest available visual check.
+For every task that creates or edits CAD/3D models, create a PNG render of the current result and inspect its pixels before reporting completion. For workspace `.blend` files use `local-blender.look` with `mode="angles"` or `mode="camera"`; it returns actual render pixels. Use the single local Blender MCP for all Blender work; its look tools return actual image content to vision. Use the local Blender `get_scene_info` for concise workspace scene facts and `inspect_blend` for detailed structure. Blender saves normalize group access for the shared project workspace. Do not copy a file just because it is owned by UID 10001; check its actual mode, group, and the full tool error first. If a write fails, verify the exact path and access before choosing a copy or workaround. For other workspace images use the built-in `file_editor` tool with `command="view"` or the `local-file-edit` MCP `view_image`; these tools deliver image content, while shell listings/descriptions do not. Do not try to open workspace renders with a browser `file://` URL. Check shape, proportions, orientation, openings, hollowed-out areas, and visibly broken geometry; refine the model and render/view it again when the image reveals a problem. For UI design or UI changes, run the application or preview and capture screenshots at relevant viewport sizes and important states. Inspect Playwright screenshot results directly when they include image content; if saved as workspace files, use `file_editor` with `command="view"` or MCP `view_image`. Check visual mismatch, clipping, responsiveness, and interaction issues, then iterate on what you find. For other tasks, capture and inspect screenshots or rendered output whenever seeing the result would materially help improve or verify it. Do not claim visual verification unless image content was delivered to the model and actually inspected. If rendering or image viewing is unavailable, explain the blocker and perform the closest available visual check.
 For multi-part 3MF export, export each part as STL or OBJ, call `local-3mf-maker.create_3mf_from_meshes` with a structured array of named parts, material colors, millimeter scales, and transforms, then run `validate_3mf` and `inspect_3mf`; the resource-ID repair tool preserves source parts when an existing package has an unambiguous collision. Review the returned render before exporting again when it reveals a problem.
 </visual-verification>"""
+
+BLENDER_MCP_GUIDANCE = """<blender-mcp-workflow>
+For a workspace `.blend`, use `local-blender` directly. Pass short, focused Blender Python code in the `script` argument to `local-blender.run_blender_script`; this runs inside Blender and can open, edit, render, and save the workspace scene. Keep code calls small and incremental; avoid long hand-written vertex lists and validate the silhouette with renders between geometry passes. Do not create a standalone `.py` file, shell heredoc, or Blender CLI command to perform the same modeling work. Use `local-blender.get_scene_info` or `inspect_blend` to inspect structure and `local-blender.look` or `render_blend` to render and view actual pixels. The `local-blender` MCP is the only Blender server in this setup. If the user has an open Blender scene, save it as a workspace `.blend` first and continue through this same MCP. If a call fails, inspect the exact error and report the blocker instead of silently switching to terminal-authored scripts or starting another Blender server.
+</blender-mcp-workflow>"""
 
 
 def _replace_visual_guidance(suffix):
@@ -90,9 +94,19 @@ def apply_llm_limits(source, request):
             "system_message_suffix": updated_suffix,
         })
     context, selected_skills = _select_task_skills(context, request)
+    request_tags = dict(request.tags or {})
+    is_3d_design_profile = "<3d-design-studio-workflow>" in (context.system_message_suffix or "")
+    if is_3d_design_profile:
+        request_tags["cadtools"] = "1"
     selected_mcp = select_mcp_servers(
-        settings.mcp_config, _initial_message_text(request), selected_skills, request.tags or {},
+        settings.mcp_config, _initial_message_text(request), selected_skills, request_tags,
     )
+    if "local-blender" in selected_mcp:
+        suffix = context.system_message_suffix or ""
+        if "<blender-mcp-workflow>" not in suffix:
+            context = context.model_copy(update={
+                "system_message_suffix": "\n\n".join((suffix, BLENDER_MCP_GUIDANCE)).strip(),
+            })
     logger.info("OpenHands task capabilities selected", extra={
         "selected_skills": selected_skills,
         "selected_mcp_servers": sorted(selected_mcp),

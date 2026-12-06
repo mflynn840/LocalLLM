@@ -125,10 +125,13 @@ class InstallExecutionModeTests(unittest.TestCase):
             agent = (site / "sdk/agent/agent.py").read_text()
             compile(agent, str(site / "sdk/agent/agent.py"), "exec")
             self.assertIn("parse_terminal_tool_arguments", agent)
+            self.assertIn("parse_tool_call_arguments_with_recovery", agent)
             self.assertIn('requested_tool_name in {"terminal", "TerminalTool"}', agent)
+            self.assertTrue((site / "sdk/agent/tool_call_args.py").is_file())
             terminal_args = (site / "sdk/agent/terminal_tool_args.py").read_text()
             self.assertIn('arguments.get("reset") is True', terminal_args)
-            self.assertIn("ast.literal_eval", terminal_args)
+            generic_args = (site / "sdk/agent/tool_call_args.py").read_text()
+            self.assertIn("ast.literal_eval", generic_args)
             self.assertIn("Installed OpenHands", output)
 
     def test_install_is_idempotent_and_adds_only_a_missing_model_selector(self):
@@ -211,7 +214,7 @@ class InstallExecutionModeTests(unittest.TestCase):
             compile(agent, str(site / "sdk/agent/agent.py"), "exec")
             self.assertIn("parse_terminal_tool_arguments", agent)
             self.assertIn('requested_tool_name in {"terminal", "TerminalTool"}', agent)
-            self.assertIn("parse_tool_call_arguments(raw_arguments)", agent)
+            self.assertIn("parse_tool_call_arguments_with_recovery", agent)
 
 
 if __name__ == "__main__":

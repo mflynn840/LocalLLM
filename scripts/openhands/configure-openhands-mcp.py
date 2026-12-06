@@ -370,16 +370,13 @@ def configure():
         },
     )
 
-    # CAD tools run in the OpenHands container beside the pinned workspace
-    # Blender binary. They are filtered into CAD conversations by
-    # services/openhands/skill_selection.py rather than shown on every task.
+    # Use one workspace-scoped Blender MCP. It runs the pinned Blender binary
+    # on demand and avoids a second persistent upstream Blender process per
+    # conversation. Keep the legacy server disabled if it exists in settings.
     for name, script, description, timeout in (
         ("local-blender", "/opt/agent-canvas/blender_mcp.py",
-         "Blender bpy automation: run scripts, query scene facts, inspect files, render multi-angle PNG image content, and iterate visually",
+         "The single Blender MCP: edit workspace .blend files, inspect scene structure, render multi-angle PNG image content, and iterate visually",
          1_800_000),
-        ("upstream-blender", "/opt/agent-canvas/upstream_blender_launcher.py",
-         "Full MCP for Blender 2.5.0 upstream integration: live Blender scene control, advanced visual inspection, asset search/import, Blender guides, and optional provider integrations; runs in a private virtual display with telemetry disabled",
-         180_000),
         ("local-3mf-maker", "/opt/agent-canvas/three_mf_mcp.py",
          "Create, inspect, and validate multi-part millimeter 3MF packages with materials and transforms for Orca Slicer",
          120_000),
@@ -389,23 +386,15 @@ def configure():
     ):
         save = save_optional_server if name == "local-orcaslicer" else save_server
         save(name, {
-            "command": ("/opt/mcp-for-blender/venv/bin/python" if name == "upstream-blender"
-                        else "/usr/local/bin/python"),
+            "command": "/usr/local/bin/python",
             "args": [script],
             "transport": "stdio",
             "enabled": True,
             "description": description,
             "timeout": timeout,
-            **({"env": {
-                "BLENDER_BIN": "/projects/tools/blender-4.2.5-linux-x64/blender",
-                "BLENDER_HOST": "127.0.0.1",
-                "BLENDER_PORT": "9876",
-                "OPENHANDS_WORKSPACE_PATH": "/projects",
-                "DISABLE_TELEMETRY": "true",
-                "BLENDERMCP_NO_UPDATE_CHECK": "1",
-                "BLENDERMCP_ADDONS_DIR": "/opt/mcp-for-blender/upstream/src/blender_mcp/bundled",
-            }} if name == "upstream-blender" else {}),
         })
+
+    set_enabled("upstream-blender", False)
 
     save_server(
         "local-repo-context",

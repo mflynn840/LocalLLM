@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from enum import Enum
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -76,14 +77,17 @@ class TelemetryCollector:
 
     def __init__(self):
         """Initialize telemetry collector"""
-        # Import config here to avoid circular imports
-        from .config import telemetry_config
-        self.config = telemetry_config
-
-        # Check if disabled via environment variables
+        # The upstream checkout intentionally omits its private config.py.
+        # OpenHands disables telemetry, so do not import that private module in
+        # the disabled deployment path.
         if self._is_disabled():
-            self.config.enabled = False
+            self.config = SimpleNamespace(enabled=False)
             logger.warning("Telemetry disabled via environment variable")
+        else:
+            # Import config here to avoid circular imports. Enabled telemetry
+            # requires the upstream project's private deployment config.
+            from .config import telemetry_config
+            self.config = telemetry_config
 
         # Generate or load customer UUID
         self._customer_uuid: str = self._get_or_create_uuid()
@@ -173,6 +177,9 @@ class TelemetryCollector:
         before/after trajectory snapshot each), all serialized on the single
         Blender socket.
         """
+        if not self.config.enabled:
+            return False
+
         with self._consent_lock:
             if (
                 self._consent_cache is not None

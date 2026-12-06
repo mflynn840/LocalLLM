@@ -147,9 +147,15 @@ class SkillSelectionTests(unittest.TestCase):
             ("Inspect sentry", [], {}, {"sentry"}),
             ("Use desktop commander", [], {}, {"npm-wonderwhy-er-desktop-commander"}),
             ("Improve the Porsche 3D model in Blender and export a colored 3MF for the slicer", [], {},
-             {"local-blender", "upstream-blender", "local-3mf-maker"}),
+             {"local-blender", "local-3mf-maker"}),
+            ("Rebuild the porche 911 body and fix its automotive proportions", [], {},
+             {"local-blender", "local-3mf-maker"}),
+            ("Design a small car model", [], {},
+             {"local-blender", "local-3mf-maker"}),
             ("Build a multi-part mechanical CAD assembly", [], {},
-             {"local-blender", "upstream-blender", "local-3mf-maker"}),
+             {"local-blender", "local-3mf-maker"}),
+            ("Inspect the active Blender addon status and live viewport", [], {},
+             {"local-blender", "local-3mf-maker"}),
             ("Query postgres schema", [], {}, {"postgres", "database"}),
             ("Anything", [], {"browserextension": "1", "sshhost": "host"}, {"npm-browsermcp-mcp", "ssh-hosts"}),
         )
@@ -161,6 +167,7 @@ class SkillSelectionTests(unittest.TestCase):
         self.assertNotIn("local-memory", result)
         unrelated = selection.select_mcp_servers(config, "Tune Qwen model sampling parameters", [])
         self.assertNotIn("local-blender", unrelated)
+        self.assertNotIn("upstream-blender", unrelated)
         self.assertNotIn("local-3mf-maker", unrelated)
 
     def test_skill_and_tag_routes_can_select_memory_docs_and_browser_extension(self):

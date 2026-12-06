@@ -6,6 +6,7 @@ import os
 import stat
 from pathlib import Path
 import hashlib
+import inspect
 import sys
 import tempfile
 import unittest
@@ -53,6 +54,11 @@ class CadMcpToolTests(unittest.TestCase):
     def tearDown(self):
         self.roots_patch.stop()
         self.temp.cleanup()
+
+    def test_blender_edit_tool_requires_inline_code_and_has_no_script_file_route(self):
+        parameters = inspect.signature(blender_mcp.run_blender_script).parameters
+        self.assertIs(parameters["script"].default, inspect.Parameter.empty)
+        self.assertNotIn("script_path", parameters)
 
     def test_3mf_maker_creates_multi_part_mm_package_for_independent_evaluator(self):
         stl = self.root / "body.stl"

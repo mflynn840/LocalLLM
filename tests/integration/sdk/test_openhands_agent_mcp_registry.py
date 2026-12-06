@@ -40,7 +40,6 @@ MCP_ROUTES = (
     ("local-repo-context", "Find evidence in this repository", (), {}),
     ("context7", "Find current package documentation for Python", (), {}),
     ("local-blender", "Inspect this Blender scene", (), {}),
-    ("upstream-blender", "Inspect this Blender scene", (), {}),
     ("local-3mf-maker", "Export this mesh as a 3MF for OrcaSlicer", (), {}),
     ("local-orcaslicer", "Inspect the OrcaSlicer printer profile", (), {}),
     ("lazy-tools", "Find available MCP tools in the catalog", (), {}),
