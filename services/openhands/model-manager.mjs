@@ -320,21 +320,25 @@ export function handleModelManager(req, res, path) {
     ]).then(async ([props, modelList]) => {
       const metadata = modelList.data?.data?.[0]?.meta || {};
       const templateCaps = props.data?.chat_template_caps || {};
-      const effortLevels = [
+      const capabilityEfforts = [
         templateCaps.reasoning_effort_levels,
         metadata.reasoning_effort_levels,
         metadata.chat_template_caps?.reasoning_effort_levels,
         props.data?.reasoning_effort_levels,
-      ].find((levels) => Array.isArray(levels) && levels.length) || [];
-      const fallbackEfforts = model.startsWith("openhands-qwen4-35b-a3b-heretic-")
-        && new URL(serverUrl).hostname === "strata-server"
-        ? ["low", "medium", "high"]
-        : [];
+      ];
+      const advertisedEfforts = capabilityEfforts.find((levels) => Array.isArray(levels) && levels.length) || [];
+      const supportsXhigh = capabilityEfforts.some((levels) => Array.isArray(levels)
+        && levels.some((level) => typeof level === "string" && level.trim().toLowerCase() === "xhigh"));
       const alias = (await readCatalog()).find((entry) => model.startsWith(`openhands-${entry.alias}-q`))?.alias || "";
+      const isStrataQwen4 = /^qwen[-_.]?4(?:[-_.]|$)/i.test(alias)
+        && new URL(serverUrl).hostname === "strata-server";
+      const effortLevels = advertisedEfforts.length
+        ? [...new Set([...advertisedEfforts, ...(isStrataQwen4 || supportsXhigh ? ["xhigh"] : [])])]
+        : isStrataQwen4 ? ["low", "medium", "high", "xhigh"] : [];
       sendJson(res, 200, {
         context_train: metadata.n_ctx_train || props.data?.model_train_context || null,
         context_limit: modelContextLimit(alias),
-        reasoning_effort_levels: effortLevels.length ? effortLevels : fallbackEfforts,
+        reasoning_effort_levels: effortLevels,
       });
     }).catch((error) => sendJson(res, 503, { detail: `Could not inspect model capabilities: ${error.message}` }));
     return true;

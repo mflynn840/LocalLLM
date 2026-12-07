@@ -6,7 +6,9 @@ tools:
   - "terminal"
   - "file_editor"
   - "task_tracker"
-max_iteration_per_run: 40
+max_iteration_per_run: 25
+context_tokens: 49152
+timeout_seconds: 1800
 
 ---
 

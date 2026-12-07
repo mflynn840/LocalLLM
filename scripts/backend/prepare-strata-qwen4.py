@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply the small Qwen4/Q4_K_M compatibility overlay to the pinned Strata source tree."""
+"""Apply the Qwen4/Q4_K_M/Q6_K compatibility overlay to pinned Strata."""
 import json
 import re
 import sys
@@ -24,12 +24,12 @@ replace(
 replace(
     "terminal/strata_control/models.py",
     '"qwen/IQ3_S",\n',
-    '"qwen/IQ3_S", "qwen/Q4_K_M",\n',
+    '"qwen/IQ3_S", "qwen/Q4_K_M", "qwen/Q6_K",\n',
 )
 replace(
     "terminal/setup.py",
     '    "IQ3_S": {"about":',
-    '    "Q4_K_M": {"about": "4-bit K-quant Qwen4 Heretic model", "download_gb": 36.0, "ram_gb": 24, "arena_gb": 22.0, "families": ("qwen",), "pack_args": ["--compat-bf16"]},\n    "IQ3_S": {"about":',
+    '    "Q4_K_M": {"about": "4-bit K-quant Qwen4 Heretic model", "download_gb": 36.0, "ram_gb": 24, "arena_gb": 22.0, "families": ("qwen",), "pack_args": ["--compat-bf16"]},\n    "Q6_K": {"about": "6-bit K-quant Qwen4 Heretic model", "download_gb": 51.1, "ram_gb": 48, "arena_gb": 30.0, "families": ("qwen",), "pack_args": ["--compat-bf16"]},\n    "IQ3_S": {"about":',
 )
 replace(
     "terminal/setup.py",

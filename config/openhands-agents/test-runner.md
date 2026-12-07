@@ -4,7 +4,9 @@ description: "Runs one given test or build command and reports only the outcome 
 model: "inherit"
 tools:
   - "terminal"
-max_iteration_per_run: 12
+max_iteration_per_run: 15
+context_tokens: 32768
+timeout_seconds: 1200
 
 ---
 

@@ -39,6 +39,12 @@ export function createModelQueueServer({
   const pending = [];
   const active = new Set();
 
+  function insertByPriority(job) {
+    const backgroundIndex = pending.findIndex((queued) => queued.priority > job.priority);
+    if (backgroundIndex < 0) pending.push(job);
+    else pending.splice(backgroundIndex, 0, job);
+  }
+
   function writeError(job, status, message) {
     if (job.res.destroyed || job.res.writableEnded) return;
     if (!job.res.headersSent) {
@@ -100,9 +106,11 @@ export function createModelQueueServer({
         }, streamIdleTimeoutMs);
       };
 
+      const upstreamHeaders = { ...job.req.headers };
+      delete upstreamHeaders["x-openhands-priority"];
       upstream = request(new URL(job.req.url || "/", upstreamBase), {
         method: job.req.method,
-        headers: { ...job.req.headers },
+        headers: upstreamHeaders,
       }, (incoming) => {
         clearTimeout(requestTimer);
         response = incoming;
@@ -250,7 +258,16 @@ export function createModelQueueServer({
       }));
       return;
     }
-    const job = { req, res, cancelled: false, started: false, queueTimer: undefined };
+    const job = {
+      req,
+      res,
+      cancelled: false,
+      started: false,
+      queueTimer: undefined,
+      // Requests from subagents opt into background priority; ordinary parent
+      // and user requests retain FIFO priority ahead of queued child work.
+      priority: req.headers["x-openhands-priority"] === "background" ? 1 : 0,
+    };
     if (req.method === "POST" && req.url?.startsWith("/v1/")) {
       job.bodyArrivalTimer = setTimeout(() => {
         if (req.complete || job.started || job.cancelled) return;
@@ -280,7 +297,7 @@ export function createModelQueueServer({
       writeError(job, 504, `Model request waited longer than ${queueWaitTimeoutMs} ms in the queue.`);
       pump();
     }, queueWaitTimeoutMs);
-    pending.push(job);
+    insertByPriority(job);
     pump();
   });
 }

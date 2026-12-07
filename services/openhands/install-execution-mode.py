@@ -9,6 +9,8 @@ from launch_patches import (
     patch_event_service_mcp_lifecycle,
     patch_conversation_router_workspace_switch,
     patch_launch_source,
+    patch_stuck_detector,
+    patch_stuck_observation_nudge,
 )
 
 SITE = Path("/usr/local/lib/python3.13/site-packages/openhands")
@@ -20,7 +22,11 @@ def main():
     launch = SITE / "agent_server/launch.py"
     launch.write_text(patch_launch_source(launch.read_text()))
     local_conversation = SITE / "sdk/conversation/impl/local_conversation.py"
-    local_conversation.write_text(patch_condenser_context_switch(local_conversation.read_text()))
+    local_conversation.write_text(patch_stuck_observation_nudge(
+        patch_condenser_context_switch(local_conversation.read_text())
+    ))
+    stuck_detector = SITE / "sdk/conversation/stuck_detector.py"
+    stuck_detector.write_text(patch_stuck_detector(stuck_detector.read_text()))
     event_service = SITE / "agent_server/event_service.py"
     event_service.write_text(
         patch_event_service_mcp_lifecycle(event_service.read_text())
@@ -30,6 +36,7 @@ def main():
         patch_conversation_router_workspace_switch(conversation_router.read_text())
     )
     shutil.copy2(HERE / "workspace_switch.py", SITE / "agent_server/workspace_switch.py")
+    shutil.copy2(HERE / "fuzzy_stuck.py", SITE / "agent_server/fuzzy_stuck.py")
     entrypoint = APP / "entrypoint.sh"
     entrypoint.write_text(patch_entrypoint(entrypoint.read_text()))
     shutil.copy2(HERE / "local_execution.py", SITE / "agent_server/local_execution.py")

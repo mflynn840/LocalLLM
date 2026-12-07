@@ -6,7 +6,7 @@ Local web search is enabled by default and reaches public search providers throu
 
 ## Requirements
 
-The one-command installer targets **Linux with an NVIDIA GPU**, including Ubuntu in WSL2. Strata is the default for the Qwen4-35B-A3B Heretic Q4_K_M GGUF; Basalt remains available with the smaller IQ4_XS fallback, and llama.cpp is available for models its formats and architectures support:
+The one-command installer targets **Linux with an NVIDIA GPU**, including Ubuntu in WSL2. Strata is the default for the Qwen4-35B-A3B Heretic Q6_K GGUF; Basalt remains available with the smaller IQ4_XS fallback, and llama.cpp is available for models its formats and architectures support:
 
 - Docker Engine with Docker Compose v2 and NVIDIA GPU support. For WSL2, install Docker Desktop, enable Ubuntu WSL integration, and ensure the NVIDIA GPU is visible to Docker.
 - Python 3 and internet access for initial container, model, and MCP package downloads.
@@ -14,7 +14,7 @@ The one-command installer targets **Linux with an NVIDIA GPU**, including Ubuntu
 
 `install.sh` does not install Docker Desktop, GPU drivers, or the NVIDIA container runtime. If the Hugging Face `hf` CLI is missing, it installs `huggingface_hub` into this project’s `.venv`.
 
-The default Qwen4-35B-A3B Heretic Q4_K_M GGUF is about 36 GB. Strata needs additional disk space for its native pack and at least 32 GB of system RAM. This 16 GiB GPU profile is configured and runtime-checked at a 250,000-token model-server context; OpenHands starts new parent conversations at 200,000 tokens and delegated Qwen children at up to 100,000. Larger aggregate context windows are separate conversations, not simultaneous GPU allocations: model requests share one generation slot and queue. Raising that slot count requires a fresh memory/throughput benchmark.
+The default Qwen4-35B-A3B Heretic Q6_K GGUF is about 51 GB. Strata uses its expert cache to fit the active MoE working set and reads the PLE/n-gram table directly from SSD. Plan for additional disk space for the native model pack and at least 48 GB of system RAM. The 16 GiB GPU profile keeps a 250,000-token context and int8 KV cache; context growth and parallel slots still require memory checks on the target machine.
 
 ## Install and start
 
@@ -24,7 +24,7 @@ For a one-command Qwen4 Heretic setup, use:
 ./setup.sh
 ```
 
-This installs or reuses the Qwen4-35B-A3B Heretic Q4_K_M model, saves it as
+This installs or reuses the Qwen4-35B-A3B Heretic Q6_K model, saves it as
 `DEFAULT_MODEL`/`DEFAULT_QUANT` in the private `.env`, and starts the Strata
 Docker backend with that model. Pass `--context 200000` to select a 200k
 context for that startup, or `--dry-run` to see the actions without changing
@@ -66,8 +66,10 @@ Backend mode starts the selected inference engine, OpenHands, and the model conf
 
 OpenHands adds model and context selectors beside the new-chat composer. Models
 that advertise reasoning-effort levels also show an **Effort** slider there;
-choose **Model default** to leave the setting unset. The effort choice is saved
-for new conversations and is hidden for models without reported effort support.
+**Xhigh** is selected by default when the model supports it, unless you have a
+saved effort choice. Choose **Model default** to leave the setting unset. The
+effort choice is saved for new conversations and is hidden for models without
+reported effort support.
 
 Open WebUI creates the first admin from `WEBUI_ADMIN_EMAIL` and `WEBUI_ADMIN_PASSWORD` on a fresh data volume. The local ingress signs the browser into `admin@localhost` automatically, so Open WebUI is bound to `127.0.0.1` and does not accept remote LAN connections. Keep `.env` private; the generated admin password is there for account management.
 
@@ -134,7 +136,7 @@ For a worker that needs your WSL user, shell, or files outside the mounted proje
 
 Open WebUI is a chat interface; use OpenHands when you want an agent to inspect or edit files. In Docker mode, the owner agent sees only the project checkout at `/projects` and its original WSL path. The WSL home and filesystem root are not mounted, and the project's `.env` is masked inside the container. OpenHands runs as an unprivileged container user; its persistent settings remain in the state volume. Process count is limited to 512, and memory/CPU default to 16 GiB / 8 CPUs (`OPENHANDS_MEMORY_LIMIT` and `OPENHANDS_CPU_LIMIT` in `.env`).
 
-Open WebUI lists the configured models in its selector. Each request goes through a shared FIFO queue. With CUDA/llama.cpp, the selected model and chat history are sent to llama.cpp, which loads one model at a time; you can switch models during a conversation. Strata serves Qwen4 Heretic Q4_K_M by default; Basalt uses Qwen4 Heretic IQ4_XS. The selector defaults to `DEFAULT_MODEL` from `.env` (or the `--model` passed to `start.sh`) each time the stack starts. OpenHands also has a LocalLLM picker with per-conversation quantization and context options.
+Open WebUI lists the configured models in its selector. Each request goes through a shared FIFO queue. With CUDA/llama.cpp, the selected model and chat history are sent to llama.cpp, which loads one model at a time; you can switch models during a conversation. Strata serves Qwen4 Heretic Q6_K by default; Basalt uses Qwen4 Heretic IQ4_XS. The selector defaults to `DEFAULT_MODEL` from `.env` (or the `--model` passed to `start.sh`) each time the stack starts. OpenHands also has a LocalLLM picker with per-conversation quantization and context options.
 
 Open WebUI has a **Context** dropdown above the message input. With CUDA/llama.cpp,
 it offers 4k, 8k, 16k, 32k, 64k, and the configured ceiling (32k by default).
@@ -319,11 +321,11 @@ Set `BACKEND` in `.env` or pass `--backend` to `start.sh`:
 ./start.sh --backend metal
 ```
 
-Basalt is built from a pinned upstream commit with Qwen4 support. It converts the Heretic IQ4_XS GGUF into a Basalt pack on startup. Strata is built locally from a pinned experimental Qwen4 branch, compiled for Q4_K_M on CUDA 13, and packs the Heretic GGUF directly; this has been verified on an RTX 5080. `metal` runs a Metal-enabled llama.cpp server on the host. Set `BACKEND=basalt` in `.env` to use the IQ4_XS fallback, or pass `--backend basalt --quant IQ4_XS` to `start.sh`.
+Basalt is built from a pinned upstream commit with Qwen4 support. It converts the Heretic IQ4_XS GGUF into a Basalt pack on startup. Strata uses the existing Qwen4 expert-offload engine build, with Q6_K and Q4_K_M model packs, int8 KV, and direct SSD PLE reads. `metal` runs a Metal-enabled llama.cpp server on the host. Set `BACKEND=basalt` in `.env` to use the IQ4_XS fallback, or pass `--backend basalt --quant IQ4_XS` to `start.sh`.
 
 Hugging Face downloads go into the host `models/` directory. CUDA, Strata, and Basalt containers mount that directory at `/models`; they do not download another GGUF copy. Basalt needs a converted `.basalt` pack, stored beside the GGUF in the same host directory. Strata keeps its smaller prepared engine cache under `runtime/strata/`.
 
-Strata's draft mode defaults to `off` for the Qwen4 Q4_K_M route. Set `STRATA_DRAFTING=mtp`, `dflash2`, or `auto` in `.env` to choose a different mode. The Qwen DFlash2 drafter is downloaded into `runtime/strata/` when explicitly requested and available for the GPU.
+Strata's draft mode defaults to `off` for the Qwen4 route. Set `STRATA_DRAFTING=mtp`, `dflash2`, or `auto` in `.env` to choose a different mode. The Qwen DFlash2 drafter is downloaded into `runtime/strata/` when explicitly requested and available for the GPU.
 
 Strata is configured to leave about 2.5 GiB of VRAM free for other GPU work with `STRATA_SET=vram-reserve-mib=2560`. Adjust this value in `.env` if you need a different balance, then restart the stack.
 
@@ -344,7 +346,7 @@ List the catalog and download one or more GGUFs. Downloads run sequentially; use
   --model qwen3.8-flash-next:IQ3_XXS
 ```
 
-The default entry downloads the Q4_K_M GGUF from `aimeri/Qwen4-35B-A3B-heretic-GGUF` (about 36 GB) and the BF16 image projector (about 0.9 GB), not the Transformers checkpoint. For the Basalt fallback, download `qwen4-35b-a3b-heretic:IQ4_XS` (about 31 GB) and its shared projector; Basalt converts the model file into a `.basalt` pack on startup. Strata's Qwen4 support is experimental.
+The default entry downloads the Q6_K GGUF from `aimeri/Qwen4-35B-A3B-heretic-GGUF` (about 51 GB) and the BF16 image projector (about 0.9 GB), not the Transformers checkpoint. The catalog also retains Q4_K_M and IQ4_XS. For the Basalt fallback, download `qwen4-35b-a3b-heretic:IQ4_XS` (about 31 GB) and its shared projector; Basalt converts the model file into a `.basalt` pack on startup. Strata's Qwen4 support is experimental.
 
 For a model not in the catalog, select an exact GGUF pattern from its Hugging Face repository:
 

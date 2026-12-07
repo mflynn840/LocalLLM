@@ -112,7 +112,8 @@ if (typeof module !== "undefined" && module.exports) {
     effortSelect.max = String(effortLevels.length - 1);
     const saved = readCookie("openhands_effort");
     const savedIndex = effortLevels.indexOf(saved);
-    effortSelect.value = String(savedIndex > 0 ? savedIndex : 0);
+    const xhighIndex = effortLevels.indexOf("xhigh");
+    effortSelect.value = String(savedIndex > 0 ? savedIndex : xhighIndex >= 0 ? xhighIndex : 0);
     effortPicker.hidden = supported.length === 0;
     updateEffortValue();
   }
@@ -213,13 +214,13 @@ if (typeof module !== "undefined" && module.exports) {
     }
   }
 
-  function saveSelection() {
+  function saveSelection({ persistEffort = true } = {}) {
     if (!selected) return;
     setCookie("openhands_model", selected);
     setCookie("openhands_quant", selectedQuant);
     setCookie("openhands_context", contextSelect.value || String(preferredContext));
     const effort = selectedEffort();
-    setCookie("openhands_effort", effort === "default" ? "" : effort);
+    if (persistEffort) setCookie("openhands_effort", effort === "default" ? "" : effort);
     const model = selectedModel();
     summary.textContent = `Model: ${model?.label || selected}${selectedQuant ? ` (${selectedQuant})` : ""}`;
     contextSummary.textContent = `Context: ${Number(contextSelect.value || 0).toLocaleString()}`;
@@ -242,7 +243,7 @@ if (typeof module !== "undefined" && module.exports) {
     contextSelect.disabled = availableContexts.length === 0;
     contextSummary.textContent = `Context: ${Number(contextSelect.value || 0).toLocaleString()}`;
     setEffortLevels([]);
-    saveSelection();
+    saveSelection({ persistEffort: false });
     status.textContent = "Checking model capabilities…";
     const modelContext = model.default_context || defaultContext;
     const id = variant(model.alias, quant, modelContext);

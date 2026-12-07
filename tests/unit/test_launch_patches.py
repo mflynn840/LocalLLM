@@ -16,6 +16,32 @@ class LaunchPatchTests(unittest.TestCase):
   self.assertIn('python -m openhands.agent_server --port',result);self.assertIn('--import-modules "$MODULES" &',result)
   self.assertEqual(m.patch_entrypoint(result),result)
 
+ def test_stuck_detector_installs_fuzzy_comparison_and_nudge_hook(self):
+  detector = '''class StuckDetector:
+    def _event_eq(self, event1, event2):
+        return event1 == event2
+
+    def _is_stuck_repeating_action_observation(self, last_actions, last_observations):
+        return False
+'''
+  patched = m.patch_stuck_detector(detector)
+  self.assertIn("install_fuzzy_stuck_detection(StuckDetector)", patched)
+  self.assertEqual(m.patch_stuck_detector(patched), patched)
+  compile(patched, "stuck_detector.py", "exec")
+
+  conversation = '''class LocalConversation:
+    def _check_stuck_or_nudge(self) -> bool:
+        if not self._stuck_detector:
+            return False
+        nudge = self._stuck_detector.get_action_error_nudge()
+        return nudge is not None
+'''
+  nudged = m.patch_stuck_observation_nudge(conversation)
+  self.assertIn("get_action_observation_nudge()", nudged)
+  self.assertIn("# LocalLLM: nudge on fuzzy action-observation loops", nudged)
+  self.assertEqual(m.patch_stuck_observation_nudge(nudged), nudged)
+  compile(nudged, "local_conversation.py", "exec")
+
  def test_legacy_terminal_hook_is_rejected(self):
   source = 'from .local_execution import apply_terminal_mode\nreturn apply_terminal_mode(value)\n'
   with self.assertRaises(ValueError):m.patch_launch_source(source)

@@ -111,6 +111,51 @@ def patch_condenser_context_switch(source):
     return source[:start] + replacement + source[end:]
 
 
+def patch_stuck_detector(source):
+    """Install number-normalized and similarity-based loop comparisons."""
+    marker = "# LocalLLM: install fuzzy stuck detection"
+    if marker in source:
+        return source
+    if (
+        "class StuckDetector:" not in source
+        or "def _event_eq(" not in source
+        or "def _is_stuck_repeating_action_observation(" not in source
+    ):
+        raise ValueError("Unsupported OpenHands SDK StuckDetector layout")
+    return source.rstrip() + '''
+
+
+# LocalLLM: install fuzzy stuck detection
+from openhands.agent_server.fuzzy_stuck import install_fuzzy_stuck_detection
+
+install_fuzzy_stuck_detection(StuckDetector)
+'''
+
+
+def patch_stuck_observation_nudge(source):
+    """Give the model one chance to change approach before a fuzzy loop stops it."""
+    marker = "# LocalLLM: nudge on fuzzy action-observation loops"
+    if marker in source:
+        return source
+    method = "    def _check_stuck_or_nudge(self) -> bool:\n"
+    guard = "        if not self._stuck_detector:\n            return False\n"
+    if source.count(method) != 1 or source.count(guard) != 1:
+        raise ValueError("Unsupported OpenHands LocalConversation stuck-check layout")
+    nudge = '''        # LocalLLM: nudge on fuzzy action-observation loops
+        observation_nudge = self._stuck_detector.get_action_observation_nudge()
+        if observation_nudge is not None:
+            self._on_event(
+                MessageEvent(
+                    source="environment",
+                    llm_message=Message(role="user", content=[TextContent(text=observation_nudge)]),
+                )
+            )
+            return False
+
+'''
+    return source.replace(guard, guard + nudge, 1)
+
+
 def patch_event_service_mcp_lifecycle(source):
     """Close this conversation's MCP stdio transports between agent runs.
 

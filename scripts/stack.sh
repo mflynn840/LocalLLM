@@ -287,9 +287,9 @@ up() {
             exit 2
         }
     elif [[ "$backend" == "strata" ]]; then
-        quant="${quant:-Q4_K_M}"
-        [[ ( "$model" == "qwen3.8-flash-next" && "$quant" == "IQ3_XXS" ) || ( "$model" == "qwen4-35b-a3b-heretic" && "$quant" == "Q4_K_M" ) ]] || {
-            echo "Strata in this stack supports qwen3.8-flash-next:IQ3_XXS and qwen4-35b-a3b-heretic:Q4_K_M; it cannot load $model:$quant." >&2
+        quant="${quant:-${DEFAULT_QUANT:-Q6_K}}"
+        [[ ( "$model" == "qwen3.8-flash-next" && "$quant" == "IQ3_XXS" ) || ( "$model" == "qwen4-35b-a3b-heretic" && ( "$quant" == "Q6_K" || "$quant" == "Q4_K_M" ) ) ]] || {
+            echo "Strata in this stack supports qwen3.8-flash-next:IQ3_XXS and qwen4-35b-a3b-heretic:Q6_K or Q4_K_M; it cannot load $model:$quant." >&2
             exit 2
         }
     fi
@@ -460,8 +460,8 @@ up() {
             model_server_url="http://basalt-server:8080"
             MODEL_QUEUE_UPSTREAM_MODEL="$model"
         else
-            if ! docker image inspect local-ai-strata:qwen4-heretic-vision >/dev/null 2>&1; then
-                bash "$ROOT/scripts/backend/build-strata-qwen4.sh"
+            if ! docker image inspect local-ai-strata:qwen4-heretic-q6 >/dev/null 2>&1; then
+                bash "$ROOT/scripts/backend/build-strata-qwen4-q6.sh"
             fi
             model_server_url="http://strata-server:8080"
             if [[ "$model" == "qwen4-35b-a3b-heretic" ]]; then

@@ -472,19 +472,29 @@ def apply_model_selection(source, request):
         })
     if "qwen" in alias.lower():
         try:
-            temperature = float(os.environ.get("OPENHANDS_QWEN_TEMPERATURE", "0.6"))
+            temperature = float(os.environ.get("OPENHANDS_QWEN_TEMPERATURE", "1.0"))
             top_p = float(os.environ.get("OPENHANDS_QWEN_TOP_P", "0.95"))
             top_k = int(os.environ.get("OPENHANDS_QWEN_TOP_K", "20"))
+            presence_penalty = float(os.environ.get("OPENHANDS_QWEN_PRESENCE_PENALTY", "0.3"))
             thinking_budget = int(os.environ.get("OPENHANDS_QWEN_THINKING_BUDGET", "16384"))
         except ValueError as exc:
             raise AgentLaunchError("The configured Qwen sampling or thinking budget is invalid.") from exc
-        if not 0 <= temperature <= 2 or not 0 < top_p <= 1 or top_k < 1 or thinking_budget < 1:
+        if (
+            not 0 <= temperature <= 2
+            or not 0 < top_p <= 1
+            or top_k < 1
+            or not 0 <= presence_penalty <= 2
+            or thinking_budget < 1
+        ):
             raise AgentLaunchError("The configured Qwen sampling or thinking budget is out of range.")
         configured_thinking_budget = getattr(llm, "extended_thinking_budget", None)
+        litellm_extra_body = dict(llm.litellm_extra_body or {})
+        litellm_extra_body["presence_penalty"] = presence_penalty
         llm = llm.model_copy(update={
             "temperature": temperature,
             "top_p": top_p,
             "top_k": top_k,
+            "litellm_extra_body": litellm_extra_body,
             "extended_thinking_budget": min(configured_thinking_budget or thinking_budget, thinking_budget),
             "reasoning_effort": effort or getattr(llm, "reasoning_effort", None) or "medium",
             "capability_overrides": {
@@ -513,9 +523,56 @@ def apply_model_selection(source, request):
     }))
 
 
+def apply_subagent_batching(source, request):
+    """Enable batched SDK task calls only for shared-container conversations."""
+    tags = request.tags or {}
+    if tags.get("localterminal") == "wsl" or tags.get("sshhost"):
+        return source
+    if not isinstance(source, ResolvedLaunch) or not isinstance(source.settings, OpenHandsAgentSettings):
+        return source
+
+    settings = source.settings
+    tool_names = {
+        tool.name.casefold()
+        for tool in resolve_tool_specs(settings.tools)
+    }
+    if not tool_names.intersection({"task_tool_set", "tasktoolset"}):
+        return source
+
+    try:
+        queue_slots = max(1, int(os.environ.get(
+            "MODEL_QUEUE_CONCURRENCY",
+            os.environ.get("STRATA_PARALLEL", "1"),
+        )))
+        configured_limit = int(os.environ.get(
+            "OPENHANDS_SUBAGENT_MAX_ACTIVE",
+            str(min(queue_slots, 4)),
+        ))
+    except ValueError as exc:
+        raise AgentLaunchError("The configured sub-agent concurrency limit is invalid.") from exc
+    if configured_limit < 1:
+        raise AgentLaunchError("The configured sub-agent concurrency limit must be positive.")
+    limit = min(4, configured_limit)
+    context = settings.agent_context or AgentContext()
+    suffix = (context.system_message_suffix or "").strip()
+    guidance = (
+        "For independent delegated work, issue multiple task calls in one assistant "
+        f"turn; up to {limit} children run concurrently and their completed results "
+        "return together. Do not call task_poll in this local mode. Keep task calls "
+        "separate from unrelated file or terminal mutations in that same turn."
+    )
+    if guidance not in suffix:
+        suffix = "\n\n".join(part for part in (suffix, guidance) if part)
+    return replace(source, settings=settings.model_copy(update={
+        "tool_concurrency_limit": limit,
+        "agent_context": context.model_copy(update={"system_message_suffix": suffix}),
+    }))
+
+
 def apply_launch_overrides(source, request):
     register_local_sub_agents()
     source = apply_llm_limits(source, request)
     source = apply_model_selection(source, request)
+    source = apply_subagent_batching(source, request)
     source = apply_terminal_mode(source, request)
     return apply_ssh_route(source, request)

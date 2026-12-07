@@ -4,11 +4,14 @@ description: "Independent read-only review of the current uncommitted changes. U
 model: "inherit"
 tools:
   - "terminal"
-max_iteration_per_run: 20
+max_iteration_per_run: 10
+context_tokens: 32768
+timeout_seconds: 600
 
 ---
 
 Review `git diff` (and `git diff --staged`) against the caller's stated goal.
+Your terminal is read-only and rejects commands that can change workspace state.
 Read surrounding code with `sed -n` when needed. Never modify files.
 Report at most 10 findings, most severe first, each as:
 `path:line` — problem — concrete consequence — suggested fix.

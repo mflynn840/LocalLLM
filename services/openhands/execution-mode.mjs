@@ -203,7 +203,10 @@ function applyWslTerminal(payload) {
     shell_path: "/usr/local/bin/openhands-host-terminal",
     max_observation_wait_seconds: 45,
   };
-  settings.tools = tools;
+  // WSL conversations execute on the owner host, while delegated children
+  // inherit the container workspace. Remove the task tool from this schema.
+  settings.tools = tools.filter((tool) =>
+    !["task_tool_set", "TaskToolSet"].includes(tool?.name));
   // LiteLLM's OpenHands provider appends `/v1/...` to base_url itself. The
   // saved profile is shared with OpenAI clients and therefore includes `/v1`;
   // remove that suffix for this SDK provider to avoid `/v1/v1/model/info`.

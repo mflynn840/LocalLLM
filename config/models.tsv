@@ -1,5 +1,5 @@
 # alias|label|huggingface repository|model directory|default quantization|available quantizations|optional exact include pattern
-qwen4-35b-a3b-heretic|Qwen4-35B-A3B Heretic|aimeri/Qwen4-35B-A3B-heretic-GGUF|qwen4-35b-a3b-heretic|Q4_K_M|Q4_K_M,IQ4_XS
+qwen4-35b-a3b-heretic|Qwen4-35B-A3B Heretic|aimeri/Qwen4-35B-A3B-heretic-GGUF|qwen4-35b-a3b-heretic|Q6_K|Q6_K,Q4_K_M,IQ4_XS
 qwen3-coder-30b-a3b-heretic|Qwen3-Coder-30B-A3B Heretic|mradermacher/Qwen3-Coder-30B-A3B-IT-Heretic-GGUF|qwen3-coder-30b-a3b-heretic|Q3_K_S|Q2_K,Q3_K_S,Q3_K_M,Q3_K_L,IQ4_XS,Q4_K_S,Q4_K_M,Q5_K_S,Q5_K_M,Q6_K,Q8_0
 qwen3.8-flash-next|Qwen3.8 Flash Next|bartowski/Qwen3.8-Flash-Next-GGUF|qwen3.8-flash-next|IQ3_XXS|IQ3_XXS
 qwen3.8-27b|Qwen3.8-27B|unsloth/Qwen3.8-27B-GGUF|qwen3.8-27b|UD-Q4_K_M|Q4_0,BF16,Q4_1,Q8_0,UD-IQ1_M,UD-IQ1_S,UD-IQ2_S,UD-IQ2_XS,UD-IQ2_XXS,UD-IQ3_S,UD-IQ3_XXS,UD-IQ4_XS,UD-Q2_K_XL,UD-Q3_K_XL,UD-Q4_K_M,UD-Q4_K_S,UD-Q4_K_XL,UD-Q5_K_M,UD-Q5_K_S,UD-Q5_K_XL,UD-Q6_K,UD-Q6_K_L,UD-Q6_K_M,UD-Q6_K_XL,UD-Q8_K_L,UD-Q8_K_XL

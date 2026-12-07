@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MODEL="qwen4-35b-a3b-heretic"
-QUANT="Q4_K_M"
+QUANT="Q6_K"
 context=""
 dry_run=0
 
@@ -12,7 +12,7 @@ usage() {
 Usage:
   ./setup.sh [--context TOKENS] [--dry-run]
 
-Install the default Qwen4-35B-A3B Heretic Q4_K_M model, persist it as the
+Install the default Qwen4-35B-A3B Heretic Q6_K model, persist it as the
 default in .env, and start the Strata Docker backend with that model.
 
 Options:
