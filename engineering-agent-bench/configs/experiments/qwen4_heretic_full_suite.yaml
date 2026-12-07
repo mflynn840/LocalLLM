@@ -17,4 +17,4 @@ profile:
   # Long engineering tasks make many requests with an expanding source/tool history.
   # Let per-request context, output, request-count, and wall-time limits govern the run.
   max_generated_tokens: 1000000
-  max_input_tokens: 50000000
+  max_input_bytes: 250000000

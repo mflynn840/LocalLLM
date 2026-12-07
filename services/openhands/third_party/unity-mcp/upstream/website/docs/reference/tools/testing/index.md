@@ -1,6 +1,4 @@
 ---
-noteId: "03c5d8d0f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "testing tools"
 sidebar_label: "testing"
 description: "MCP for Unity tools in the testing group."

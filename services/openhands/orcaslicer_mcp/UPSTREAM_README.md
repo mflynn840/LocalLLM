@@ -1,9 +1,3 @@
----
-noteId: "3d4575e0f1ab11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MaxEllis/orcaslicer-mcp/main/docs/brand/logo-horizontal-dark.svg">

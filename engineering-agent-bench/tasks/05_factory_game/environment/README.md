@@ -1,9 +1,3 @@
----
-noteId: "3c011250f02711f183918954e5cd901b"
-tags: []
-
----
-
 # Factory game browser environment
 
 From the harness repository root, build the pinned task image with:

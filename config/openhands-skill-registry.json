@@ -1,1894 +1,314 @@
 {
   "schema_version": 1,
-  "skill_count": 145,
+  "skill_count": 25,
   "skills": [
     {
-      "name": "accessibility-testing",
-      "description": "Use for accessibility testing; Navigate with keyboard and inspect accessible names.",
-      "type": "instructional skill",
-      "activation": "Use for accessibility testing; Navigate with keyboard and inspect accessible names.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "api-client-generation",
-      "description": "Use for api client generation; Generate from the versioned schema.",
-      "type": "instructional skill",
-      "activation": "Use for api client generation; Generate from the versioned schema.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "api-design",
-      "description": "Use for api design; Specify consumers, errors and compatibility requirements.",
-      "type": "instructional skill",
-      "activation": "Use for api design; Specify consumers, errors and compatibility requirements.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "api-documentation",
-      "description": "Use for api documentation; Derive examples from actual schemas.",
-      "type": "instructional skill",
-      "activation": "Use for api documentation; Derive examples from actual schemas.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "architecture-design",
-      "description": "Use for architecture design; Compare two designs against failure modes and expected load.",
-      "type": "instructional skill",
-      "activation": "Use for architecture design; Compare two designs against failure modes and expected load.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "architecture-documentation",
-      "description": "Use for architecture documentation; Trace runtime boundaries and data ownership.",
-      "type": "instructional skill",
-      "activation": "Use for architecture documentation; Trace runtime boundaries and data ownership.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "backend-development",
-      "description": "Use for backend development; Trace a request through validation, transaction and response.",
-      "type": "instructional skill",
-      "activation": "Use for backend development; Trace a request through validation, transaction and response.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
       "name": "benchmark-design",
-      "description": "Use for benchmark design; Fix workload, warmup and hardware.",
-      "type": "hybrid skill",
-      "activation": "Use for benchmark design; Fix workload, warmup and hardware.",
+      "description": "Use when comparing performance; fixes workload, warmup, hardware, baseline, and repeated measurements.",
+      "type": "tool-integrated skill",
+      "activation": "Use when comparing performance; fixes workload, warmup, hardware, baseline, and repeated measurements.",
       "resources": [],
       "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
+        "trigger_description": true,
+        "skill_specific_guidance": true,
         "supporting_resources_referenced": false
       }
     },
     {
-      "name": "c-engineering",
-      "description": "Use for c engineering; Trace allocation ownership and integer bounds.",
-      "type": "reference-oriented skill",
-      "activation": "Use for c engineering; Trace allocation ownership and integer bounds.",
+      "name": "blender-mcp",
+      "description": "Use when editing a Blender scene through MCP; guides scoped scene changes, renders, and visual review.",
+      "type": "tool-integrated skill",
+      "activation": "Use when editing a Blender scene through MCP; guides scoped scene changes, renders, and visual review.",
       "resources": [],
       "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "camera-calibration",
-      "description": "Use for camera calibration; Inspect checkerboard coverage and image dimensions.",
-      "type": "instructional skill",
-      "activation": "Use for camera calibration; Inspect checkerboard coverage and image dimensions.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "ci-cd",
-      "description": "Use for ci cd; Trace build artifacts across jobs.",
-      "type": "instructional skill",
-      "activation": "Use for ci cd; Trace build artifacts across jobs.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
+        "trigger_description": true,
+        "skill_specific_guidance": true,
         "supporting_resources_referenced": false
       }
     },
     {
       "name": "cmake",
-      "description": "Use for cmake; Configure an out-of-tree build with the project's preset.",
+      "description": "Use when configuring or debugging a CMake project; covers presets, toolchains, builds, and CTest.",
       "type": "reference-oriented skill",
-      "activation": "Use for cmake; Configure an out-of-tree build with the project's preset.",
+      "activation": "Use when configuring or debugging a CMake project; covers presets, toolchains, builds, and CTest.",
       "resources": [],
       "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "code-quality-improvement",
-      "description": "Use for code quality improvement; Locate a maintenance problem with concrete callers.",
-      "type": "instructional skill",
-      "activation": "Use for code quality improvement; Locate a maintenance problem with concrete callers.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
+        "trigger_description": true,
+        "skill_specific_guidance": true,
         "supporting_resources_referenced": false
       }
     },
     {
       "name": "code-review",
-      "description": "Use for code review; Read the diff against its base.",
+      "description": "Use when reviewing a patch; traces changed behavior through callers and reports concrete, reproducible defects.",
       "type": "instructional skill",
-      "activation": "Use for code review; Read the diff against its base.",
+      "activation": "Use when reviewing a patch; traces changed behavior through callers and reports concrete, reproducible defects.",
       "resources": [],
       "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "compatibility-testing",
-      "description": "Use for compatibility testing; Construct a matrix of supported versions and persisted formats.",
-      "type": "instructional skill",
-      "activation": "Use for compatibility testing; Construct a matrix of supported versions and persisted formats.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "computer-vision",
-      "description": "Use for computer vision; Trace color order, resize policy and coordinate transforms.",
-      "type": "hybrid skill",
-      "activation": "Use for computer vision; Trace color order, resize policy and coordinate transforms.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "concurrency-review",
-      "description": "Use for concurrency review; Map shared state and lock ordering.",
-      "type": "instructional skill",
-      "activation": "Use for concurrency review; Map shared state and lock ordering.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
+        "trigger_description": true,
+        "skill_specific_guidance": true,
         "supporting_resources_referenced": false
       }
     },
     {
       "name": "cpp-engineering",
-      "description": "Use for cpp engineering; Develop and debug C and C++ code using the project's build and toolchain.",
+      "description": "Use when changing C or C++ code; covers ownership, ABI, concurrency, compiler behavior, and sanitizers.",
       "type": "reference-oriented skill",
-      "activation": "Use for cpp engineering; Develop and debug C and C++ code using the project's build and toolchain.",
+      "activation": "Use when changing C or C++ code; covers ownership, ABI, concurrency, compiler behavior, and sanitizers.",
       "resources": [],
       "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
+        "trigger_description": true,
+        "skill_specific_guidance": true,
         "supporting_resources_referenced": false
       }
     },
     {
       "name": "cuda-programming",
-      "description": "Use for cuda programming; Check device capability and launch dimensions.",
+      "description": "Use when implementing or debugging CUDA kernels; covers device limits, memory, synchronization, and numerical checks.",
       "type": "reference-oriented skill",
-      "activation": "Use for cuda programming; Check device capability and launch dimensions.",
+      "activation": "Use when implementing or debugging CUDA kernels; covers device limits, memory, synchronization, and numerical checks.",
       "resources": [],
       "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "dashboard-development",
-      "description": "Use for dashboard development; Define metric units and freshness.",
-      "type": "instructional skill",
-      "activation": "Use for dashboard development; Define metric units and freshness.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "data-analysis",
-      "description": "Use for data analysis; Audit schema, units and missingness.",
-      "type": "executable workflow skill",
-      "activation": "Use for data analysis; Audit schema, units and missingness.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "data-pipeline-engineering",
-      "description": "Use for data pipeline engineering; Trace schema and row counts between stages.",
-      "type": "instructional skill",
-      "activation": "Use for data pipeline engineering; Trace schema and row counts between stages.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "data-visualization",
-      "description": "Use for data visualization; Choose encodings matching units and comparisons.",
-      "type": "instructional skill",
-      "activation": "Use for data visualization; Choose encodings matching units and comparisons.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "database-design",
-      "description": "Use for database design; Derive invariants and access patterns.",
-      "type": "instructional skill",
-      "activation": "Use for database design; Derive invariants and access patterns.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "database-migrations",
-      "description": "Use for database migrations; Rehearse on a disposable database containing legacy rows.",
-      "type": "tool-integrated skill",
-      "activation": "Use for database migrations; Rehearse on a disposable database containing legacy rows.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "dataset-validation",
-      "description": "Use for dataset validation; Check duplicates, labels and split overlap by entity and time.",
-      "type": "hybrid skill",
-      "activation": "Use for dataset validation; Check duplicates, labels and split overlap by entity and time.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "dependency-analysis",
-      "description": "Use for dependency analysis; Inspect manifests and lockfiles.",
-      "type": "hybrid skill",
-      "activation": "Use for dependency analysis; Inspect manifests and lockfiles.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "diagram-generation",
-      "description": "Use for diagram generation; Identify entities and relationships.",
-      "type": "instructional skill",
-      "activation": "Use for diagram generation; Identify entities and relationships.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "differential-testing",
-      "description": "Use for differential testing; Feed identical generated inputs to both implementations.",
-      "type": "instructional skill",
-      "activation": "Use for differential testing; Feed identical generated inputs to both implementations.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "distributed-systems",
-      "description": "Use for distributed systems; Map failure domains and consistency assumptions.",
-      "type": "instructional skill",
-      "activation": "Use for distributed systems; Map failure domains and consistency assumptions.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "distributed-training",
-      "description": "Use for distributed training; Verify sharding and effective batch size.",
-      "type": "instructional skill",
-      "activation": "Use for distributed training; Verify sharding and effective batch size.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
+        "trigger_description": true,
+        "skill_specific_guidance": true,
         "supporting_resources_referenced": false
       }
     },
     {
       "name": "docker-engineering",
-      "description": "Use for docker engineering; Inspect resolved Compose settings and image architecture.",
+      "description": "Use when changing containers or Compose; checks image, user, mounts, networking, health, and data ownership.",
       "type": "tool-integrated skill",
-      "activation": "Use for docker engineering; Inspect resolved Compose settings and image architecture.",
+      "activation": "Use when changing containers or Compose; checks image, user, mounts, networking, health, and data ownership.",
       "resources": [],
       "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "documentation-writing",
-      "description": "Use for documentation writing; Follow the reader's workflow from a clean environment.",
-      "type": "instructional skill",
-      "activation": "Use for documentation writing; Follow the reader's workflow from a clean environment.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "dvc",
-      "description": "Use for dvc; Inspect dvc.yaml dependencies and outputs.",
-      "type": "reference-oriented skill",
-      "activation": "Use for dvc; Inspect dvc.yaml dependencies and outputs.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "embedded-linux",
-      "description": "Use for embedded linux; Identify kernel, device tree and userspace ABI.",
-      "type": "instructional skill",
-      "activation": "Use for embedded linux; Identify kernel, device tree and userspace ABI.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "embedded-ml",
-      "description": "Use for embedded ml; Measure target memory, power and latency budgets.",
-      "type": "instructional skill",
-      "activation": "Use for embedded ml; Measure target memory, power and latency budgets.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "end-to-end-testing",
-      "description": "Use for end to end testing; Drive the normal client entry point through a complete task.",
-      "type": "instructional skill",
-      "activation": "Use for end to end testing; Drive the normal client entry point through a complete task.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "error-handling",
-      "description": "Use for error handling; Classify transient and permanent failures.",
-      "type": "instructional skill",
-      "activation": "Use for error handling; Classify transient and permanent failures.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "experiment-reporting",
-      "description": "Use for experiment reporting; Record hypothesis, configuration and dataset.",
-      "type": "instructional skill",
-      "activation": "Use for experiment reporting; Record hypothesis, configuration and dataset.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "experiment-reproducibility",
-      "description": "Use for experiment reproducibility; Capture seeds, commit, data digest and accelerator versions.",
-      "type": "instructional skill",
-      "activation": "Use for experiment reproducibility; Capture seeds, commit, data digest and accelerator versions.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "frontend-design",
-      "description": "Use for frontend design; Map primary user actions and information hierarchy.",
-      "type": "instructional skill",
-      "activation": "Use for frontend design; Map primary user actions and information hierarchy.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "frontend-visual-testing",
-      "description": "Use for frontend visual testing; Capture stable screenshots at target breakpoints.",
-      "type": "tool-integrated skill",
-      "activation": "Use for frontend visual testing; Capture stable screenshots at target breakpoints.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
+        "trigger_description": true,
+        "skill_specific_guidance": true,
         "supporting_resources_referenced": false
       }
     },
     {
       "name": "git-workflows",
-      "description": "Use for git workflows; Inspect status including staged changes.",
+      "description": "Use when inspecting repository state or history; preserves staged, unstaged, ignored, and untracked user work.",
       "type": "instructional skill",
-      "activation": "Use for git workflows; Inspect status including staged changes.",
+      "activation": "Use when inspecting repository state or history; preserves staged, unstaged, ignored, and untracked user work.",
       "resources": [],
       "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "github-workflows",
-      "description": "Use for github workflows; Inspect event permissions and workflow inputs.",
-      "type": "tool-integrated skill",
-      "activation": "Use for github workflows; Inspect event permissions and workflow inputs.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
+        "trigger_description": true,
+        "skill_specific_guidance": true,
         "supporting_resources_referenced": false
       }
     },
     {
       "name": "gpu-engineering",
-      "description": "Use for gpu engineering; \"Implement and profile CUDA or ROCm workloads with numerical and resource checks.\".",
-      "type": "instructional skill",
-      "activation": "Use for gpu engineering; \"Implement and profile CUDA or ROCm workloads with numerical and resource checks.\".",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "gpu-profiling",
-      "description": "Use for gpu profiling; Warm up and synchronize device work.",
-      "type": "instructional skill",
-      "activation": "Use for gpu profiling; Warm up and synchronize device work.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "hardware-integration",
-      "description": "Use for hardware integration; Confirm pinout, voltage and protocol from device documentation.",
-      "type": "instructional skill",
-      "activation": "Use for hardware integration; Confirm pinout, voltage and protocol from device documentation.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "html-css",
-      "description": "Use for html css; Inspect semantic markup and computed layout.",
-      "type": "instructional skill",
-      "activation": "Use for html css; Inspect semantic markup and computed layout.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "html-report-generation",
-      "description": "Use for html report generation; Escape source data and embed required assets.",
-      "type": "instructional skill",
-      "activation": "Use for html report generation; Escape source data and embed required assets.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "hydra",
-      "description": "Use for hydra; Inspect the resolved configuration and working directory.",
+      "description": "Use when profiling CUDA or ROCm workloads; compares correctness, latency, memory, and hardware limits.",
       "type": "reference-oriented skill",
-      "activation": "Use for hydra; Inspect the resolved configuration and working directory.",
+      "activation": "Use when profiling CUDA or ROCm workloads; compares correctness, latency, memory, and hardware limits.",
       "resources": [],
       "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "hyperparameter-optimization",
-      "description": "Use for hyperparameter optimization; Define search space and trial budget on validation data.",
-      "type": "instructional skill",
-      "activation": "Use for hyperparameter optimization; Define search space and trial budget on validation data.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "i2c-spi-gpio",
-      "description": "Use for i2c spi gpio; Check bus voltage, addressing and pin ownership.",
-      "type": "reference-oriented skill",
-      "activation": "Use for i2c spi gpio; Check bus voltage, addressing and pin ownership.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "image-segmentation",
-      "description": "Use for image segmentation; Check mask IDs and nearest-neighbor label resizing.",
-      "type": "instructional skill",
-      "activation": "Use for image segmentation; Check mask IDs and nearest-neighbor label resizing.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "implementation-planning",
-      "description": "Use for implementation planning; Order changes by dependency.",
-      "type": "instructional skill",
-      "activation": "Use for implementation planning; Order changes by dependency.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "integration-testing",
-      "description": "Use for integration testing; Run real adjacent components with disposable dependencies.",
-      "type": "instructional skill",
-      "activation": "Use for integration testing; Run real adjacent components with disposable dependencies.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "javascript-typescript",
-      "description": "Use for javascript typescript; Trace runtime values across typed interfaces.",
-      "type": "reference-oriented skill",
-      "activation": "Use for javascript typescript; Trace runtime values across typed interfaces.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
+        "trigger_description": true,
+        "skill_specific_guidance": true,
         "supporting_resources_referenced": false
       }
     },
     {
       "name": "jetson-development",
-      "description": "Use for jetson development; Confirm board, JetPack and power mode.",
+      "description": "Use when deploying to NVIDIA Jetson; checks board, JetPack, power, memory, thermal, and target architecture.",
       "type": "tool-integrated skill",
-      "activation": "Use for jetson development; Confirm board, JetPack and power mode.",
+      "activation": "Use when deploying to NVIDIA Jetson; checks board, JetPack, power, memory, thermal, and target architecture.",
       "resources": [],
       "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "kalman-filtering",
-      "description": "Use for kalman filtering; Check covariance dimensions and positivity.",
-      "type": "instructional skill",
-      "activation": "Use for kalman filtering; Check covariance dimensions and positivity.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "knowledge-distillation",
-      "description": "Use for knowledge distillation; Align teacher and student outputs and temperature.",
-      "type": "instructional skill",
-      "activation": "Use for knowledge distillation; Align teacher and student outputs and temperature.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "latex",
-      "description": "Use for latex; Inspect engine and bibliography tool.",
-      "type": "reference-oriented skill",
-      "activation": "Use for latex; Inspect engine and bibliography tool.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "legacy-code-modernization",
-      "description": "Use for legacy code modernization; Identify compatibility boundaries.",
-      "type": "instructional skill",
-      "activation": "Use for legacy code modernization; Identify compatibility boundaries.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "lidar-processing",
-      "description": "Use for lidar processing; Inspect point fields, frames and units.",
-      "type": "instructional skill",
-      "activation": "Use for lidar processing; Inspect point fields, frames and units.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "linux-administration",
-      "description": "Use for linux administration; Inspect service status and recent journal entries.",
-      "type": "instructional skill",
-      "activation": "Use for linux administration; Inspect service status and recent journal entries.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "literature-review",
-      "description": "Use for literature review; Set inclusion criteria and search terms.",
-      "type": "instructional skill",
-      "activation": "Use for literature review; Set inclusion criteria and search terms.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
+        "trigger_description": true,
+        "skill_specific_guidance": true,
         "supporting_resources_referenced": false
       }
     },
     {
       "name": "llm-agent-development",
-      "description": "Use for llm agent development; Trace one request through tool validation and observation.",
-      "type": "instructional skill",
-      "activation": "Use for llm agent development; Trace one request through tool validation and observation.",
+      "description": "Use when changing an LLM agent; traces prompts, tool schemas, validation, execution, observations, and evaluation.",
+      "type": "tool-integrated skill",
+      "activation": "Use when changing an LLM agent; traces prompts, tool schemas, validation, execution, observations, and evaluation.",
       "resources": [],
       "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "llm-inference",
-      "description": "Use for llm inference; Inspect model format, tokenizer and context budget.",
-      "type": "instructional skill",
-      "activation": "Use for llm inference; Inspect model format, tokenizer and context budget.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "load-testing",
-      "description": "Use for load testing; Increase concurrency in bounded steps on a disposable service.",
-      "type": "instructional skill",
-      "activation": "Use for load testing; Increase concurrency in bounded steps on a disposable service.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "memory-debugging",
-      "description": "Use for memory debugging; Compare allocation snapshots under repeated work.",
-      "type": "instructional skill",
-      "activation": "Use for memory debugging; Compare allocation snapshots under repeated work.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "migration-planning",
-      "description": "Use for migration planning; Inventory old formats and consumers.",
-      "type": "instructional skill",
-      "activation": "Use for migration planning; Inventory old formats and consumers.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "ml-experiment",
-      "description": "Use for ml experiment; \"Design, implement and evaluate reproducible machine learning experiments.\".",
-      "type": "instructional skill",
-      "activation": "Use for ml experiment; \"Design, implement and evaluate reproducible machine learning experiments.\".",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
+        "trigger_description": true,
+        "skill_specific_guidance": true,
         "supporting_resources_referenced": false
       }
     },
     {
       "name": "ml-experimental-design",
-      "description": "Use for ml experimental design; Define hypothesis, primary metric and split before fitting.",
+      "description": "Use when planning an ML comparison; fixes the hypothesis, data split, baseline, metrics, and resources first.",
       "type": "instructional skill",
-      "activation": "Use for ml experimental design; Define hypothesis, primary metric and split before fitting.",
+      "activation": "Use when planning an ML comparison; fixes the hypothesis, data split, baseline, metrics, and resources first.",
       "resources": [],
       "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
+        "trigger_description": true,
+        "skill_specific_guidance": true,
         "supporting_resources_referenced": false
       }
     },
     {
       "name": "mlflow",
-      "description": "Use for mlflow; Record dataset revision, parameters and artifact signature.",
+      "description": "Use when inspecting MLflow runs or artifacts; compares tracked parameters, metrics, models, and dataset revisions.",
       "type": "tool-integrated skill",
-      "activation": "Use for mlflow; Record dataset revision, parameters and artifact signature.",
+      "activation": "Use when inspecting MLflow runs or artifacts; compares tracked parameters, metrics, models, and dataset revisions.",
       "resources": [],
       "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "mlops",
-      "description": "Use for mlops; Version data, model and serving configuration together.",
-      "type": "instructional skill",
-      "activation": "Use for mlops; Version data, model and serving configuration together.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
+        "trigger_description": true,
+        "skill_specific_guidance": true,
         "supporting_resources_referenced": false
       }
     },
     {
       "name": "model-evaluation",
-      "description": "Use for model evaluation; Choose metrics from decision costs.",
+      "description": "Use when measuring a model; prevents leakage and reports per-group errors, sample counts, and uncertainty.",
+      "type": "tool-integrated skill",
+      "activation": "Use when measuring a model; prevents leakage and reports per-group errors, sample counts, and uncertainty.",
+      "resources": [],
+      "quality_checks": {
+        "trigger_description": true,
+        "skill_specific_guidance": true,
+        "supporting_resources_referenced": false
+      }
+    },
+    {
+      "name": "orcaslicer-mcp",
+      "description": "Use when configuring or slicing through OrcaSlicer MCP; checks profiles, printer fit, and print outcomes.",
       "type": "hybrid skill",
-      "activation": "Use for model evaluation; Choose metrics from decision costs.",
-      "resources": [],
+      "activation": "Use when configuring or slicing through OrcaSlicer MCP; checks profiles, printer fit, and print outcomes.",
+      "resources": [
+        "references/traps.md"
+      ],
       "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "model-optimization",
-      "description": "Use for model optimization; Profile the deployed workload.",
-      "type": "instructional skill",
-      "activation": "Use for model optimization; Profile the deployed workload.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "network-debugging",
-      "description": "Use for network debugging; Trace the application's own connection through DNS, routing, TCP and TLS.",
-      "type": "instructional skill",
-      "activation": "Use for network debugging; Trace the application's own connection through DNS, routing, TCP and TLS.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "nodejs-development",
-      "description": "Use for nodejs development; Inspect engines, lockfile and module format.",
-      "type": "reference-oriented skill",
-      "activation": "Use for nodejs development; Inspect engines, lockfile and module format.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "numerical-stability",
-      "description": "Use for numerical stability; Locate the first nonfinite intermediate.",
-      "type": "instructional skill",
-      "activation": "Use for numerical stability; Locate the first nonfinite intermediate.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "numerical-validation",
-      "description": "Use for numerical validation; Use a trusted higher-precision reference.",
-      "type": "instructional skill",
-      "activation": "Use for numerical validation; Use a trusted higher-precision reference.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "object-detection",
-      "description": "Use for object detection; Inspect box conventions and label mapping.",
-      "type": "instructional skill",
-      "activation": "Use for object detection; Inspect box conventions and label mapping.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "onnx-deployment",
-      "description": "Use for onnx deployment; Export with explicit dynamic dimensions.",
-      "type": "reference-oriented skill",
-      "activation": "Use for onnx deployment; Export with explicit dynamic dimensions.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "paper-implementation",
-      "description": "Use for paper implementation; Map equations to tensor operations and assumptions.",
-      "type": "instructional skill",
-      "activation": "Use for paper implementation; Map equations to tensor operations and assumptions.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "pdf-generation-and-inspection",
-      "description": "Use for pdf generation and inspection; Render representative pages and extract text.",
-      "type": "instructional skill",
-      "activation": "Use for pdf generation and inspection; Render representative pages and extract text.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "performance-optimization",
-      "description": "Use for performance optimization; Profile a representative workload.",
-      "type": "hybrid skill",
-      "activation": "Use for performance optimization; Profile a representative workload.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
+        "trigger_description": true,
+        "skill_specific_guidance": true,
+        "supporting_resources_referenced": true
       }
     },
     {
       "name": "powershell",
-      "description": "Use for powershell; Inspect parameter types and object pipelines.",
+      "description": "Use when changing PowerShell automation; checks native exit codes, parameter types, quoting, and Windows paths.",
       "type": "reference-oriented skill",
-      "activation": "Use for powershell; Inspect parameter types and object pipelines.",
+      "activation": "Use when changing PowerShell automation; checks native exit codes, parameter types, quoting, and Windows paths.",
       "resources": [],
       "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "presentation-generation",
-      "description": "Use for presentation generation; Give each slide one supported claim.",
-      "type": "instructional skill",
-      "activation": "Use for presentation generation; Give each slide one supported claim.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "property-based-testing",
-      "description": "Use for property based testing; Define an invariant and a generator covering boundary values.",
-      "type": "instructional skill",
-      "activation": "Use for property based testing; Define an invariant and a generator covering boundary values.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "pruning",
-      "description": "Use for pruning; Measure sparsity by layer.",
-      "type": "instructional skill",
-      "activation": "Use for pruning; Measure sparsity by layer.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
+        "trigger_description": true,
+        "skill_specific_guidance": true,
         "supporting_resources_referenced": false
       }
     },
     {
       "name": "pytest",
-      "description": "Use for pytest; Inspect collection and fixture scope.",
-      "type": "instructional skill",
-      "activation": "Use for pytest; Inspect collection and fixture scope.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "python-asyncio",
-      "description": "Use for python asyncio; Trace task ownership across awaits.",
+      "description": "Use when diagnosing or extending pytest suites; covers collection, fixtures, isolation, and failure reproduction.",
       "type": "reference-oriented skill",
-      "activation": "Use for python asyncio; Trace task ownership across awaits.",
+      "activation": "Use when diagnosing or extending pytest suites; covers collection, fixtures, isolation, and failure reproduction.",
       "resources": [],
       "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
+        "trigger_description": true,
+        "skill_specific_guidance": true,
         "supporting_resources_referenced": false
       }
     },
     {
       "name": "python-engineering",
-      "description": "Use for python engineering; Implement and troubleshoot Python applications, environments and packages.",
+      "description": "Use when building or troubleshooting Python code; covers runtime behavior, packages, APIs, and compatibility.",
       "type": "reference-oriented skill",
-      "activation": "Use for python engineering; Implement and troubleshoot Python applications, environments and packages.",
+      "activation": "Use when building or troubleshooting Python code; covers runtime behavior, packages, APIs, and compatibility.",
       "resources": [],
       "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "python-packaging",
-      "description": "Use for python packaging; Build both sdist and wheel.",
-      "type": "reference-oriented skill",
-      "activation": "Use for python packaging; Build both sdist and wheel.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
+        "trigger_description": true,
+        "skill_specific_guidance": true,
         "supporting_resources_referenced": false
       }
     },
     {
       "name": "python-uv",
-      "description": "Use for python uv; Inspect python constraints and uv.lock.",
+      "description": "Use when a Python project uses uv; covers interpreter constraints, dependency groups, lockfiles, and reproducible commands.",
       "type": "reference-oriented skill",
-      "activation": "Use for python uv; Inspect python constraints and uv.lock.",
+      "activation": "Use when a Python project uses uv; covers interpreter constraints, dependency groups, lockfiles, and reproducible commands.",
       "resources": [],
       "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "pytorch-engineering",
-      "description": "Use for pytorch engineering; Inspect tensor shape, dtype and device.",
-      "type": "reference-oriented skill",
-      "activation": "Use for pytorch engineering; Inspect tensor shape, dtype and device.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "quantization",
-      "description": "Use for quantization; Select representative calibration inputs.",
-      "type": "instructional skill",
-      "activation": "Use for quantization; Select representative calibration inputs.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "ray-tune",
-      "description": "Use for ray tune; Define resources per trial and stop conditions.",
-      "type": "reference-oriented skill",
-      "activation": "Use for ray tune; Define resources per trial and stop conditions.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "react-frontend",
-      "description": "Use for react frontend; Trace state ownership and effect dependencies.",
-      "type": "instructional skill",
-      "activation": "Use for react frontend; Trace state ownership and effect dependencies.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "refactoring",
-      "description": "Use for refactoring; Capture characterization examples.",
-      "type": "instructional skill",
-      "activation": "Use for refactoring; Capture characterization examples.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "regression-prevention",
-      "description": "Use for regression prevention; Minimize the production failure into a fixture.",
-      "type": "instructional skill",
-      "activation": "Use for regression prevention; Minimize the production failure into a fixture.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "regression-testing",
-      "description": "Use for regression testing; Reproduce a known failure on the old revision.",
-      "type": "instructional skill",
-      "activation": "Use for regression testing; Reproduce a known failure on the old revision.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "reinforcement-learning",
-      "description": "Use for reinforcement learning; Validate environment termination and reward scaling.",
-      "type": "instructional skill",
-      "activation": "Use for reinforcement learning; Validate environment termination and reward scaling.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "release-engineering",
-      "description": "Use for release engineering; Inspect release metadata and changelog.",
-      "type": "instructional skill",
-      "activation": "Use for release engineering; Inspect release metadata and changelog.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "repository-engineering",
-      "description": "Use for repository engineering; \"Explore a repository and implement maintainable changes with focused verification.\".",
-      "type": "instructional skill",
-      "activation": "Use for repository engineering; \"Explore a repository and implement maintainable changes with focused verification.\".",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
+        "trigger_description": true,
+        "skill_specific_guidance": true,
         "supporting_resources_referenced": false
       }
     },
     {
       "name": "repository-exploration",
-      "description": "Use for repository exploration; Trace one request from entry point through storage.",
+      "description": "Use when mapping a repository before a change; traces entry points, callers, configuration, and tests.",
       "type": "hybrid skill",
-      "activation": "Use for repository exploration; Trace one request from entry point through storage.",
+      "activation": "Use when mapping a repository before a change; traces entry points, callers, configuration, and tests.",
       "resources": [
         "references/capability-tools.md"
       ],
       "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
+        "trigger_description": true,
+        "skill_specific_guidance": true,
         "supporting_resources_referenced": true
       }
     },
     {
-      "name": "reproducibility",
-      "description": "Use for reproducibility; Pin inputs and environment.",
-      "type": "instructional skill",
-      "activation": "Use for reproducibility; Pin inputs and environment.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "requirements-analysis",
-      "description": "Use for requirements analysis; Convert examples into observable acceptance criteria.",
-      "type": "instructional skill",
-      "activation": "Use for requirements analysis; Convert examples into observable acceptance criteria.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "rest-api-development",
-      "description": "Use for rest api development; Specify resource identity and status codes.",
-      "type": "instructional skill",
-      "activation": "Use for rest api development; Specify resource identity and status codes.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "rf-machine-learning",
-      "description": "Use for rf machine learning; Use labeled recorded or synthetic signals.",
-      "type": "instructional skill",
-      "activation": "Use for rf machine learning; Use labeled recorded or synthetic signals.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "robotics-perception",
-      "description": "Use for robotics perception; Replay recorded sensor inputs with known annotations.",
-      "type": "hybrid skill",
-      "activation": "Use for robotics perception; Replay recorded sensor inputs with known annotations.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "rocm-programming",
-      "description": "Use for rocm programming; Check gfx target and HIP runtime.",
-      "type": "reference-oriented skill",
-      "activation": "Use for rocm programming; Check gfx target and HIP runtime.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "root-cause-analysis",
-      "description": "Use for root cause analysis; Bisect a reproducible input or revision.",
-      "type": "instructional skill",
-      "activation": "Use for root cause analysis; Bisect a reproducible input or revision.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "ros2-development",
-      "description": "Use for ros2 development; Inspect topic types, QoS and transforms.",
-      "type": "reference-oriented skill",
-      "activation": "Use for ros2 development; Inspect topic types, QoS and transforms.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "rust-engineering",
-      "description": "Use for rust engineering; Inspect feature flags and ownership boundaries.",
-      "type": "reference-oriented skill",
-      "activation": "Use for rust engineering; Inspect feature flags and ownership boundaries.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "scientific-writing",
-      "description": "Use for scientific writing; Tie each claim to data or a citation.",
-      "type": "instructional skill",
-      "activation": "Use for scientific writing; Tie each claim to data or a citation.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
       "name": "security-review",
-      "description": "Use for security review; Review code changes for realistic security boundaries and exploitable defects.",
+      "description": "Use when checking a trust boundary; traces untrusted input into files, processes, networks, and authorization.",
       "type": "instructional skill",
-      "activation": "Use for security review; Review code changes for realistic security boundaries and exploitable defects.",
+      "activation": "Use when checking a trust boundary; traces untrusted input into files, processes, networks, and authorization.",
       "resources": [],
       "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "sensor-fusion",
-      "description": "Use for sensor fusion; Align timestamps and coordinate frames.",
-      "type": "instructional skill",
-      "activation": "Use for sensor fusion; Align timestamps and coordinate frames.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "serial-communication",
-      "description": "Use for serial communication; Verify baud, parity and framing.",
-      "type": "instructional skill",
-      "activation": "Use for serial communication; Verify baud, parity and framing.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
+        "trigger_description": true,
+        "skill_specific_guidance": true,
         "supporting_resources_referenced": false
       }
     },
     {
       "name": "shell-scripting",
-      "description": "Use for shell scripting; Check the declared shell and quoting boundaries.",
-      "type": "instructional skill",
-      "activation": "Use for shell scripting; Check the declared shell and quoting boundaries.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "signal-processing",
-      "description": "Use for signal processing; Record sample rate and units.",
-      "type": "hybrid skill",
-      "activation": "Use for signal processing; Record sample rate and units.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "sklearn-engineering",
-      "description": "Use for sklearn engineering; Put preprocessing inside a Pipeline.",
+      "description": "Use when changing shell automation; checks quoting, exit propagation, platform assumptions, and cleanup.",
       "type": "reference-oriented skill",
-      "activation": "Use for sklearn engineering; Put preprocessing inside a Pipeline.",
+      "activation": "Use when changing shell automation; checks quoting, exit propagation, platform assumptions, and cleanup.",
       "resources": [],
       "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "slam",
-      "description": "Use for slam; Replay a reference trajectory.",
-      "type": "instructional skill",
-      "activation": "Use for slam; Replay a reference trajectory.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "source-verification",
-      "description": "Use for source verification; Trace claims to a dated primary source.",
-      "type": "instructional skill",
-      "activation": "Use for source verification; Trace claims to a dated primary source.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "spreadsheet-generation",
-      "description": "Use for spreadsheet generation; Separate inputs and formulas.",
-      "type": "instructional skill",
-      "activation": "Use for spreadsheet generation; Separate inputs and formulas.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "sql-engineering",
-      "description": "Use for sql engineering; Inspect indexes and cardinality.",
-      "type": "tool-integrated skill",
-      "activation": "Use for sql engineering; Inspect indexes and cardinality.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "state-estimation",
-      "description": "Use for state estimation; Define state, dynamics and observation units.",
-      "type": "tool-integrated skill",
-      "activation": "Use for state estimation; Define state, dynamics and observation units.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "static-analysis",
-      "description": "Use for static analysis; Load the repository checker configuration.",
-      "type": "hybrid skill",
-      "activation": "Use for static analysis; Load the repository checker configuration.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "statistical-analysis",
-      "description": "Use for statistical analysis; Identify sampling units and dependence.",
-      "type": "instructional skill",
-      "activation": "Use for statistical analysis; Identify sampling units and dependence.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "stereo-vision",
-      "description": "Use for stereo vision; Validate synchronization and rectification.",
-      "type": "instructional skill",
-      "activation": "Use for stereo vision; Validate synchronization and rectification.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "svg-generation",
-      "description": "Use for svg generation; Define viewBox and coordinate system.",
-      "type": "instructional skill",
-      "activation": "Use for svg generation; Define viewBox and coordinate system.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "system-profiling",
-      "description": "Use for system profiling; Record representative workload and system counters.",
-      "type": "instructional skill",
-      "activation": "Use for system profiling; Record representative workload and system counters.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
+        "trigger_description": true,
+        "skill_specific_guidance": true,
         "supporting_resources_referenced": false
       }
     },
     {
       "name": "systematic-debugging",
-      "description": "Use for systematic debugging; Diagnose reproducible software failures using evidence and a minimal fix.",
+      "description": "Use when diagnosing a reproducible software failure; gathers evidence, tests causes, and verifies a minimal fix.",
       "type": "hybrid skill",
-      "activation": "Use for systematic debugging; Diagnose reproducible software failures using evidence and a minimal fix.",
+      "activation": "Use when diagnosing a reproducible software failure; gathers evidence, tests causes, and verifies a minimal fix.",
       "resources": [],
       "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
+        "trigger_description": true,
+        "skill_specific_guidance": true,
         "supporting_resources_referenced": false
       }
     },
     {
-      "name": "technical-documentation",
-      "description": "Use for technical documentation; Identify reader and prerequisite state.",
-      "type": "instructional skill",
-      "activation": "Use for technical documentation; Identify reader and prerequisite state.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "technical-research",
-      "description": "Use for technical research; Research technical questions from primary sources and document traceable evidence.",
-      "type": "instructional skill",
-      "activation": "Use for technical research; Research technical questions from primary sources and document traceable evidence.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "tensorflow-engineering",
-      "description": "Use for tensorflow engineering; Inspect input signatures and training flags.",
-      "type": "reference-oriented skill",
-      "activation": "Use for tensorflow engineering; Inspect input signatures and training flags.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "tensorrt-deployment",
-      "description": "Use for tensorrt deployment; Inspect supported operators and precision.",
-      "type": "reference-oriented skill",
-      "activation": "Use for tensorrt deployment; Inspect supported operators and precision.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "test-coverage-analysis",
-      "description": "Use for test coverage analysis; Map uncovered branches to user-visible failures.",
-      "type": "instructional skill",
-      "activation": "Use for test coverage analysis; Map uncovered branches to user-visible failures.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "test-driven-development",
-      "description": "Use for test driven development; Capture one missing behavior in a small test.",
-      "type": "instructional skill",
-      "activation": "Use for test driven development; Capture one missing behavior in a small test.",
+      "name": "unity-mcp-orchestrator",
+      "description": "Use when operating Unity through MCP; guides scene edits, scripts, tests, editor state, and screenshots.",
+      "type": "hybrid skill",
+      "activation": "Use when operating Unity through MCP; guides scene edits, scripts, tests, editor state, and screenshots.",
       "resources": [
-        "references/LICENSE",
-        "references/writing-good-tests.md"
+        "LOCAL_CHANGES.md",
+        "references/probuilder-guide.md",
+        "references/resources-reference.md",
+        "references/tools-reference.md",
+        "references/workflows.md"
       ],
       "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
+        "trigger_description": true,
+        "skill_specific_guidance": true,
         "supporting_resources_referenced": true
       }
     },
     {
-      "name": "test-failure-analysis",
-      "description": "Use for test failure analysis; Run the exact failing node in isolation.",
-      "type": "instructional skill",
-      "activation": "Use for test failure analysis; Run the exact failing node in isolation.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "unit-testing",
-      "description": "Use for unit testing; Partition inputs around observable boundaries.",
-      "type": "instructional skill",
-      "activation": "Use for unit testing; Partition inputs around observable boundaries.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
       "name": "verification-before-completion",
-      "description": "Use for verification before completion; Map each acceptance criterion to a fresh command or inspection.",
+      "description": "Use when preparing a completion report; maps acceptance criteria to fresh, relevant checks and observed evidence.",
       "type": "instructional skill",
-      "activation": "Use for verification before completion; Map each acceptance criterion to a fresh command or inspection.",
+      "activation": "Use when preparing a completion report; maps acceptance criteria to fresh, relevant checks and observed evidence.",
       "resources": [],
       "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "verification-review",
-      "description": "Use for verification review; \"Review changes and select evidence-based tests before reporting completion.\".",
-      "type": "instructional skill",
-      "activation": "Use for verification review; \"Review changes and select evidence-based tests before reporting completion.\".",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "visual-verification",
-      "description": "Use for visual verification; Render at specified viewport sizes.",
-      "type": "instructional skill",
-      "activation": "Use for visual verification; Render at specified viewport sizes.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "visualization-design",
-      "description": "Use for visualization design; Choose the comparison the reader needs.",
-      "type": "instructional skill",
-      "activation": "Use for visualization design; Choose the comparison the reader needs.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "word-document-generation",
-      "description": "Use for word document generation; Use document styles and accessible headings.",
-      "type": "instructional skill",
-      "activation": "Use for word document generation; Use document styles and accessible headings.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
-        "supporting_resources_referenced": false
-      }
-    },
-    {
-      "name": "wsl-development",
-      "description": "Use for wsl development; Identify which side owns the process and path.",
-      "type": "tool-integrated skill",
-      "activation": "Use for wsl development; Identify which side owns the process and path.",
-      "resources": [],
-      "quality_checks": {
-        "workflow_section": true,
-        "verification_section": true,
-        "failure_modes_section": true,
+        "trigger_description": true,
+        "skill_specific_guidance": true,
         "supporting_resources_referenced": false
       }
     }

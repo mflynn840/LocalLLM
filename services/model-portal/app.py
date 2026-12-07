@@ -1,6 +1,9 @@
 import hmac
+import ipaddress
 import os
 import re
+import socket
+import threading
 import time
 from collections import defaultdict, deque
 from urllib.parse import urlencode
@@ -12,18 +15,61 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 app = FastAPI(docs_url=None, redoc_url=None)
 attempts = defaultdict(deque)
+attempts_lock = threading.Lock()
+last_bucket_prune = 0.0
 EMAIL_RE = re.compile(r"^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,63}$")
 
 
+def trusted_proxy_addresses() -> set[str]:
+    """Resolve only explicitly configured reverse proxies as trusted peers."""
+    hosts = [value.strip() for value in os.environ.get("MODEL_PORTAL_TRUSTED_PROXY_HOST", "ingress").split(",") if value.strip()]
+    addresses = set()
+    for host in hosts:
+        try:
+            addresses.update(
+                ipaddress.ip_address(result[4][0]).compressed
+                for result in socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+            )
+        except (OSError, ValueError):
+            continue
+    return addresses
+
+
+def registration_client_ip(request: Request) -> str:
+    peer = request.client.host if request.client else "unknown"
+    try:
+        peer_address = ipaddress.ip_address(peer).compressed
+    except ValueError:
+        peer_address = peer
+    if peer_address not in trusted_proxy_addresses():
+        return peer_address
+
+    forwarded = request.headers.get("x-real-ip", "").strip()
+    try:
+        return ipaddress.ip_address(forwarded).compressed
+    except ValueError:
+        return peer_address
+
+
 def limited(ip: str) -> bool:
+    global last_bucket_prune
     now = time.monotonic()
-    bucket = attempts[ip]
-    while bucket and bucket[0] < now - 600:
-        bucket.popleft()
-    if len(bucket) >= 8:
-        return True
-    bucket.append(now)
-    return False
+    cutoff = now - 600
+    with attempts_lock:
+        if now - last_bucket_prune >= 60:
+            for key, old_bucket in list(attempts.items()):
+                while old_bucket and old_bucket[0] < cutoff:
+                    old_bucket.popleft()
+                if not old_bucket:
+                    attempts.pop(key, None)
+            last_bucket_prune = now
+        bucket = attempts[ip]
+        while bucket and bucket[0] < cutoff:
+            bucket.popleft()
+        if len(bucket) >= 8:
+            return True
+        bucket.append(now)
+        return False
 
 
 def litellm_post(path: str, payload: dict) -> dict:
@@ -93,7 +139,7 @@ def register_page():
 
 @app.post("/api/register")
 def register(request: Request, email: str = Form(...), code: str = Form(...)):
-    ip = request.client.host if request.client else "unknown"
+    ip = registration_client_ip(request)
     if limited(ip):
         raise HTTPException(429, "Too many registration attempts. Try again in ten minutes.")
     email = email.strip().lower()

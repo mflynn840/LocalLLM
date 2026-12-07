@@ -17,6 +17,14 @@ mcp = load_repo_module(
 )
 
 
+def parse_vendor_manifest_entry(entry: str) -> tuple[str, str]:
+    """Accept sha256sum's spaced format and older hash-prefixed manifests."""
+    expected, relative_path = entry[:64], entry[64:].lstrip()
+    if len(expected) != 64 or not relative_path:
+        raise ValueError(f"invalid vendor manifest entry: {entry!r}")
+    return expected, relative_path
+
+
 class MCPConfigurationTests(unittest.TestCase):
     def test_lazy_tool_reindexes_before_registering_stdio_server(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -390,7 +398,7 @@ class MCPConfigurationTests(unittest.TestCase):
             entries = (vendor_root / "VENDOR_MANIFEST.sha256").read_text().splitlines()
             self.assertGreater(len(entries), 0)
             for entry in entries:
-                expected, relative_path = entry.split("  ", 1)
+                expected, relative_path = parse_vendor_manifest_entry(entry)
                 vendored_file = vendor_root / relative_path
                 self.assertTrue(vendored_file.is_file(), relative_path)
                 self.assertEqual(hashlib.sha256(vendored_file.read_bytes()).hexdigest(), expected, relative_path)
@@ -401,7 +409,7 @@ class MCPConfigurationTests(unittest.TestCase):
         entries = (vendor_root / "VENDOR_MANIFEST.sha256").read_text().splitlines()
         self.assertGreater(len(entries), 0)
         for entry in entries:
-            expected, relative_path = entry.split("  ", 1)
+            expected, relative_path = parse_vendor_manifest_entry(entry)
             vendored_file = vendor_root / relative_path
             self.assertTrue(vendored_file.is_file(), relative_path)
             self.assertEqual(hashlib.sha256(vendored_file.read_bytes()).hexdigest(), expected, relative_path)
@@ -430,7 +438,7 @@ class MCPConfigurationTests(unittest.TestCase):
         entries = (vendor_root / "VENDOR_MANIFEST.sha256").read_text().splitlines()
         self.assertGreater(len(entries), 0)
         for entry in entries:
-            expected, relative_path = entry.split("  ", 1)
+            expected, relative_path = parse_vendor_manifest_entry(entry)
             vendored_file = vendor_root / relative_path
             self.assertTrue(vendored_file.is_file(), relative_path)
             self.assertEqual(hashlib.sha256(vendored_file.read_bytes()).hexdigest(), expected, relative_path)

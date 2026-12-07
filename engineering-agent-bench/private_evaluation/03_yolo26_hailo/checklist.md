@@ -1,4 +1,3 @@
-
 Data engineering
 [ ] COCO 2017 acquisition and local caching
 [ ] All 80 object classes supported

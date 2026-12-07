@@ -1,6 +1,4 @@
 ---
-noteId: "03c53c94f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "script_apply_edits"
 sidebar_label: "script_apply_edits"
 description: "Structured C# edits (methods/classes) with safer boundaries - prefer this over raw text."

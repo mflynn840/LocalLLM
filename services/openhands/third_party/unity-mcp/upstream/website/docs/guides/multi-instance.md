@@ -1,6 +1,4 @@
 ---
-noteId: "03c0cfc2f1ad11f1945c0fdb2f7dd66f"
-tags: []
 id: "multi-instance"
 slug: "/guides/multi-instance"
 title: "Multi-Instance Routing"

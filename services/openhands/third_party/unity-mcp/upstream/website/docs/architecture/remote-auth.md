@@ -1,9 +1,3 @@
----
-noteId: "03c05a94f1ad11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # Remote Server Auth: Architecture
 
 This document describes the internal design of the API key authentication system used when the MCP for Unity server runs in remote-hosted mode. It is intended for contributors and maintainers.

@@ -1,9 +1,3 @@
----
-noteId: "03c00c70f1ad11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # LLM Prompt for Updating Documentation
 
 Copy and paste this prompt into your LLM when you need to update documentation after adding/removing/modifying MCP tools or resources.

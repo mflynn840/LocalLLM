@@ -42,6 +42,10 @@ LOOK_ANGLES = {
     "right": (1.0, 0.0, 0.0),
     "top": (0.0, -0.001, 1.0),
     "three_quarter": (1.0, -1.0, 0.7),
+    "front_right": (1.0, -1.0, 0.55),
+    "front_left": (-1.0, -1.0, 0.55),
+    "rear_right": (1.0, 1.0, 0.55),
+    "rear_left": (-1.0, 1.0, 0.55),
 }
 
 
@@ -69,10 +73,10 @@ def _run_blender(script: str, *, blend_file: str = "", timeout_seconds: int = 30
         raise ValueError(f"Blender script exceeds the {MAX_SCRIPT_BYTES}-byte limit.")
     if not 1 <= timeout_seconds <= 7200:
         raise ValueError("timeout_seconds must be between 1 and 7200.")
-    binary = blender_executable()
     blend_path = workspace_path(blend_file, must_exist=True) if blend_file else None
     if blend_path and (not blend_path.is_file() or blend_path.suffix.lower() != ".blend"):
         raise ValueError("blend_file must be an existing .blend file in the workspace.")
+    binary = blender_executable()
     workspace_root = str(workspace_path("."))
     wrapped_script = f'''import os as _openhands_os
 import stat as _openhands_stat
@@ -85,6 +89,10 @@ except OSError:
     _openhands_before_stat = None
 try:
     exec(compile({script!r}, __file__, "exec"), globals(), globals())
+except BaseException:
+    import traceback as _openhands_traceback
+    print("__OPENHANDS_BLENDER_SCRIPT_ERROR__")
+    _openhands_traceback.print_exc()
 finally:
     try:
         _openhands_saved = _openhands_os.path.realpath(_openhands_bpy.data.filepath) if _openhands_bpy.data.filepath else ""
@@ -137,21 +145,26 @@ finally:
             os.killpg(process.pid, signal.SIGKILL)
             output, _ = process.communicate()
             return {"exit_code": 124, "timed_out": True, "output": bounded_text(output)}
-        return {"exit_code": process.returncode, "timed_out": False, "output": bounded_text(output)}
+        script_failed = "__OPENHANDS_BLENDER_SCRIPT_ERROR__" in output
+        exit_code = 1 if script_failed and process.returncode == 0 else process.returncode
+        return {"exit_code": exit_code, "timed_out": False, "output": bounded_text(output)}
     finally:
         script_path.unlink(missing_ok=True)
 
 
-def _json_payload(output: str, marker: str) -> dict[str, Any]:
+def _json_payload(output: str, marker: str) -> dict[str, Any] | list[Any]:
     for line in reversed(output.splitlines()):
-        if line.startswith(marker):
+        marker_index = line.find(marker)
+        if marker_index >= 0:
             try:
-                result = json.loads(line[len(marker):])
+                result = json.loads(line[marker_index + len(marker):].strip())
             except json.JSONDecodeError as exc:
                 raise RuntimeError("Blender returned malformed inspection data.") from exc
-            if isinstance(result, dict):
+            if isinstance(result, (dict, list)):
                 return result
-    raise RuntimeError("Blender did not return the requested inspection data.")
+    tail = output[-8000:].strip()
+    detail = f" Blender output:\n{tail}" if tail else " Blender returned no stdout."
+    raise RuntimeError("Blender did not return the requested inspection data." + detail)
 
 
 @SERVER.tool()
@@ -278,13 +291,25 @@ def run_blender_script(
     timeout_seconds: int = 600,
     path: str = "",
 ) -> str:
-    """Run required Blender bpy code directly in this MCP process on a workspace scene."""
+    """Run inline Blender Python in a fresh process; set blend_file after the first saved scene."""
     if not isinstance(script, str) or not script.strip():
         raise ValueError("The required script argument must contain Blender Python code.")
+    try:
+        compile(script, "<run_blender_script>", "exec")
+    except SyntaxError as exc:
+        return json.dumps({
+            "exit_code": 2,
+            "timed_out": False,
+            "output": f"Blender Python syntax error at line {exc.lineno}: {exc.msg}\n{exc.text or ''}",
+        }, ensure_ascii=False)
     if path and blend_file:
         raise ValueError("Use path or blend_file, not both.")
     blend_file = path or blend_file
-    result = _run_blender(script, blend_file=blend_file, timeout_seconds=timeout_seconds)
+    try:
+        result = _run_blender(script, blend_file=blend_file, timeout_seconds=timeout_seconds)
+    except (OSError, ValueError) as exc:
+        result = {"exit_code": 2, "timed_out": False,
+                  "output": f"Blender tool input error: {exc}"}
     return json.dumps(result, ensure_ascii=False, indent=2)
 
 
@@ -298,6 +323,7 @@ def render_blend(
     engine: str = "BLENDER_EEVEE_NEXT",
     samples: int = 32,
     auto_camera: bool = True,
+    timeout_seconds: int = 1800,
 ) -> Any:
     """Render a workspace .blend to PNG and return the actual image content to vision for iterative review."""
     blend = workspace_path(path, must_exist=True)
@@ -312,6 +338,8 @@ def render_blend(
         raise ValueError(f"engine must be one of {sorted(ALLOWED_ENGINES)}.")
     if not 1 <= samples <= 4096:
         raise ValueError("samples must be between 1 and 4096.")
+    if not 1 <= timeout_seconds <= 7200:
+        raise ValueError("timeout_seconds must be between 1 and 7200.")
     available_engines = json.loads(blender_info()).get("render_engines", [])
     if engine not in available_engines:
         raise ValueError(f"Render engine {engine} is unavailable in this Blender build; available engines: {available_engines}.")
@@ -357,7 +385,7 @@ if scene.camera is None and {camera_enabled}:
 scene.render.filepath = {str(output)!r}
 bpy.ops.render.render(write_still=True)
 print("__OPENHANDS_RENDER_JSON__" + json.dumps({{"output": scene.render.filepath, "engine": scene.render.engine, "frame": scene.frame_current}}))'''
-    result = _run_blender(script, blend_file=str(blend), timeout_seconds=1800)
+    result = _run_blender(script, blend_file=str(blend), timeout_seconds=timeout_seconds)
     if result["exit_code"] != 0:
         raise RuntimeError(f"Blender render failed:\n{result['output'][-10000:]}")
     details = _json_payload(result["output"], "__OPENHANDS_RENDER_JSON__")
@@ -372,8 +400,7 @@ print("__OPENHANDS_RENDER_JSON__" + json.dumps({{"output": scene.render.filepath
                                    Image(data=image_data, format="png").to_image_content()])
 
 
-@SERVER.tool()
-def look(
+def _look_impl(
     path: str = "",
     mode: str = "angles",
     image_path: str = "",
@@ -383,12 +410,18 @@ def look(
     max_size: int = 768,
     engine: str = "BLENDER_EEVEE_NEXT",
     samples: int = 16,
+    timeout_seconds: int = 1800,
     overwrite: bool = True,
 ) -> Any:
-    """Return actual image content: multi-angle or scene-camera renders from a workspace .blend, or a workspace PNG/JPEG in image mode."""
+    """Return actual pixels; angle views include front-right, front-left, rear-right, rear-left, and three-quarter."""
     if mode == "image":
-        image_path = image_path or path
-        source = workspace_path(image_path, must_exist=True)
+        relative_image = image_path
+        if relative_image and path and not Path(relative_image).is_absolute():
+            base = workspace_path(path, must_exist=True)
+            joined = base / relative_image if base.is_dir() else None
+            if joined is not None and joined.is_file():
+                relative_image = str(joined)
+        source = workspace_path(relative_image or path, must_exist=True)
         if not source.is_file() or source.suffix.lower() not in {".png", ".jpg", ".jpeg"}:
             raise ValueError("image mode needs a workspace PNG or JPEG file.")
         if source.stat().st_size <= 8 or source.stat().st_size > MAX_IMAGE_BYTES:
@@ -418,7 +451,15 @@ def look(
         raise ValueError(f"engine must be one of {sorted(ALLOWED_ENGINES)}.")
     if not 1 <= samples <= 4096:
         raise ValueError("samples must be between 1 and 4096.")
-    selected_views = list(dict.fromkeys(views or ["front", "right", "top", "three_quarter"]))
+    if not 1 <= timeout_seconds <= 7200:
+        raise ValueError("timeout_seconds must be between 1 and 7200.")
+    requested_views = list(views or ["front", "right", "top", "three_quarter"])
+    if any(not isinstance(name, str) or not name.strip() for name in requested_views):
+        raise ValueError("views must contain non-empty view names.")
+    selected_views = list(dict.fromkeys(
+        name.strip().lower().replace("-", "_").replace(" ", "_")
+        for name in requested_views
+    ))
     if mode == "camera":
         selected_views = ["camera"]
     if not 1 <= len(selected_views) <= MAX_LOOK_VIEWS:
@@ -536,15 +577,16 @@ for name in views:
                     "engine": scene.render.engine})
 for obj in created:
     data = obj.data
+    object_type = obj.type
     bpy.data.objects.remove(obj, do_unlink=True)
-    if obj.type == "CAMERA":
+    if object_type == "CAMERA":
         bpy.data.cameras.remove(data)
-    elif obj.type == "LIGHT":
+    elif object_type == "LIGHT":
         bpy.data.lights.remove(data)
 scene.camera = original_camera
 print("__OPENHANDS_LOOK_JSON__" + json.dumps(results))'''
     script = body.replace("__ARGS__", repr(args_json)).replace("__DIRECTIONS__", repr(LOOK_ANGLES))
-    result = _run_blender(script, blend_file=str(blend), timeout_seconds=1800)
+    result = _run_blender(script, blend_file=str(blend), timeout_seconds=timeout_seconds)
     if result["exit_code"] != 0:
         raise RuntimeError(f"Blender multi-view render failed:\n{result['output'][-10000:]}")
     details = _json_payload(result["output"], "__OPENHANDS_LOOK_JSON__")
@@ -568,6 +610,34 @@ print("__OPENHANDS_LOOK_JSON__" + json.dumps(results))'''
         content.append(TextContent(type="text", text=f"View: {item['view']}"))
         content.append(Image(data=image_data, format="png").to_image_content())
     return CallToolResult(content=content)
+
+
+@SERVER.tool()
+def look(
+    path: str = "",
+    mode: str = "angles",
+    image_path: str = "",
+    views: list[str] | None = None,
+    target: list[str] | None = None,
+    output_prefix: str = "",
+    max_size: int = 768,
+    engine: str = "BLENDER_EEVEE_NEXT",
+    samples: int = 16,
+    timeout_seconds: int = 1800,
+    overwrite: bool = True,
+) -> Any:
+    """Return real image pixels and readable validation/render errors for Blender previews."""
+    try:
+        return _look_impl(
+            path=path, mode=mode, image_path=image_path, views=views, target=target,
+            output_prefix=output_prefix, max_size=max_size, engine=engine,
+            samples=samples, timeout_seconds=timeout_seconds, overwrite=overwrite,
+        )
+    except (OSError, RuntimeError, ValueError) as exc:
+        return CallToolResult(
+            content=[TextContent(type="text", text=f"Blender look error: {exc}")],
+            isError=True,
+        )
 
 if __name__ == "__main__":
     SERVER.run(transport="stdio")

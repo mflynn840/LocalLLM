@@ -1,9 +1,3 @@
----
-noteId: "02f78c50f1ad11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # CLAUDE.md
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.

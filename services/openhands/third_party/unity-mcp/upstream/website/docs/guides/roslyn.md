@@ -1,6 +1,4 @@
 ---
-noteId: "03c0cfc5f1ad11f1945c0fdb2f7dd66f"
-tags: []
 id: "roslyn"
 slug: "/guides/roslyn"
 title: "Roslyn Script Validation (Advanced)"

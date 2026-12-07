@@ -59,7 +59,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+      - name: Install pinned static-server test dependency
+        run: |
+          test ! -e services/openhands/node_modules
+          test ! -L services/openhands/node_modules
+          npm ci --prefix services/openhands/node-test-deps --ignore-scripts --no-audit --no-fund
+          ln -s "$GITHUB_WORKSPACE/services/openhands/node-test-deps/node_modules" services/openhands/node_modules
       - run: node --test tests/unit/node/*.test.mjs
+      - if: always()
+        run: if [ -L services/openhands/node_modules ]; then unlink services/openhands/node_modules; fi
 
   openhands-webui:
     runs-on: ubuntu-latest
@@ -81,3 +89,60 @@ jobs:
         with:
           name: openhands-webui-playwright-report
           path: tests/e2e/openhands-webui/test-results/
+
+  deployment-contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate sanitized Compose configuration
+        run: docker compose --env-file .env.example config --quiet
+      - name: Check shell syntax
+        run: find scripts ingress -type f -name '*.sh' -print0 | xargs -0 -n1 bash -n
+      - name: Generate router configurations
+        run: |
+          set -euo pipefail
+          export OPENHANDS_LLM_TIMEOUT=500
+          python scripts/models/prepare-litellm-router.py --context 32768 --only-model qwen4-35b-a3b-heretic --output "$RUNNER_TEMP/openhands-router.yaml"
+          python scripts/models/prepare-openwebui-router.py --context 32768 --default-model qwen4-35b-a3b-heretic --default-quant Q4_K_M --single-model --output "$RUNNER_TEMP/openwebui-router.yaml" --selector-output "$RUNNER_TEMP/openwebui-selector.json"
+          python scripts/models/prepare-llama-router.py --model qwen4-35b-a3b-heretic --context 32768 --output "$RUNNER_TEMP/llama-router.toml"
+          test -s "$RUNNER_TEMP/openhands-router.yaml"
+          test -s "$RUNNER_TEMP/openwebui-router.yaml"
+          test -s "$RUNNER_TEMP/llama-router.toml"
+      - name: Parse backend PowerShell scripts
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem -Path scripts/backend -Filter *.ps1 -File
+          foreach ($file in $files) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) { throw ($errors | Out-String) }
+          }
+      - name: Verify vendored manifests
+        run: bash scripts/vendor-verify.sh
+
+  openhands-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test vendored lazy-tool in a pinned Go toolchain
+        run: docker run --rm --mount "type=bind,src=$GITHUB_WORKSPACE/services/openhands/third_party/lazy-tool,dst=/src,readonly" -w /src golang:1.25.14-bookworm go test ./...
+      - name: Build the OpenHands Canvas image and guarded source patches
+        run: docker build --file services/openhands/Dockerfile --tag local-ai-openhands-ci:check services/openhands
+      - name: Confirm SDK argument modules are installed
+        run: |
+          docker run --rm --entrypoint python local-ai-openhands-ci:check -c 'from pathlib import Path; p=Path("/usr/local/lib/python3.13/site-packages/openhands/sdk/agent"); assert (p/"terminal_tool_args.py").is_file(); assert (p/"tool_call_args.py").is_file(); print("SDK argument modules installed")'
+
+  engineering-agent-bench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: engineering-agent-bench/uv.lock
+      - run: uv sync --project engineering-agent-bench --dev
+      - run: uv run --project engineering-agent-bench pytest -q

@@ -45,7 +45,8 @@ class RepoSnapshotTests(unittest.TestCase):
             (root / "link.py").symlink_to(root / "safe.py")
             listing = "\0".join((
                 "safe.py", "binary.dat", "invalid.txt", "large.txt", "secret.pem",
-                "link.py", ".env", "runtime/file", "client/compose.yaml", "",
+                "link.py", ".env", "runtime/file", "client/compose.yaml",
+                "config/openhands-skills-archive/old/SKILL.md", "",
             ))
             responses = [
                 subprocess.CompletedProcess([], 0, stdout=listing, stderr=""),
@@ -250,20 +251,43 @@ class RepoToolTests(unittest.TestCase):
             disabled = repo.docs_lookup("httpx", "0.28.1")
         self.assertEqual(disabled["release_status"], "web_disabled")
 
-        response = MagicMock()
-        response.json.return_value = [{"page_content": "release notes"}]
+        class StreamResponse:
+            def __init__(self, payload):
+                self.payload = payload
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def raise_for_status(self):
+                return None
+
+            def iter_bytes(self):
+                return iter([self.payload])
+
+        response = StreamResponse(b'[{"page_content":"release notes"}]')
         with patch.object(repo, "snapshot", return_value=("head", fixture)), \
              patch.dict(repo.os.environ, {"WEB_LOADER_API_KEY": "secret", "ENABLE_WEB_SEARCH": "true"}), \
-             patch.object(repo.httpx, "post", return_value=response):
+             patch.object(repo.httpx, "stream", return_value=response):
             retrieved = repo.docs_lookup("httpx", "0.28.1")
         self.assertEqual(retrieved["release_status"], "retrieved")
 
-        response.json.side_effect = IndexError("empty response")
+        response = StreamResponse(b'[]')
         with patch.object(repo, "snapshot", return_value=("head", fixture)), \
              patch.dict(repo.os.environ, {"WEB_LOADER_API_KEY": "secret", "ENABLE_WEB_SEARCH": "true"}), \
-             patch.object(repo.httpx, "post", return_value=response):
+             patch.object(repo.httpx, "stream", return_value=response):
             unavailable = repo.docs_lookup("httpx", "0.28.1")
         self.assertEqual(unavailable["release_status"], "unavailable")
+
+        response = StreamResponse(b"123456")
+        with patch.object(repo, "snapshot", return_value=("head", fixture)), \
+             patch.dict(repo.os.environ, {"WEB_LOADER_API_KEY": "secret", "ENABLE_WEB_SEARCH": "true"}), \
+             patch.object(repo, "MAX_WEB_LOADER_RESPONSE_BYTES", 5), \
+             patch.object(repo.httpx, "stream", return_value=response):
+            limited = repo.docs_lookup("httpx", "0.28.1")
+        self.assertEqual(limited["release_status"], "unavailable")
 
     def test_check_changes_handles_syntax_git_status_diff_and_timeout(self):
         fixture = files_for(**{"good.py": "x = 1", "bad.py": "def broken(:", "notes.txt": "text"})

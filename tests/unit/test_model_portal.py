@@ -127,6 +127,45 @@ class ModelPortalTests(unittest.TestCase):
         self.assertEqual(limited.exception.status_code, 429)
         portal.attempts.pop(ip, None)
 
+    def test_forwarded_address_is_trusted_only_from_the_ingress_peer(self):
+        proxied = SimpleNamespace(
+            client=SimpleNamespace(host="10.0.0.5"),
+            headers={"x-real-ip": "192.0.2.25"},
+        )
+        direct = SimpleNamespace(
+            client=SimpleNamespace(host="10.0.0.9"),
+            headers={"x-real-ip": "192.0.2.99"},
+        )
+        with patch.object(portal, "trusted_proxy_addresses", return_value={"10.0.0.5"}):
+            self.assertEqual(portal.registration_client_ip(proxied), "192.0.2.25")
+            self.assertEqual(portal.registration_client_ip(direct), "10.0.0.9")
+
+    def test_proxy_clients_have_separate_rate_limits_and_expired_buckets_are_pruned(self):
+        portal.attempts.pop("192.0.2.30", None)
+        portal.attempts.pop("192.0.2.31", None)
+        portal.attempts["expired-rate-limit-bucket"] = deque([1.0])
+        now = [1000.0]
+        with patch.object(portal, "trusted_proxy_addresses", return_value={"10.0.0.5"}), \
+             patch.object(portal, "last_bucket_prune", 0.0), \
+             patch.object(portal.time, "monotonic", side_effect=lambda: now[0]), \
+             patch.dict(portal.os.environ, {"MODEL_SIGNUP_CODE": "correct"}):
+            for address in ("192.0.2.30", "192.0.2.31"):
+                request = SimpleNamespace(
+                    client=SimpleNamespace(host="10.0.0.5"),
+                    headers={"x-real-ip": address},
+                )
+                for _ in range(8):
+                    with self.assertRaises(portal.HTTPException) as wrong_code:
+                        portal.register(request, "user@example.com", "wrong")
+                    self.assertEqual(wrong_code.exception.status_code, 403)
+                if address.endswith("30"):
+                    with self.assertRaises(portal.HTTPException) as limited:
+                        portal.register(request, "user@example.com", "wrong")
+                    self.assertEqual(limited.exception.status_code, 429)
+            self.assertNotIn("expired-rate-limit-bucket", portal.attempts)
+        portal.attempts.pop("192.0.2.30", None)
+        portal.attempts.pop("192.0.2.31", None)
+
     def test_registration_creates_user_invitation_and_redirects_to_public_base(self):
         request = SimpleNamespace(client=SimpleNamespace(host="portal-success"))
         responses = [{"user_id": "user-1"}, {"id": "invite-2"}]

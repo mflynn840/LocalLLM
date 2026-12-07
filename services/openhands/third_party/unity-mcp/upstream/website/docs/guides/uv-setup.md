@@ -1,6 +1,4 @@
 ---
-noteId: "03c0f6d2f1ad11f1945c0fdb2f7dd66f"
-tags: []
 id: "uv-setup"
 slug: "/guides/uv-setup"
 title: "Install or Repair uv + Python"

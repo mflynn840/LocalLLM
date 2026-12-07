@@ -384,15 +384,27 @@ def configure():
          "Control a running OrcaSlicer through its authenticated Remote API: settings, presets, models, slicing, projects, plates, and printer status",
          300_000),
     ):
-        save = save_optional_server if name == "local-orcaslicer" else save_server
-        save(name, {
+        server = {
             "command": "/usr/local/bin/python",
             "args": [script],
             "transport": "stdio",
-            "enabled": True,
             "description": description,
             "timeout": timeout,
-        })
+        }
+        if name == "local-orcaslicer":
+            orca_url = os.environ.get("ORCA_API_URL", "").strip()
+            orca_token = os.environ.get("ORCA_API_TOKEN", "").strip()
+            if not orca_url or not orca_token:
+                persist_server(name, {**server, "enabled": False})
+                print("OpenHands MCP local-orcaslicer: disabled (ORCA_API_URL and ORCA_API_TOKEN are required).")
+                continue
+            # The stdio MCP inherits the OpenHands container environment. Keep
+            # tokens out of the persisted Canvas MCP settings document.
+            server["enabled"] = True
+            save_optional_server(name, server)
+        else:
+            server["enabled"] = True
+            save_server(name, server)
 
     set_enabled("upstream-blender", False)
 

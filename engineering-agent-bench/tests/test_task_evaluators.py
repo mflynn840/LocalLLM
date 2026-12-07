@@ -55,6 +55,14 @@ def test_debugging_task_is_ready_and_has_a_builtin_evaluator():
     assert validate(task) == []
 
 
+@pytest.mark.integration
+@pytest.mark.skipif(
+    not os.getenv("ENGBENCH_DOCKER_TESTS"), reason="opt in with ENGBENCH_DOCKER_TESTS=1"
+)
+def test_docker_image_preflight_is_explicitly_opted_in():
+    assert validate(discover()["smoke"], check_environment=True) == []
+
+
 def test_cad_evaluation_keeps_physical_reviews_unverified(tmp_path):
     from engineering_bench.evaluation import evaluate
 

@@ -1,9 +1,3 @@
----
-noteId: "02f78c52f1ad11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # Contributing to MCP for Unity
 
 Thanks for wanting to help! MCP for Unity is community-maintained and PRs of any size are welcome — bug fixes, new tools, docs improvements, tests.

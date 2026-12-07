@@ -1,9 +1,3 @@
----
-noteId: "860762e1f1bd11f1a8dbef37b03ca7dd"
-tags: []
-
----
-
 # Sequential Thinking MCP Server
 
 An MCP server implementation that provides a tool for dynamic and reflective problem-solving through a structured thinking process.

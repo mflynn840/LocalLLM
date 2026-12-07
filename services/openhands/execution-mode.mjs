@@ -356,7 +356,9 @@ function currentLocalVariant(model) {
   return null;
 }
 
-async function applyActiveContext(req, res, backend) {
+let contextSwitchTail = Promise.resolve();
+
+async function applyActiveContextUnlocked(req, res, backend) {
   const sessionApiKey = process.env.LOCAL_BACKEND_API_KEY || process.env.SESSION_API_KEY || "";
   if (!sessionApiKey || req.headers["x-session-api-key"] !== sessionApiKey) {
     json(res, 401, { detail: "A valid local session key is required." });
@@ -412,6 +414,14 @@ async function applyActiveContext(req, res, backend) {
   } catch (error) {
     json(res, error.statusCode || 500, { detail: error.message || "Could not update the conversation context." });
   }
+}
+
+function applyActiveContext(req, res, backend) {
+  // Context changes are read-modify-switch-poll transactions. Serialize them
+  // so simultaneous tabs cannot both derive a new model from stale state.
+  const current = contextSwitchTail.then(() => applyActiveContextUnlocked(req, res, backend));
+  contextSwitchTail = current.catch(() => {});
+  return current;
 }
 
 export function handleExecutionMode(req, res, backend) {

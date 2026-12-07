@@ -15,6 +15,14 @@ fi
 cd "$ROOT"
 
 run_node_unit() {
+  local module_link="$ROOT/services/openhands/node_modules"
+  if [[ -e "$module_link" || -L "$module_link" ]]; then
+    echo "Refusing to replace existing $module_link; run Node tests with a clean service module path." >&2
+    return 2
+  fi
+  npm ci --prefix "$ROOT/services/openhands/node-test-deps" --ignore-scripts --no-audit --no-fund
+  ln -s "$ROOT/services/openhands/node-test-deps/node_modules" "$module_link"
+  trap 'if [[ -L "$module_link" ]]; then unlink "$module_link"; fi' RETURN
   node --test tests/unit/node/*.test.mjs
 }
 

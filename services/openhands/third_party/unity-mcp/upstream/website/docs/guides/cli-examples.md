@@ -1,6 +1,4 @@
 ---
-noteId: "03c0a8b5f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "CLI Examples"
 sidebar_label: "CLI Examples"
 description: "Worked examples of using MCP for Unity in CLI mode."

@@ -24,7 +24,8 @@ class OrchestratorTests(unittest.TestCase):
         response_body = json.dumps({"choices": [{"message": {"content": '{"ok": true}'}}]}).encode()
         response = MagicMock()
         response.__enter__.return_value.read.return_value = response_body
-        with patch.object(o.urllib.request, "urlopen", return_value=response) as urlopen:
+        with patch.object(o.urllib.request, "urlopen", return_value=response) as urlopen, \
+             patch.object(o, "LLM_KEY", ""):
             self.assertEqual(o.post("http://example/post", {"value": 3}), json.loads(response_body))
             request = urlopen.call_args.args[0]
             self.assertEqual(request.method, "POST")

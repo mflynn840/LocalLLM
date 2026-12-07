@@ -1,6 +1,4 @@
 ---
-noteId: "03c626f0f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "vfx tools"
 sidebar_label: "vfx"
 description: "MCP for Unity tools in the vfx group."

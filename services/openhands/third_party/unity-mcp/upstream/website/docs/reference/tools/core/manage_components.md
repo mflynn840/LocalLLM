@@ -1,6 +1,4 @@
 ---
-noteId: "03c4c764f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "manage_components"
 sidebar_label: "manage_components"
 description: "Add, remove, or set properties on components attached to GameObjects."

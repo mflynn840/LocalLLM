@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Generate the OpenHands LiteLLM catalog for the selected context ceiling."""
 import argparse
+import os
 import re
 from pathlib import Path
 
@@ -56,6 +57,8 @@ def main():
                 if quant == default_quant:
                     routed_models.append(f"openhands-{alias}-ctx{context}")
 
+    request_timeout = max(500, int(os.environ.get("OPENHANDS_LLM_TIMEOUT", "500"))) + 5
+
     lines = [
         "model_list:",
         *[
@@ -63,7 +66,10 @@ def main():
             "    litellm_params:\n"
             f"      model: openai/{name}\n"
             "      api_base: os.environ/OPENHANDS_QUEUE_API_BASE\n"
-            "      api_key: os.environ/LLAMA_API_KEY"
+            "      api_key: os.environ/LLAMA_API_KEY\n"
+            f"      timeout: {request_timeout}\n"
+            f"      stream_timeout: {request_timeout}\n"
+            "      num_retries: 0"
             for name in routed_models
         ],
         "",
@@ -73,6 +79,8 @@ def main():
         "",
         "litellm_settings:",
         '  callbacks: ["openhands_chat.openhands_chat"]',
+        f"  request_timeout: {request_timeout}",
+        "  num_retries: 0",
         "  max_internal_user_budget: 5",
         "  upperbound_key_generate_params:",
         "    max_budget: 5",

@@ -1,9 +1,3 @@
----
-noteId: "e61764f0e56011f198e0e9ecd09d8dfe"
-tags: []
-
----
-
 # Local AI stack
 
 This project serves local models through Basalt, Strata, or llama.cpp, with LiteLLM, Open WebUI, and OpenHands. OpenCode is an optional terminal coding agent. Qdrant provides persistent vector storage, and a local BGE embedding model powers document retrieval and explicit long-term memory.
@@ -107,9 +101,11 @@ OpenCode has automatic compaction enabled in [config/opencode.json](./config/ope
 
 OpenHands provisions a selectable **Finish-and-Verify** agent profile in Settings > Agent. Use it for coding tasks when you want the agent to continue through implementation, a relevant smoke or dry run, unit tests, and a final review of every changed file. It does not replace or activate over your current profile. Startup refreshes its instructions while preserving the default profile's model and tool configuration.
 
-OpenHands also provisions a selectable **3D-Design-Studio** agent profile. It guides Blender modeling from reference images, composition and lighting for renders, visual iteration through inspected PNGs, and the separate geometry, export, and OrcaSlicer checks needed for printable models. It inherits the default model and tool configuration and is never activated automatically.
+OpenHands also provisions a selectable **3D-Design-Studio** agent profile. It focuses on game-ready stylized Blender assets such as cartoon cars, props, sprites and icons, with clear silhouettes, organized editable scenes, orthographic sprite renders, and visual iteration through inspected PNGs. It also supports modeling from reference images and the separate geometry, export, and OrcaSlicer checks needed for printable models. It inherits the default model and tool configuration and is never activated automatically.
 
 The selectable **Software-Engineering** profile focuses on repository-aware implementation, debugging, maintainable changes, and appropriate checks. **ML-Research-Prototyping** supports architecture experiments with Lightning and MLflow, reproducible evaluation, paper and upstream-code review, and careful vendoring from GitHub. Both inherit the default model and tool configuration and leave the active profile unchanged. These are agent profiles; they appear in the agent-profile selector, not the LLM Profiles list in Settings > LLM.
+
+The selectable **Game-Development-Studio** profile combines Unity game design and C# implementation with the Blender asset workflow. It encourages free, properly licensed community assets, focused scripts, playtesting, Unity MCP verification, and a runnable demo handoff. Selecting it exposes Unity MCP and Blender tools for game-development tasks; it inherits the default model and tool configuration and is never activated automatically.
 
 OpenHands also enables its native user and project skill discovery. The bundled,
 read-only skills in `config/openhands-skills/` cover repository work, debugging,
@@ -220,7 +216,11 @@ For uploaded documents, use Open WebUI's **Workspace > Knowledge** feature to cr
 
 Backend startup registers `local-repo-context` with a read-only mount of the configured Git workspace. The owner backend default LLM profile is created and activated by [the OpenHands startup configuration](scripts/openhands/configure-openhands-defaults.sh). The portable client has its own startup script and Compose configuration under `client/`.
 
-OpenHands CAD support provisions a pinned Blender 4.2.5 Linux x86_64 build with [the reproducible setup script](scripts/openhands/setup-blender.sh). It downloads the official archive, checks its SHA-256, and installs it under the ignored `tools/` directory so the 1.3 GB application bundle is never committed to Git. `local-blender` provides isolated workspace `.blend` scripting, scene inspection, and PNG renders returned as image content. The complete 98-file source tree for [MCP for Blender](https://github.com/ahujasid/mcp-for-blender) 2.5.0 is vendored under `services/openhands/third_party/mcp-for-blender/upstream/` with its original licenses and checksum manifest. `upstream-blender` exposes that project's live-scene MCP tools, including its visual inspection modes, Blender API guidance, asset search/import and optional provider integrations. OpenHands runs its Blender addon under a private Xvfb display; telemetry and update checks are disabled for that instance. Asset and generation providers retain their upstream network and user-credential requirements. Since this Blender build does not include a 3MF exporter, `local-3mf-maker` packages exported STL/OBJ parts into multi-part millimeter 3MF files with material colors, then inspects and validates them for Orca Slicer. The vendored `local-orcaslicer` MCP adds the upstream OrcaSlicer MCP's 70 tools for live settings and preset edits, model placement, slicing and comparisons, projects and plates, G-code analysis, printer status, and print history. It requires an OrcaSlicer Remote API endpoint and token in `ORCA_API_URL` and `ORCA_API_TOKEN`; see [the local connection guide](docs/orcaslicer-mcp.md) and [the upstream setup notes](services/openhands/orcaslicer_mcp/UPSTREAM_README.md). OpenHands startup installs Blender if needed and registers these tools automatically for CAD conversations.
+### Sub-agents
+
+Select the **Delegating-Engineer** profile in OpenHands to give Qwen the `task` tool. It can delegate repository searches to `repo-scout`, long test or build commands to `test-runner`, independent reviews to `diff-reviewer`, and explicitly scoped independent edits to `scoped-implementer`. Child agents run one at a time on the same local model, so delegation helps isolate context and long outputs rather than increasing throughput. Delegation is disabled in My PC (WSL) and SSH-routed conversations because child execution does not yet share those host routing guarantees.
+
+OpenHands CAD support provisions a pinned Blender 4.2.5 Linux x86_64 build with [the reproducible setup script](scripts/openhands/setup-blender.sh). It downloads the official archive, checks its SHA-256, and installs it under the ignored `tools/` directory so the 1.3 GB application bundle is never committed to Git. `local-blender` is the single Blender MCP and provides isolated workspace `.blend` scripting, scene inspection, and PNG renders returned as image content; it launches Blender on demand for each operation. The complete 98-file source tree for [MCP for Blender](https://github.com/ahujasid/mcp-for-blender) 2.5.0 is retained under `services/openhands/third_party/mcp-for-blender/upstream/` with its original licenses and checksum manifest. Since this Blender build does not include a 3MF exporter, `local-3mf-maker` packages exported STL/OBJ parts into multi-part millimeter 3MF files with material colors, then inspects and validates them for Orca Slicer. The vendored `local-orcaslicer` MCP adds the upstream OrcaSlicer MCP's 70 tools for live settings and preset edits, model placement, slicing and comparisons, projects and plates, G-code analysis, printer status, and print history. It requires an OrcaSlicer Remote API endpoint and token in `ORCA_API_URL` and `ORCA_API_TOKEN`; see [the local connection guide](docs/orcaslicer-mcp.md) and [the upstream setup notes](services/openhands/orcaslicer_mcp/UPSTREAM_README.md). OpenHands startup installs Blender if needed and registers these tools automatically for CAD conversations.
 
 OpenHands runs the MIT-licensed Context7 MCP source copied into `services/openhands/third_party/context7-mcp/` as a local stdio process. Its documentation API and crawling services remain hosted by Upstash, so Context7 tool queries leave the machine; the MCP's telemetry is disabled. The source package is bundled into the OpenHands image and registered automatically at startup.
 
@@ -476,9 +476,7 @@ Python coverage report. Test categories and shared fixtures are configured in
 
 ### OpenHands skill catalog and native CLI
 
-The [inventory](config/openhands-skill-inventory.json) lists 141 requested workflows in seven groups.
-New conversations select relevant descriptions. The invoke_skill tool retrieves
-the selected workflow; the mounted bundle includes four extra engineering skills.
+The [inventory](config/openhands-skill-inventory.json) lists 25 focused skills across five groups. New conversations select relevant descriptions, then `invoke_skill` retrieves the matching instructions. The mounted catalog covers Python, C/C++, CUDA/GPU, Docker, Jetson, ML evaluation, Blender, OrcaSlicer, and Unity. The remaining material is retained under `config/openhands-skills-archive/` and is neither mounted nor searched by default.
 
 Run the same pinned SDK directly as your current host user with the following commands.
 The launcher uses uv to provision Python 3.13 and its environment on first use.
@@ -530,6 +528,4 @@ be resumed in Canvas first. WSL shared-workspace mode is rejected for this
 workflow. Worktrees start from committed HEAD, so commit or otherwise provide
 required input files before delegation.
 
-Verification commands and scoped acceptance evidence are in [TEST_PLAN.md](TEST_PLAN.md)
-and [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md). The native Python
-environment is pinned in `config/openhands-native-requirements.lock`.
+The native Python environment is pinned in `config/openhands-native-requirements.lock`.

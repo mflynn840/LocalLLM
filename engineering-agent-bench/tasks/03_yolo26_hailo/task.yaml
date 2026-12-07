@@ -7,7 +7,7 @@ ready: true
 required_hardware: [nvidia_gpu]
 timeout_seconds: 259200
 max_generated_tokens: 300000
-max_input_tokens: 50000000
+max_input_bytes: 250000000
 max_tool_calls: 1500
 max_inference_requests: 1500
 max_command_seconds: 1800

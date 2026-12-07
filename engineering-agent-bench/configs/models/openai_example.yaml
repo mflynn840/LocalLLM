@@ -2,6 +2,8 @@ id: openai_example
 backend: openai
 model: local-model
 endpoint: http://localhost:8000/v1
-context_window: 8192
+context_window_tokens: 8192
+context_window_bytes: 32768
+output_reserve_bytes: 4096
 max_tokens: 1024
 timeout_seconds: 60

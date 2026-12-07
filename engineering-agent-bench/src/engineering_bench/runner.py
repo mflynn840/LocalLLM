@@ -215,6 +215,7 @@ def _run(
     failed_tool_calls = 0
     max_context_bytes = 0
     input_tokens = 0
+    input_bytes = 0
     usage_sources: set[str] = {"estimate"} if model.backend == "fake" else set()
     token_counts_complete = True
     request_count = 0
@@ -285,7 +286,7 @@ def _run(
             )
             raise RuntimeError(failure)
         model_errors = validate_model(model)
-        errors = validate(task)
+        errors = validate(task, check_environment=True)
         try:
             supervisor.model = review_model(task.supervisor)
             if supervisor.model and supervisor.model.api_key_env:
@@ -629,30 +630,33 @@ def _run(
                         break
                     calls = [action]
                 elif model.backend != "fake":
-                    context_limit = (
-                        min(model.context_window, task.context_window)
-                        if task.context_window is not None
-                        else model.context_window
+                    context_ceiling_bytes = (
+                        min(model.context_window_bytes, task.context_window_bytes)
+                        if task.context_window_bytes is not None
+                        else model.context_window_bytes
                     )
-                    messages, removed = compact(messages, context_limit)
+                    context_limit_bytes = context_ceiling_bytes - model.output_reserve_bytes
+                    tool_definitions = registry.definitions()
+                    messages, removed = compact(messages, context_limit_bytes, tool_definitions)
                     if removed:
                         compactions += 1
                         context_removed += removed
-                    context_size = estimate(messages)
+                    context_size = estimate(messages, tool_definitions)
                     max_context_bytes = max(max_context_bytes, context_size)
-                    if input_tokens + context_size > task.max_input_tokens:
+                    if input_bytes + context_size > task.max_input_bytes:
                         state, failure = (
                             State.TOKEN_BUDGET_EXHAUSTED,
-                            "estimated input budget exhausted before request",
+                            "estimated UTF-8 input-byte budget exhausted before request",
                         )
                         break
+                    input_bytes += context_size
                     before = time.monotonic()
                     data = model_request(
                         model,
                         messages,
                         remaining,
                         task.max_generated_tokens - tokens,
-                        registry.definitions(),
+                        tool_definitions,
                         directory / "cancel.request",
                     )
                     inference_seconds += time.monotonic() - before
@@ -741,7 +745,7 @@ def _run(
                                 "arguments": json.loads(c["function"]["arguments"]),
                             }
                         )
-                    if tokens > task.max_generated_tokens or input_tokens > task.max_input_tokens:
+                    if tokens > task.max_generated_tokens or input_bytes > task.max_input_bytes:
                         state = State.TOKEN_BUDGET_EXHAUSTED
                         break
                     if not calls:
@@ -1032,6 +1036,7 @@ def _run(
             else None,
             "supervisor_seconds": supervisor_seconds,
             "context_compactions": compactions if agent.kind == "native" else None,
+            "input_bytes": input_bytes if agent.kind == "native" else None,
             "max_context_bytes": max_context_bytes
             if agent.kind == "native" and model.backend != "fake"
             else None,

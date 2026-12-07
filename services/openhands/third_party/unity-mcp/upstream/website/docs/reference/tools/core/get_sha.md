@@ -1,6 +1,4 @@
 ---
-noteId: "03c4c760f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "get_sha"
 sidebar_label: "get_sha"
 description: "Get SHA256 and basic metadata for a Unity C# script without returning file contents."

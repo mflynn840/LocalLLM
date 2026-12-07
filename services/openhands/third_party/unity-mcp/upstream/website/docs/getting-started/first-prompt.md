@@ -1,6 +1,4 @@
 ---
-noteId: "03c0a8b2f1ad11f1945c0fdb2f7dd66f"
-tags: []
 id: "first-prompt"
 slug: "/getting-started/first-prompt"
 title: "Your First Prompt"

@@ -1,9 +1,3 @@
----
-noteId: "95110482f1ae11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 ## Playwright MCP
 
 A Model Context Protocol (MCP) server that provides browser automation capabilities using [Playwright](https://playwright.dev). This server enables LLMs to interact with web pages through structured accessibility snapshots, bypassing the need for screenshots or visually-tuned models.

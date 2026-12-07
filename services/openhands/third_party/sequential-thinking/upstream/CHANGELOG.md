@@ -1,9 +1,3 @@
----
-noteId: "860762e0f1bd11f1a8dbef37b03ca7dd"
-tags: []
-
----
-
 # @modelcontextprotocol/server-sequential-thinking
 
 ## 2.2.1

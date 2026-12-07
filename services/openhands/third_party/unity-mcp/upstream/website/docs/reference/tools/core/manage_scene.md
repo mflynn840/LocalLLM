@@ -1,6 +1,4 @@
 ---
-noteId: "03c51581f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "manage_scene"
 sidebar_label: "manage_scene"
 description: "Performs CRUD operations on Unity scenes."

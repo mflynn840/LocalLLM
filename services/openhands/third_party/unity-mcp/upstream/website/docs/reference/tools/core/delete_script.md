@@ -1,6 +1,4 @@
 ---
-noteId: "03c4ee72f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "delete_script"
 sidebar_label: "delete_script"
 description: "Delete a C# script by URI or Assets-relative path."

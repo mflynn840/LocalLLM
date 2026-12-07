@@ -1,9 +1,3 @@
----
-noteId: "1dde6141f1af11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # lazy-tool
 
 The more MCP servers you connect, the more tool schemas get dumped into every prompt. The model reads all of them, picks the wrong one more often, and you pay for every token. This is a [known problem](https://arxiv.org/abs/2505.03275) — the pattern that solves it (search before invoke) is well-established.

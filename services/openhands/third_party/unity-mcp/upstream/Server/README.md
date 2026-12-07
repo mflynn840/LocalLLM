@@ -1,9 +1,3 @@
----
-noteId: "0354a073f1ad11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # MCP for Unity Server
 
 [![MCP](https://badge.mcpx.dev?status=on 'MCP Enabled')](https://modelcontextprotocol.io/introduction)

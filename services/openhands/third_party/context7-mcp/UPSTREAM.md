@@ -1,9 +1,3 @@
----
-noteId: "87afcb70f1ac11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # Upstream source
 
 This directory is the copied `packages/mcp` package from

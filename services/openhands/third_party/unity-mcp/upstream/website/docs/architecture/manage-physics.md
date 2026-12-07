@@ -1,9 +1,3 @@
----
-noteId: "03c05a91f1ad11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # manage_physics — Complete Feature Patch
 
 A new `manage_physics` MCP tool that gives AI assistants full control over Unity's 3D and 2D physics systems. **21 actions** across 9 categories, with C# Editor implementation, Python MCP service, CLI commands, and tests.

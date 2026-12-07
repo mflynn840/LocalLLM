@@ -1,9 +1,3 @@
----
-noteId: "58613260e9ea11f185048d61977aa200"
-tags: []
-
----
-
 # OpenHands repository tools evaluation
 
 November 26, 2026. The OpenHands SDK called the running LiteLLM and llama.cpp stack with gpt-oss-20b Q4_K_M at the configured 100k context. Each variant used the same model and a six-step budget. The baseline had terminal, file editing, and memory. The upgraded variant added repository tools and their instructions. Each task ran once per variant.

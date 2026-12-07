@@ -1,9 +1,6 @@
 ---
-noteId: "3d454ed0f1ab11f1945c0fdb2f7dd66f"
-tags: []
 name: "orcaslicer-mcp"
-description: "Use with the orcaslicer-mcp server (tools such as get_status, get_config, set_config, slice_and_wait, describe_plate, check_profile_physics, check_printer_match, recall_prints): help the user reach the print they want in a running OrcaSlicer (the OrcaSlicer MCP build, or stock OrcaSlicer 2.5 with the OrcaSlicer MCP plugin), explain why each setting matters, check slices and profiles, and learn from past prints. Use whenever those tools are available or the user asks for something in OrcaSlicer through them."
-
+description: Use when configuring or slicing through OrcaSlicer MCP; checks profiles, printer fit, and print outcomes.
 ---
 
 # Working in OrcaSlicer through orcaslicer-mcp

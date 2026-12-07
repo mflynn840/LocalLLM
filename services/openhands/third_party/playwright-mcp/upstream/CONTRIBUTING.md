@@ -1,9 +1,3 @@
----
-noteId: "95110481f1ae11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # Contributing
 
 ## Choosing an Issue

@@ -32,7 +32,7 @@ supervisor:
   checklist_path: CHECKLIST.md  # optional
   max_reprompts: 2
   max_review_requests: 3
-  max_review_input_tokens: 30000
+  max_review_input_bytes: 150000
   max_review_generated_tokens: 1500
   review_timeout_seconds: 60
   max_feedback_chars: 4000

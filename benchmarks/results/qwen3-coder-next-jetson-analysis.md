@@ -1,9 +1,3 @@
----
-noteId: "845d2830ea1011f185048d61977aa200"
-tags: []
-
----
-
 # Qwen3-Coder-Next Q4_K_M on the Jetson AGX Orin
 
 ## Measurements

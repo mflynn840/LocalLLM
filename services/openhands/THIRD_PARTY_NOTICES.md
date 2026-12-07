@@ -1,16 +1,10 @@
----
-noteId: "091579a0f1ab11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # Third-party notices
 
 ## MCP for Blender
 
-The complete 98-file tracked source tree from [ahujasid/mcp-for-blender](https://github.com/ahujasid/mcp-for-blender), version 2.5.0 at commit `69efd711b98d028424098e6deeb77f0327e2dcd6`, is vendored unmodified in `third_party/mcp-for-blender/upstream/`. `VENDOR_MANIFEST.sha256` records each copied file. The original README, addon, MCP server, bundled addon, all Python modules, guides, assets, integrations, install scripts, tests, lockfile and licenses are retained. The upstream project is GPL-3.0-or-later; its `LICENSE` and `LICENSE-MIT` are retained with the source.
+The complete 98-file tracked source tree from [ahujasid/mcp-for-blender](https://github.com/ahujasid/mcp-for-blender), version 2.5.0 at commit `69efd711b98d028424098e6deeb77f0327e2dcd6`, is vendored in `third_party/mcp-for-blender/upstream/` with three documented local patches. `VENDOR_MANIFEST.sha256` records each copied file, and `LOCAL_PATCHES.md` records the changes and their rationale. The original README, addon, MCP server, bundled addon, all Python modules, guides, assets, integrations, install scripts, tests, lockfile and licenses are retained. The upstream project is GPL-3.0-or-later; its `LICENSE` and `LICENSE-MIT` are retained with the source.
 
-OpenHands registers and launches the upstream MCP server in a separate Python environment (MCP SDK 1.x), with the bundled Blender addon in a private Xvfb display. This makes the upstream live-scene tool set available alongside the workspace-scoped `local-blender` tools. The complete source, including its asset and optional paid-provider integrations, is present and available; provider tools still require their documented network access and any required user API credentials. `DISABLE_TELEMETRY=true` and `BLENDERMCP_NO_UPDATE_CHECK=1` disable telemetry and addon update checks in the OpenHands-launched instance. The adapter, isolated-render MCP, and launcher are local project changes; the upstream tree itself is not patched.
+OpenHands runs one workspace-scoped `local-blender` MCP. It launches the pinned Blender binary on demand for isolated workspace edits, inspection, and rendering, and returns rendered PNG pixels to the agent for review. The upstream source remains vendored for license compliance and the adapted scene-summary utilities, but the upstream MCP server and persistent addon launcher are not installed or registered in OpenHands.
 
 ## Context7 MCP
 
@@ -50,7 +44,7 @@ files.
 
 The complete upstream source tree from [CoplayDev/unity-mcp](https://github.com/CoplayDev/unity-mcp), release `v10.3.0`, commit `aa5fc638d623f56178d50329d9ad8c541a57fe66`, is vendored unmodified in `third_party/unity-mcp/upstream/` under the MIT license. It includes the Unity Editor package, Python MCP server, upstream skill, documentation, and license files.
 
-The `unity-mcp` Compose service builds the vendored Python server and exposes its HTTP MCP endpoint to OpenHands over the local Compose network. The `unity-mcp-proxy` publishes HTTP and WebSocket traffic only on host loopback port 18100. The upstream Unity skill is copied into `config/openhands-skills/unity-mcp-orchestrator/` for OpenHands' read-only skill mount. `DISABLE_TELEMETRY=1`, `UNITY_MCP_DISABLE_TELEMETRY=1`, and `MCP_DISABLE_TELEMETRY=1` disable upstream telemetry.
+The `unity-mcp` Compose service builds the vendored Python server and exposes its HTTP MCP endpoint to OpenHands over the local Compose network. The `unity-mcp-proxy` publishes HTTP and WebSocket traffic only on host loopback port 18100. The upstream Unity skill is copied into `config/openhands-skills/unity-mcp-orchestrator/` for OpenHands' read-only skill mount; its adapter-specific resource guidance is documented in that copy's `LOCAL_CHANGES.md`. `DISABLE_TELEMETRY=1`, `UNITY_MCP_DISABLE_TELEMETRY=1`, and `MCP_DISABLE_TELEMETRY=1` disable upstream telemetry.
 
 ## MLflow MCP
 

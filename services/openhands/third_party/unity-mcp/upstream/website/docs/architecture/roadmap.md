@@ -1,9 +1,3 @@
----
-noteId: "03c05a93f1ad11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # Unity MCP Feature Roadmap 2026
 
 ## Research Summary

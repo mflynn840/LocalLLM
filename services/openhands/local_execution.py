@@ -14,17 +14,61 @@ from openhands.sdk.tool.defaults import resolve_tool_specs
 from .skill_selection import rank_skills, select_mcp_servers
 
 logger = logging.getLogger(__name__)
+_LOCAL_SUB_AGENTS_REGISTERED = False
+
+
+def register_local_sub_agents():
+    """Register trusted, user-level sub-agent definitions once per process.
+
+    Project-level definitions are deliberately excluded because their prompts
+    are untrusted and the SDK registry is process-global.
+    """
+    global _LOCAL_SUB_AGENTS_REGISTERED
+    if _LOCAL_SUB_AGENTS_REGISTERED:
+        return
+
+    from openhands.sdk.subagent import (
+        agent_definition_to_factory,
+        load_agents_from_dir,
+        register_agent_if_absent,
+    )
+
+    agents_dir = Path.home() / ".agents" / "agents"
+    for definition in load_agents_from_dir(agents_dir):
+        registered = register_agent_if_absent(
+            name=definition.name,
+            factory_func=agent_definition_to_factory(definition),
+            description=definition,
+        )
+        if not registered:
+            raise RuntimeError(
+                f"Sub-agent name {definition.name!r} in {agents_dir} clashes with an "
+                "already registered agent; rename it."
+            )
+    _LOCAL_SUB_AGENTS_REGISTERED = True
 
 VISUAL_VERIFICATION_GUIDANCE = """<visual-verification>
-For every task that creates or edits CAD/3D models, create a PNG render of the current result and inspect its pixels before reporting completion. For workspace `.blend` files use `local-blender.look` with `mode="angles"` or `mode="camera"`; for the upstream live Blender scene use `upstream-blender.look`. Both return actual image pixels to vision. Use `get_scene_info` for concise workspace scene facts and `inspect_blend` for detailed structure. Blender saves normalize group access for the shared project workspace. Do not copy a file just because it is owned by UID 10001; check its actual mode, group, and the full tool error first. If a write fails, verify the exact path and access before choosing a copy or workaround. For other workspace images use the built-in `file_editor` tool with `command="view"` or the `local-file-edit` MCP `view_image`; these tools deliver image content, while shell listings/descriptions do not. Do not try to open workspace renders with a browser `file://` URL. Check shape, proportions, orientation, openings, hollowed-out areas, and visibly broken geometry; refine the model and render/view it again when the image reveals a problem. For UI design or UI changes, run the application or preview and capture screenshots at relevant viewport sizes and important states. Inspect Playwright screenshot results directly when they include image content; if saved as workspace files, use `file_editor` with `command="view"` or MCP `view_image`. Check visual mismatch, clipping, responsiveness, and interaction issues, then iterate on what you find. For other tasks, capture and inspect screenshots or rendered output whenever seeing the result would materially help improve or verify it. Do not claim visual verification unless image content was delivered to the model and actually inspected. If rendering or image viewing is unavailable, explain the blocker and perform the closest available visual check.
-For multi-part 3MF export, export each part as STL or OBJ, call `local-3mf-maker.create_3mf_from_meshes` with a structured array of named parts, material colors, millimeter scales, and transforms, then run `validate_3mf` and `inspect_3mf`; the resource-ID repair tool preserves source parts when an existing package has an unambiguous collision. Review the returned render before exporting again when it reveals a problem.
+When a task produces a visible artifact, inspect its render or screenshot before completion when an image tool is available. State any verification blocker plainly.
 </visual-verification>"""
 
-BLENDER_MCP_GUIDANCE = """<blender-mcp-workflow>
-Use one valid JSON object matching each tool schema. If a tool call fails JSON validation, no action ran; correct the arguments and retry once. Do not blame file transfer unless you have read the saved file and verified that it is corrupt.
+UI_VERIFICATION_GUIDANCE = """<ui-verification>
+For UI changes, run the app or preview, capture relevant viewport sizes and states, inspect the screenshot pixels, then fix visible clipping, responsiveness, or interaction issues before reporting completion.
+</ui-verification>"""
 
-For workspace `.blend` files, use `local-blender`. Pass short, focused Python directly in `script`; for substantial or multiline scripts, create a UTF-8 `.py` inside the project workspace with a file tool, read it back, syntax-check it with `python3 -m py_compile`, then pass its workspace-relative path as `script_path` to `local-blender.run_blender_script`. The path form keeps long source out of model-generated JSON arguments. Use `local-blender.get_scene_info` or `inspect_blend` for structure and `look` or `render_blend` for actual image pixels. For the upstream live Blender scene, use `upstream-blender.execute_blender_script` the same way for longer scripts; use `execute_blender_code` only for short snippets. Use upstream `look` for that live scene. Keep changes incremental and inspect renders between geometry passes. Do not use shell heredocs or Blender CLI to bypass the MCPs. If a call fails, inspect the exact error, the saved file, and the path before retrying.
+CAPABILITY_DISCOVERY_GUIDANCE = """<capability-discovery>
+If a later turn needs a capability that is not currently available, use lazy-tools search_tools, inspect the exact returned proxy_tool_name when needed, then invoke_proxy_tool with that name and its upstream arguments. Explain when the catalog cannot provide it.
+</capability-discovery>"""
+
+BLENDER_MCP_GUIDANCE = """<blender-mcp-workflow>
+Use the single `local-blender` MCP for Blender work. `run_blender_script` requires Blender Python source directly in its `script` argument; it does not accept a script path. Each call starts a fresh background Blender process; it does not retain the previous call's open scene. For the first call, omit `blend_file`, create the scene, and save it with `bpy.ops.wm.save_as_mainfile`. For every later edit or render-script call, pass the existing `.blend` path in `blend_file` (or `path`) so Blender reopens that scene; omitting it starts from Blender's default scene and discards unsaved prior state. Include `import bpy` at the start of every script. Paths passed to Blender MCP tools must be relative to the mounted `/projects` workspace (for example `porsche911/porsche_911.blend`), or begin with `/projects/`; never pass a WSL host path such as `/home/michael/...` to these tools. Use workspace paths for image references too. Keep each tool call small and focused, split longer edits into several direct calls, and do not author modeling scripts through terminal, shell heredocs, or Blender CLI. Inspect each supplied reference image once; reread only to answer a specific comparison question. Save a valid `.blend` blockout early. Use `get_scene_info` or `inspect_blend` to inspect geometry and `look` or `render_blend` to return real image pixels. In `look(mode="angles")`, use supported views `front`, `back`, `left`, `right`, `top`, `three_quarter`, `front-right`, `front-left`, `rear-right`, and `rear-left`. Inspect pixels, compare silhouette, proportions, details, materials, lighting, and camera framing to the references, then refine and render again. Keep one Blender MCP selected; do not start or switch to another Blender server. If a call fails, read its exact error, fix the argument or code, and continue from the last saved scene. Do not stop until every item in the task checklist is complete, the saved file reopens, and final PNG renders have been inspected.
 </blender-mcp-workflow>"""
+
+BLENDER_MCP_GUIDANCE += (
+    " For reference image pixels, use `look(mode=\"image\", image_path=workspace_image)` without a scene `path`. "
+    "For scene angles, use `look(path=saved_blend, mode=\"angles\", views=[...])`; do not mix `image_path` "
+    "with scene-angle arguments. `output_prefix` must be a filename only, with no directory separators. "
+    "`look` and `render_blend` accept `timeout_seconds` between 1 and 7200."
+)
 
 
 def _replace_visual_guidance(suffix):
@@ -68,7 +112,10 @@ def _select_task_skills(context, request):
                   for skill in bundled]
     query = _initial_message_text(request)
     selected_names = set(rank_skills(candidates, query, limit=4))
-    if not re.search(r"\b(unity|unity3d|unityeditor|gameobject)\b", query, re.I):
+    is_game_dev_profile = "<game-development-studio-workflow>" in (context.system_message_suffix or "")
+    if is_game_dev_profile:
+        selected_names.add("unity-mcp-orchestrator")
+    if not is_game_dev_profile and not re.search(r"\b(unity|unity3d|unityeditor|gameobject)\b", query, re.I):
         selected_names.discard("unity-mcp-orchestrator")
     if not re.search(r"\b(orca|orcaslicer|slicer|slice|printer|printing|gcode|filament)\b", query, re.I):
         selected_names.discard("orcaslicer-mcp")
@@ -95,20 +142,45 @@ def apply_llm_limits(source, request):
         context = context.model_copy(update={
             "system_message_suffix": updated_suffix,
         })
+    query = _initial_message_text(request)
     context, selected_skills = _select_task_skills(context, request)
     request_tags = dict(request.tags or {})
     is_3d_design_profile = "<3d-design-studio-workflow>" in (context.system_message_suffix or "")
+    is_game_dev_profile = "<game-development-studio-workflow>" in (context.system_message_suffix or "")
     if is_3d_design_profile:
         request_tags["cadtools"] = "1"
+    if is_game_dev_profile:
+        request_tags["gamedevtools"] = "1"
     selected_mcp = select_mcp_servers(
-        settings.mcp_config, _initial_message_text(request), selected_skills, request_tags,
+        settings.mcp_config, query, selected_skills, request_tags,
     )
-    if "local-blender" in selected_mcp:
+    suffix = context.system_message_suffix or ""
+    if "lazy-tools" in selected_mcp and "<capability-discovery>" not in suffix:
+        context = context.model_copy(update={
+            "system_message_suffix": "\n\n".join((suffix, CAPABILITY_DISCOVERY_GUIDANCE)).strip(),
+        })
         suffix = context.system_message_suffix or ""
+    if "npm-playwright-mcp" in selected_mcp and "<ui-verification>" not in suffix:
+        context = context.model_copy(update={
+            "system_message_suffix": "\n\n".join((suffix, UI_VERIFICATION_GUIDANCE)).strip(),
+        })
+        suffix = context.system_message_suffix or ""
+    if "local-blender" in selected_mcp:
         if "<blender-mcp-workflow>" not in suffix:
             context = context.model_copy(update={
                 "system_message_suffix": "\n\n".join((suffix, BLENDER_MCP_GUIDANCE)).strip(),
             })
+            suffix = context.system_message_suffix or ""
+    if re.search(r"\b(orca|orcaslicer|slicer|slice|printer|printing|gcode|filament)\b", query, re.I):
+        orca = settings.mcp_config.get("local-orcaslicer")
+        orca_enabled = orca.get("enabled", True) if isinstance(orca, dict) else getattr(orca, "enabled", True)
+        if orca is not None and not orca_enabled:
+            suffix = context.system_message_suffix or ""
+            suffix += (
+                "\n<orcaslicer-disabled>\nOrcaSlicer is disabled until ORCA_API_URL and "
+                "ORCA_API_TOKEN are configured for a running Remote API instance.\n</orcaslicer-disabled>"
+            )
+            context = context.model_copy(update={"system_message_suffix": suffix})
     logger.info("OpenHands task capabilities selected", extra={
         "selected_skills": selected_skills,
         "selected_mcp_servers": sorted(selected_mcp),
@@ -177,6 +249,7 @@ def apply_terminal_mode(source, request):
         }}) if tool.name in {"terminal", "TerminalTool"} else tool
         for tool in tools
     ]
+    tools = [tool for tool in tools if tool.name not in {"task_tool_set", "TaskToolSet"}]
     context = settings.agent_context or AgentContext()
     suffix = (context.system_message_suffix or "") + (
         "\n<local-openhands-tools>\n"
@@ -208,6 +281,7 @@ def apply_terminal_mode(source, request):
         "continue. For multi-step work, keep a checklist and verify each deliverable "
         "with the requested commands before reporting completion. Check installed "
         "library APIs or local documentation instead of guessing names or constants.\n"
+        "Sub-agents are unavailable in My PC (WSL) mode because they would run in the container instead of on the host.\n"
         "</local-openhands-tools>"
     )
     return replace(source, settings=settings.model_copy(update={
@@ -233,6 +307,8 @@ def apply_ssh_route(source, request):
 
     tools = [
         tool for tool in resolve_tool_specs(settings.tools)
+        # task_tool_set is intentionally dropped: child agents cannot inherit
+        # this host-routed SSH execution contract safely.
         if tool.name in {"task_tracker", "TaskTrackerTool"}
     ]
     context = settings.agent_context or AgentContext()
@@ -344,6 +420,7 @@ def apply_model_selection(source, request):
 
 
 def apply_launch_overrides(source, request):
+    register_local_sub_agents()
     source = apply_llm_limits(source, request)
     source = apply_model_selection(source, request)
     source = apply_terminal_mode(source, request)

@@ -1,6 +1,4 @@
 ---
-noteId: "03c4a053f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "find_gameobjects"
 sidebar_label: "find_gameobjects"
 description: "Search for GameObjects in the scene by name, tag, layer, component type, or path."

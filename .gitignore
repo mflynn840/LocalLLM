@@ -35,6 +35,8 @@ env.bak/
 venv.bak/
 __pypackages__/
 .python-version
+# Vendored interpreter pins are part of the committed upstream snapshots.
+!services/openhands/third_party/**/.python-version
 .pdm-python
 .pdm-build/
 Pipfile.lock
@@ -115,6 +117,8 @@ test-results/
 *.db-*
 *.tmp
 *.temp
+/result.json
+/.openhands-*/
 
 # Editors and operating systems
 .DS_Store

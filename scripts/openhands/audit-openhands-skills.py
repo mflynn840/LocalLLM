@@ -11,23 +11,17 @@ BUNDLE = ROOT / "config/openhands-skills"
 REGISTRY = ROOT / "config/openhands-skill-registry.json"
 
 TOOL_INTEGRATED = {
-    "repository-exploration", "dependency-analysis", "static-analysis", "systematic-debugging",
-    "computer-vision", "dataset-validation", "model-evaluation", "benchmark-design",
-    "performance-optimization", "robotics-perception", "state-estimation", "signal-processing",
-    "frontend-visual-testing", "mlflow", "docker-engineering", "jetson-development",
-    "wsl-development", "github-workflows", "database-migrations", "sql-engineering",
+    "repository-exploration", "systematic-debugging", "model-evaluation", "benchmark-design",
+    "mlflow", "docker-engineering", "jetson-development", "unity-mcp-orchestrator",
+    "orcaslicer-mcp", "blender-mcp", "llm-agent-development",
 }
 EXECUTABLE = {
-    "benchmark-design", "dataset-validation", "model-evaluation", "computer-vision",
-    "robotics-perception", "signal-processing", "repository-exploration", "dependency-analysis",
-    "static-analysis", "systematic-debugging", "performance-optimization",
+    "benchmark-design", "model-evaluation", "repository-exploration",
+    "systematic-debugging", "llm-agent-development",
 }
 REFERENCE = {
-    "python-engineering", "python-asyncio", "python-packaging", "python-uv", "cpp-engineering",
-    "c-engineering", "cmake", "cuda-programming", "rocm-programming", "rust-engineering",
-    "tensorflow-engineering", "pytorch-engineering", "sklearn-engineering", "onnx-deployment",
-    "tensorrt-deployment", "hydra", "dvc", "ray-tune", "mlflow", "latex", "powershell",
-    "i2c-spi-gpio", "ros2-development", "sql-engineering", "javascript-typescript", "nodejs-development",
+    "python-engineering", "python-uv", "pytest", "cpp-engineering", "cmake",
+    "cuda-programming", "gpu-engineering", "powershell", "shell-scripting",
 }
 
 
@@ -38,7 +32,12 @@ def description(text: str) -> str:
     match = re.search(r"(?ms)^description:\s*(.+?)(?=\n[^ ]|\Z)", frontmatter)
     if not match:
         raise ValueError("missing description metadata")
-    return " ".join(line.strip() for line in match.group(1).splitlines())
+    result = " ".join(line.strip() for line in match.group(1).splitlines()).strip().strip('"')
+    if len(result.split()) > 25:
+        raise ValueError("description must be at most 25 words")
+    if not result.lower().startswith("use when "):
+        raise ValueError('description must start with "Use when"')
+    return result
 
 
 def classify(name: str, content: str) -> str:
@@ -72,9 +71,8 @@ def build() -> dict:
             "activation": desc,
             "resources": resources,
             "quality_checks": {
-                "workflow_section": "## workflow" in normalized,
-                "verification_section": "verification" in normalized,
-                "failure_modes_section": "failure modes" in normalized,
+                "trigger_description": len(desc.split()) <= 25 and desc.lower().startswith("use when "),
+                "skill_specific_guidance": len(normalized.split()) >= 25,
                 "supporting_resources_referenced": bool(resources) and any(Path(p).stem in content for p in resources),
             },
         })
@@ -95,12 +93,12 @@ def main() -> int:
     if args.write:
         REGISTRY.write_text(json.dumps(registry, indent=2) + "\n", encoding="utf-8")
     incomplete = sum(not all(row["quality_checks"][key] for key in
-                             ("workflow_section", "verification_section", "failure_modes_section"))
+                             ("trigger_description", "skill_specific_guidance"))
                      for row in registry["skills"])
     resource_unlinked = sum(bool(row["resources"]) and not row["quality_checks"]["supporting_resources_referenced"]
                             for row in registry["skills"])
     print(json.dumps({"skill_count": registry["skill_count"], "classification": counts,
-                      "missing_workflow_or_quality_sections": incomplete,
+                      "skills_missing_trigger_or_specific_guidance": incomplete,
                       "resource_packages_with_missing_links": resource_unlinked,
                       "registry": str(REGISTRY) if args.write else None}, indent=2))
     return 0

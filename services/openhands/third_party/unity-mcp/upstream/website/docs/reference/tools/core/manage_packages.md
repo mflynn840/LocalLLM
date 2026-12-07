@@ -1,6 +1,4 @@
 ---
-noteId: "03c4ee73f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "manage_packages"
 sidebar_label: "manage_packages"
 description: "Manage Unity packages: query, install, remove, embed, and configure registries."

@@ -1,6 +1,4 @@
 ---
-noteId: "03c45233f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "generate_audio"
 sidebar_label: "generate_audio"
 description: "Generate audio (sound effects and background music) with fal.ai models and import them as AudioClips into the Unity project."

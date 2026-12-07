@@ -145,7 +145,6 @@ replacements = {
     "SEARXNG_SECRET": ("generate-with-install", secrets.token_urlsafe(32)),
     "WEB_LOADER_API_KEY": ("generate-with-install", secrets.token_urlsafe(32)),
     "OPENHANDS_WORKSPACE_GID": ("1000", str(os.getgid())),
-    "OPENHANDS_UID": ("10001", "10001"),
     "OPENHANDS_SANDBOX_LEVEL": ("full-control", "full-control"),
     "OPENHANDS_ALLOW_COMMANDS": ("true", "true"),
     "OPENHANDS_READ_ONLY_ROOT": ("false", "false"),

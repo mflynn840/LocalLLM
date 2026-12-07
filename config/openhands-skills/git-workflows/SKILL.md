@@ -1,6 +1,6 @@
 ---
 name: git-workflows
-description: Use for git workflows; Inspect status including staged changes.
+description: Use when inspecting repository state or history; preserves staged, unstaged, ignored, and untracked user work.
 ---
 
 Inspect `git status --short`, the current branch and the relevant diff before making changes. Distinguish staged, unstaged, untracked and ignored files, and preserve pre-existing user work. Check the repository root and any submodules or worktrees before assuming a path is isolated.
@@ -11,13 +11,3 @@ Stage explicit paths or hunks, inspect `git diff --cached`, and verify that only
 
 When checks are in scope, review the final diff and run project checks appropriate to the change. Report commit or worktree identifiers only if actually created.
 
-## Workflow
-
-1. Reproduce the requested behavior and record the project’s language version, entry point, caller, and nearest tests.
-2. Read local conventions and trace data, errors, and resource ownership across the boundary being changed. Keep the patch limited to the intended contract.
-3. Add a focused regression test for the reported case and one adjacent boundary. Use the project’s existing formatter, analyzer, and build command.
-4. Inspect the complete diff for unintended files, compatibility changes, unsafe defaults, and documentation drift.
-
-## Verification and failure modes
-
-Run the narrow test first, then affected integration checks. Report commands and exit codes. Watch for stale generated code, untested callers, version-specific APIs, and a test that passes without asserting the requested behavior.

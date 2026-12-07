@@ -1,6 +1,4 @@
 ---
-noteId: "03c05a90f1ad11f1945c0fdb2f7dd66f"
-tags: []
 id: "project-roadmap"
 slug: "/architecture/project-roadmap"
 title: "Project Roadmap"

@@ -120,6 +120,18 @@ def main():
         tools.extend(Tool(name=t.name) for t in (ApplyPatchTool, GlobTool, GrepTool))
     if args.delegation:
         register_builtins_agents(enable_browser=args.browser)
+        from openhands.sdk.subagent import (
+            agent_definition_to_factory,
+            load_agents_from_dir,
+            register_agent_if_absent,
+        )
+
+        for definition in load_agents_from_dir(ROOT / "config" / "openhands-agents"):
+            register_agent_if_absent(
+                name=definition.name,
+                factory_func=agent_definition_to_factory(definition),
+                description=definition,
+            )
     # Fixed prompt/schema overhead can already exceed 80% of an 8K input
     # budget. Condensing that fixed prefix cannot make it smaller.
     fraction = .95 if args.context_size < 16384 else .8

@@ -1,6 +1,4 @@
 ---
-noteId: "03c53c92f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "set_active_instance"
 sidebar_label: "set_active_instance"
 description: "Set the active Unity instance for this client/session."

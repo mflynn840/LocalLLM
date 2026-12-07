@@ -1,6 +1,4 @@
 ---
-noteId: "03c51584f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "manage_script_capabilities"
 sidebar_label: "manage_script_capabilities"
 description: "Get manage_script capabilities (supported ops, limits, and guards)."

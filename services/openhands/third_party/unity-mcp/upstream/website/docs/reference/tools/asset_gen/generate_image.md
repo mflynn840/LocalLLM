@@ -1,6 +1,4 @@
 ---
-noteId: "03c45234f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "generate_image"
 sidebar_label: "generate_image"
 description: "Generate 2D images with AI providers (fal.ai, OpenRouter) and import them as textures/sprites into the Unity project."

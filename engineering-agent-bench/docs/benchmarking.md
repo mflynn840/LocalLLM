@@ -79,7 +79,9 @@ backend: openai
 model: your-server-model-name
 endpoint: http://127.0.0.1:8000/v1
 api_key_env: LOCAL_MODEL_API_KEY
-context_window: 32768
+context_window_tokens: 32768
+context_window_bytes: 131072
+output_reserve_bytes: 16384
 max_tokens: 4096
 timeout_seconds: 120
 ```
@@ -88,6 +90,12 @@ Omit `api_key_env` for a server that does not require a key. The key stays in
 the named environment variable and is not passed to the task container. The
 server must support OpenAI-style tool calls and return prompt and completion
 token usage.
+
+The harness keeps model capability (`context_window_tokens`) separate from its
+serialized request budgets. Compaction and cumulative input limits count UTF-8
+bytes from messages plus enabled tool schemas; `context_window_bytes` is the
+request ceiling and `output_reserve_bytes` is held back for generated output.
+Reported prompt and completion usage remains in server-reported tokens.
 
 Validate the configuration. Add `--connect` to also request the server's
 `/models` endpoint:
@@ -259,7 +267,7 @@ profile:
   max_generated_tokens: 60000
   max_wall_time_seconds: 600
   max_tool_calls: 1000
-  max_input_tokens: 600000
+  max_input_bytes: 3000000
   max_inference_requests: 1000
 ```
 

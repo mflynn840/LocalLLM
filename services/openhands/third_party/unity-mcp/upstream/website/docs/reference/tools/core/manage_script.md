@@ -1,6 +1,4 @@
 ---
-noteId: "03c51582f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "manage_script"
 sidebar_label: "manage_script"
 description: "Compatibility router for legacy script operations."

@@ -19,6 +19,8 @@ const activeModelQuant = process.env.MODEL_QUEUE_BACKEND_QUANT || "";
 const defaultContext = modelContextSteps(defaultAlias).includes(preferredContext)
   ? preferredContext
   : modelContextSteps(defaultAlias)[0];
+const maxDownloadRequestBytes = 1024;
+const downloadBodyTimeoutMs = 10_000;
 
 function modelDownloadsSupported() {
   const configuredDownloadsSupported = process.env.OPENHANDS_MODEL_DOWNLOADS_SUPPORTED;
@@ -43,6 +45,57 @@ function sendJson(res, status, payload) {
 function authorized(req) {
   if (!sessionKey) return false;
   return req.headers["x-session-api-key"] === sessionKey;
+}
+
+function readDownloadBody(req) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let byteCount = 0;
+    const chunks = [];
+    const timer = setTimeout(() => fail(408, "Model download request body timed out."), downloadBodyTimeoutMs);
+    timer.unref?.();
+
+    function cleanup() {
+      clearTimeout(timer);
+      req.removeListener("data", onData);
+      req.removeListener("end", onEnd);
+      req.removeListener("aborted", onAborted);
+      req.removeListener("error", onError);
+    }
+    function fail(statusCode, message) {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      req.pause();
+      reject(Object.assign(new Error(message), { statusCode }));
+    }
+    function onData(chunk) {
+      byteCount += chunk.length;
+      if (byteCount > maxDownloadRequestBytes) {
+        fail(413, `Model download request body exceeds ${maxDownloadRequestBytes} bytes.`);
+        return;
+      }
+      chunks.push(chunk);
+    }
+    function onEnd() {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(Buffer.concat(chunks).toString("utf8"));
+    }
+    function onAborted() { fail(400, "Model download request body was interrupted."); }
+    function onError() { fail(400, "Could not read model download request body."); }
+
+    const declared = Number(req.headers["content-length"] || 0);
+    if (Number.isFinite(declared) && declared > maxDownloadRequestBytes) {
+      fail(413, `Model download request body exceeds ${maxDownloadRequestBytes} bytes.`);
+      return;
+    }
+    req.on("data", onData);
+    req.once("end", onEnd);
+    req.once("aborted", onAborted);
+    req.once("error", onError);
+  });
 }
 
 function jsonRequestAt(baseUrl, path, method = "GET", payload = undefined, apiKey = "") {
@@ -210,10 +263,9 @@ export function handleModelManager(req, res, path) {
     return true;
   }
   if (req.method === "POST" && path === "/local-models/download") {
-    let body = "";
-    req.on("data", (chunk) => { body += chunk; });
-    req.on("end", async () => {
+    void (async () => {
       try {
+        const body = await readDownloadBody(req);
         if (!modelDownloadsSupported()) {
           sendJson(res, 409, { detail: "The active backend does not support downloads from this selector. Use setup.sh or start.sh to install and activate a supported model." });
           return;
@@ -243,9 +295,16 @@ export function handleModelManager(req, res, path) {
         }
         sendJson(res, result.status, result.data);
       } catch (error) {
+        if (res.headersSent) return;
+        if (error.statusCode === 408 || error.statusCode === 413 || error.statusCode === 400) {
+          res.setHeader("Connection", "close");
+          sendJson(res, error.statusCode, { detail: error.message });
+          res.once("finish", () => req.destroy());
+          return;
+        }
         sendJson(res, 502, { detail: `Could not start model download: ${error.message}` });
       }
-    });
+    })();
     return true;
   }
   if (req.method === "GET" && path === "/local-models/properties") {

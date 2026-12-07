@@ -91,7 +91,7 @@ class Task(BaseModel):
     max_tool_calls: int = Field(default=100, gt=0)
     max_repeated_actions: int = Field(default=5, gt=0)
     max_inference_requests: int = Field(default=1000, gt=0)
-    max_input_tokens: int = Field(default=1000000, gt=0)
+    max_input_bytes: int = Field(default=1000000, gt=0)
     max_command_seconds: int = Field(default=30, gt=0)
     max_concurrent_processes: int = Field(default=4, gt=0)
     max_disk_bytes: int = Field(default=1073741824, gt=0)
@@ -123,7 +123,7 @@ class Task(BaseModel):
     evaluator: str | None = None
     evaluator_config: dict[str, Any] = Field(default_factory=dict)
     scoring_rubric: dict[str, RubricCriterion] = Field(default_factory=dict)
-    context_window: int | None = Field(default=None, gt=0)
+    context_window_bytes: int | None = Field(default=None, gt=0)
     long_running_process_policy: Literal["terminate_before_evaluation"] = (
         "terminate_before_evaluation"
     )
@@ -160,7 +160,9 @@ class Model(BaseModel):
     endpoint: str | None = None
     model: str = "fake"
     api_key_env: str | None = None
-    context_window: int = Field(default=8192, gt=0)
+    context_window_tokens: int = Field(default=8192, gt=0)
+    context_window_bytes: int = Field(default=32768, gt=0)
+    output_reserve_bytes: int = Field(default=4096, ge=0)
     max_tokens: int = Field(default=1024, gt=0)
     timeout_seconds: float = Field(default=60, gt=0)
     max_retries: int = Field(default=0, ge=0, le=5)
@@ -182,8 +184,10 @@ def validate_model(model: Model) -> list[str]:
     from urllib.parse import urlsplit
 
     errors = []
-    if model.max_tokens > model.context_window:
+    if model.max_tokens > model.context_window_tokens:
         errors.append("maximum output exceeds context window")
+    if model.output_reserve_bytes >= model.context_window_bytes:
+        errors.append("output byte reserve must be smaller than the context byte ceiling")
     if model.backend == "openai":
         if not model.endpoint:
             errors.append("OpenAI-compatible endpoint is required")
@@ -225,7 +229,7 @@ def discover() -> dict[str, Task]:
     return tasks
 
 
-def validate(task: Task) -> list[str]:
+def validate(task: Task, *, check_environment: bool = False) -> list[str]:
     errors = []
     if not task.ready:
         errors.append("task is a draft: starter and independent evaluator are not ready")
@@ -281,7 +285,7 @@ def validate(task: Task) -> list[str]:
                 errors.append(f"missing asset: {asset}")
         except ValueError:
             errors.append(f"invalid asset path: {asset}")
-    if task.execution_backend == "docker":
+    if task.execution_backend == "docker" and check_environment:
         try:
             cpu_info = subprocess.run(
                 ["docker", "info", "--format", "{{.NCPU}}"],

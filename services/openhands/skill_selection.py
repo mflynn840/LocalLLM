@@ -59,6 +59,9 @@ def select_mcp_servers(config: dict, query: str, skill_names: Iterable[str], tag
     terms = _terms(query)
     skills = set(skill_names)
     selected = set(CORE_MCP_SERVERS)
+    # Keep the three-tool discovery facade available for capabilities first
+    # requested on later turns; the upstream MCP catalog remains unloaded.
+    selected.add("lazy-tools")
     docs_query = ((terms & {"documentation", "docs", "reference"} and terms & {"library", "package", "api"})
                   or (terms & {"latest", "current", "up-to-date"} and terms & {"library", "package", "framework"}))
     if terms & {"remember", "memory", "recall", "checkpoint", "resume"} or tags.get("usememory") == "1":
@@ -119,6 +122,8 @@ def select_mcp_servers(config: dict, query: str, skill_names: Iterable[str], tag
     if (terms & {"unity", "unity3d", "unityeditor", "gameobject"}
             or tags.get("unitymcp") == "1"):
         selected.update(("unity-mcp", "unity-mcp-resources"))
+    if tags.get("gamedevtools") == "1":
+        selected.update(("unity-mcp", "unity-mcp-resources", "local-blender"))
     cad_keywords = {"blender", "3mf", "stl", "mesh", "meshes", "cad", "gcode", "slicer", "orca",
                     "orcaslicer", "filament", "printer", "print", "sculpt", "geometry", "mechanical",
                     "porsche", "porche", "vehicle", "automotive", "car", "cars"}
@@ -127,6 +132,8 @@ def select_mcp_servers(config: dict, query: str, skill_names: Iterable[str], tag
             or tags.get("cadtools") == "1"
             or skills & {"3d-modeling", "cad-design", "mechanical-cad", "blender-modeling"}):
         selected.update(CAD_MCP_SERVERS)
+    if "blender-mcp" in skills:
+        selected.add("local-blender")
     if (terms & {"orca", "orcaslicer", "slicer", "slice", "printer", "printing", "gcode", "filament"}
             or tags.get("orcamcp") == "1"):
         selected.update(ORCASLICER_MCP_SERVERS)

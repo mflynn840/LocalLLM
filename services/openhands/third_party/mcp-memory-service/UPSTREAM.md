@@ -1,9 +1,3 @@
----
-noteId: "b3e8ba50f1be11f1a8dbef37b03ca7dd"
-tags: []
-
----
-
 # Upstream source
 
 `upstream/` contains the runtime package and its build metadata from

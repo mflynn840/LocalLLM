@@ -1,6 +1,4 @@
 ---
-noteId: "03c4c765f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "manage_editor"
 sidebar_label: "manage_editor"
 description: "Controls and queries the Unity editor's state and settings."

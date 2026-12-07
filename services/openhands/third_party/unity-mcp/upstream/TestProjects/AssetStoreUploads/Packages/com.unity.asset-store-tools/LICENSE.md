@@ -1,9 +1,3 @@
----
-noteId: "03968b70f1ad11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 Asset Store Tools v2 copyright © 2025 Unity Technologies
 
 Source code of the package is licensed under the Unity Companion License (see https://unity.com/legal/licenses/unity-companion-license); otherwise licensed under the Unity Package Distribution License (see https://unity.com/legal/licenses/unity-package-distribution-license )

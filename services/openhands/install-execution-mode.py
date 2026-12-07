@@ -6,6 +6,7 @@ import shutil
 from launch_patches import (
     patch_condenser_context_switch,
     patch_entrypoint,
+    patch_event_service_mcp_lifecycle,
     patch_launch_source,
 )
 
@@ -19,10 +20,15 @@ def main():
     launch.write_text(patch_launch_source(launch.read_text()))
     local_conversation = SITE / "sdk/conversation/impl/local_conversation.py"
     local_conversation.write_text(patch_condenser_context_switch(local_conversation.read_text()))
+    event_service = SITE / "agent_server/event_service.py"
+    event_service.write_text(
+        patch_event_service_mcp_lifecycle(event_service.read_text())
+    )
     entrypoint = APP / "entrypoint.sh"
     entrypoint.write_text(patch_entrypoint(entrypoint.read_text()))
     shutil.copy2(HERE / "local_execution.py", SITE / "agent_server/local_execution.py")
     shutil.copy2(HERE / "skill_selection.py", SITE / "agent_server/skill_selection.py")
+    shutil.copy2(HERE / "mcp_lifecycle.py", SITE / "agent_server/mcp_lifecycle.py")
 
     # LiteLLM does not recognize our locally named Qwen4 Heretic route as a
     # vision model. Add it to OpenHands' SDK-owned capability table so older

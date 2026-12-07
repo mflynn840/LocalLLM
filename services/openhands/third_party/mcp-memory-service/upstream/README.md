@@ -1,9 +1,3 @@
----
-noteId: "a2b77b90f1be11f1a8dbef37b03ca7dd"
-tags: []
-
----
-
 # mcp-memory-service
 
 ## Persistent Shared Memory for AI Agent Pipelines

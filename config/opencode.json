@@ -15,7 +15,7 @@
       "env": ["LITELLM_MASTER_KEY"],
       "package": "@opencode/ai/providers/openai-compatible",
       "settings": {
-        "baseURL": "http://127.0.0.1:4000/v1"
+        "baseURL": "http://localhost:4001/v1"
       },
       "models": {
         "local-model": {

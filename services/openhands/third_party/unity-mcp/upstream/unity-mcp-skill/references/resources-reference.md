@@ -1,9 +1,3 @@
----
-noteId: "03c03381f1ad11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # Unity-MCP Resources Reference
 
 Resources provide read-only access to Unity state. Use resources to inspect before using tools to modify.

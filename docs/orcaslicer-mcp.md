@@ -1,9 +1,3 @@
----
-noteId: "ab14ba40f1ab11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # OrcaSlicer MCP in OpenHands
 
 OpenHands runs the vendored OrcaSlicer MCP as `local-orcaslicer`. It controls a

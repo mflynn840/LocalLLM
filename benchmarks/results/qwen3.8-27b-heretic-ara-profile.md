@@ -1,9 +1,3 @@
----
-noteId: "f1aed6e0ed2b11f18cc4bf548aaf502a"
-tags: []
-
----
-
 # Qwen3.8-27B Heretic ARA Q4_K_M
 
 Measured on an RTX 5080 (16 GB VRAM) with one request slot. The profile sends one short prompt and one long generated-text prompt near the selected context limit. These are single-run results, so expect normal run-to-run variation.

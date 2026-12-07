@@ -28,7 +28,7 @@ class Profile(BaseModel):
     max_generated_tokens: int | None = Field(default=None, gt=0)
     max_wall_time_seconds: int | None = Field(default=None, gt=0)
     max_tool_calls: int | None = Field(default=None, gt=0)
-    max_input_tokens: int | None = Field(default=None, gt=0)
+    max_input_bytes: int | None = Field(default=None, gt=0)
     max_inference_requests: int | None = Field(default=None, gt=0)
 
 
@@ -83,7 +83,7 @@ def create(config_path: Path, output: Path) -> str:
         ):
             raise ValueError(f"model {model} does not declare seed support")
         if any(
-            length is not None and (length <= 0 or length > definition.context_window)
+            length is not None and (length <= 0 or length > definition.context_window_tokens)
             for length in config.context_lengths
         ):
             raise ValueError(f"requested context length is invalid for model {model}")
@@ -233,7 +233,7 @@ def _resume(experiment_id: str, output: Path) -> dict[str, Any]:
                     ("max_generated_tokens", "max_generated_tokens"),
                     ("max_wall_time_seconds", "timeout_seconds"),
                     ("max_tool_calls", "max_tool_calls"),
-                    ("max_input_tokens", "max_input_tokens"),
+                    ("max_input_bytes", "max_input_bytes"),
                     ("max_inference_requests", "max_inference_requests"),
                 ):
                     if profile.get(key) is not None:
@@ -244,7 +244,7 @@ def _resume(experiment_id: str, output: Path) -> dict[str, Any]:
                 if item.get("seed") is not None and model.backend == "openai":
                     model_updates["seed"] = item["seed"]
                 if item.get("context_length") is not None:
-                    model_updates["context_window"] = item["context_length"]
+                    model_updates["context_window_tokens"] = item["context_length"]
                 model = model.model_copy(update=model_updates)
 
                 def created(run_id: str) -> None:

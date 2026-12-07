@@ -1,9 +1,3 @@
----
-noteId: "99acb600e62411f19533cdc465806ccc"
-tags: []
-
----
-
 # Local OpenHands client
 
 This portable Compose app runs the OpenHands agent on the user's computer. It
@@ -25,6 +19,10 @@ The backend owner can hand out this `client/` folder or a zip of it. Docker
 Compose and network access to the backend are required. The backend must be
 running and the user's PC must be on the trusted LAN. Backend model access uses
 HTTP unless the owner adds TLS, so use it only on a trusted network.
+
+The OpenHands container mounts the four local delegation definitions from
+`client/config/openhands-agents/`. Update that copy when changing the backend
+definitions in `config/openhands-agents/`.
 
 To stop the client, run `docker compose --env-file .env -f compose.yaml down`.
 To change the personal API key, edit `.env` locally or remove it and rerun

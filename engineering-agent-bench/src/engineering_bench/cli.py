@@ -44,11 +44,16 @@ def list_tasks() -> None:
 
 
 @tasks.command("validate")
-def validate_task(task_id: str) -> None:
+def validate_task(
+    task_id: str,
+    check_environment: bool = typer.Option(
+        False, "--check-environment", help="Probe Docker, images, and declared runtime dependencies"
+    ),
+) -> None:
     task = discover().get(task_id)
     if task is None:
         raise typer.BadParameter(f"unknown task {task_id}")
-    errors = validate(task)
+    errors = validate(task, check_environment=check_environment)
     if errors:
         typer.echo("\n".join(errors), err=True)
         raise typer.Exit(1)
@@ -130,7 +135,7 @@ def run_task(
             ("max_generated_tokens", "max_generated_tokens"),
             ("max_wall_time_seconds", "timeout_seconds"),
             ("max_tool_calls", "max_tool_calls"),
-            ("max_input_tokens", "max_input_tokens"),
+            ("max_input_bytes", "max_input_bytes"),
             ("max_inference_requests", "max_inference_requests"),
         ):
             value = getattr(chosen, key)

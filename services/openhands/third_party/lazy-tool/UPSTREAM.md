@@ -1,9 +1,3 @@
----
-noteId: "628218a0f1af11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # Upstream source
 
 This directory is a plain-file copy of [`mcp-shark/lazy-tool`](https://github.com/mcp-shark/lazy-tool/tree/06cc200e85dd916dff7c0d789b7f0fca56192ab3)

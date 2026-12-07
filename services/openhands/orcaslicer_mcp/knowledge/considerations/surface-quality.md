@@ -1,6 +1,4 @@
 ---
-noteId: "0bff2c12f1ab11f1945c0fdb2f7dd66f"
-tags: []
 topics:
   - "surface"
   - "quality"

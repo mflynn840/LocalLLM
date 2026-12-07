@@ -1,6 +1,4 @@
 ---
-noteId: "03c4a050f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "batch_execute"
 sidebar_label: "batch_execute"
 description: "Executes multiple MCP commands in a single batch for dramatically better performance."

@@ -10,11 +10,13 @@ Requires Python 3.12, [uv](https://docs.astral.sh/uv/), and a working Docker dae
 
 ```bash
 cd /home/michael/AI/LocalLLM/engineering-agent-bench
-uv sync --extra dev
+uv sync --dev
 tasks/00_smoke_test/environment/setup.sh
 uv run bench environment doctor
 uv run bench tasks list
 uv run bench tasks validate smoke
+# Optional live Docker/image/dependency preflight:
+uv run bench tasks validate smoke --check-environment
 uv run bench run --model fake --task smoke --profile standard
 ```
 

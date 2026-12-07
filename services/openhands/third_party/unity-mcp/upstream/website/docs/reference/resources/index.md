@@ -1,6 +1,4 @@
 ---
-noteId: "03c47940f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "Resource reference"
 sidebar_label: "Resources"
 slug: "/reference/resources"

@@ -1,6 +1,4 @@
 ---
-noteId: "03c563a1f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "unity_docs"
 sidebar_label: "unity_docs"
 description: "Fetch official Unity documentation from docs.unity3d.com."

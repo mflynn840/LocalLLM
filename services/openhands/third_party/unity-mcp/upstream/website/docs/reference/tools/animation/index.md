@@ -1,6 +1,4 @@
 ---
-noteId: "03c45231f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "animation tools"
 sidebar_label: "animation"
 description: "MCP for Unity tools in the animation group."

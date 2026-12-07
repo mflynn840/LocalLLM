@@ -1,6 +1,4 @@
 ---
-noteId: "03c51583f1ad11f1945c0fdb2f7dd66f"
-tags: []
 id: "instance-routing"
 slug: "/architecture/instance-routing"
 title: "Unity Instance Routing"

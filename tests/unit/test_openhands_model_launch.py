@@ -61,8 +61,8 @@ class OpenHandsModelLaunchTests(unittest.TestCase):
         })
         suffix = source.settings.agent_context.system_message_suffix
         self.assertIn("<blender-mcp-workflow>", suffix)
-        self.assertIn("directly in the `script` argument", suffix)
-        self.assertIn("Do not create a standalone `.py` file", suffix)
+        self.assertIn("requires Blender Python source directly in its `script` argument", suffix)
+        self.assertIn("do not author modeling scripts through terminal", suffix)
 
     def test_launch_config_builds_context_matched_summary_condenser(self):
         settings = OpenHandsAgentSettings(

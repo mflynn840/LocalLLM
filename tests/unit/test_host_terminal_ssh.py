@@ -56,6 +56,8 @@ class HostTerminalSSHTests(unittest.TestCase):
                 for request in (
                     {"operation": "ssh_save_host", "key": "", "target": "host"},
                     {"operation": "ssh_save_host", "key": "ok", "target": "  "},
+                    {"operation": "ssh_save_host", "key": "ok", "target": "-oProxyCommand=touch /tmp/pwned"},
+                    {"operation": "ssh_save_host", "key": "ok", "target": "user@host\n-oProxyCommand=x"},
                     {"operation": "ssh_save_host", "key": "ok", "target": "host", "port": True},
                     {"operation": "ssh_save_host", "key": "ok", "target": "host", "port": 65536},
                 ):
@@ -176,6 +178,7 @@ class HostTerminalSSHTests(unittest.TestCase):
             with patch.object(bridge.subprocess, "run", return_value=write) as run:
                 result = self.call({"operation": "ssh_write_file", "host": "lab", "path": "/remote/file", "content": "é", "append": True})
             self.assertEqual(result["bytes_written"], 2)
+            self.assertIn("--", run.call_args.args[0])
             self.assertIn(" >> ", run.call_args.args[0][-1])
             invalidate.assert_called_once_with("lab")
 

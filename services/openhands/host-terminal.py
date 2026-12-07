@@ -5,6 +5,7 @@ import errno
 import os
 import pty
 import posixpath
+import re
 import select
 import shlex
 import socket
@@ -21,6 +22,14 @@ MAX_REQUEST_BYTES = 256 * 1024 * 1024
 MAX_RESPONSE_BYTES = 256 * 1024 * 1024
 BRACKETED_PASTE_CONTROLS = (b"\x1b[?2004h", b"\x1b[?2004l")
 SSH_HOSTS_PATH = os.path.join(os.path.dirname(__file__), "../../runtime/openhands-ssh-hosts.json")
+SSH_TARGET_RE = re.compile(
+    r"^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,63}|[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}@[A-Za-z0-9][A-Za-z0-9.-]{0,252})$"
+)
+
+
+def valid_ssh_target(target: object) -> bool:
+    """Accept only host aliases or user@host values, never ssh options."""
+    return isinstance(target, str) and SSH_TARGET_RE.fullmatch(target) is not None
 
 
 class BracketedPasteControlFilter:
@@ -84,7 +93,7 @@ def ssh_send(request: dict, conn: socket.socket) -> None:
     elif operation == "ssh_save_host":
         key, target, port = request.get("key"), request.get("target"), request.get("port", 22)
         if (not isinstance(key, str) or not key or len(key) > 64 or
-                not isinstance(target, str) or not target.strip() or len(target) > 255 or
+                not valid_ssh_target(target) or len(target) > 255 or
                 not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535):
             response = {"exit_code": 2, "stderr": "invalid key, target, or port"}
         else:
@@ -113,13 +122,15 @@ def ssh_send(request: dict, conn: socket.socket) -> None:
         host = hosts.get(key)
         if not host:
             response = {"exit_code": 2, "stderr": f"unknown SSH host key: {key}"}
+        elif not valid_ssh_target(host.get("target")):
+            response = {"exit_code": 2, "stderr": "saved SSH target is invalid; update it before connecting"}
         else:
             path = request.get("path")
             if operation in ("ssh_read_file", "ssh_write_file") and (not isinstance(path, str) or not path.startswith("/")):
                 response = {"exit_code": 2, "stderr": "remote path must be absolute"}
             else:
                 target, port = host["target"], str(host.get("port", 22))
-                base = ["ssh", "-T", "-p", port, "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", target]
+                base = ["ssh", "-T", "-p", port, "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "--", target]
                 helper = "/home/michael/AI/jetson/connect_jetson.sh"
                 jetson = key == "jetson" and os.path.exists(helper)
                 def run(command, **kwargs):

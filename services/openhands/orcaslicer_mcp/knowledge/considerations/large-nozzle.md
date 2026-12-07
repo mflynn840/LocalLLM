@@ -1,6 +1,4 @@
 ---
-noteId: "0bff0500f1ab11f1945c0fdb2f7dd66f"
-tags: []
 topics:
   - "large-nozzle"
   - "0.8mm"

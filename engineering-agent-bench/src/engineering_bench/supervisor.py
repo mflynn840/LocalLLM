@@ -80,6 +80,7 @@ class Supervisor:
         self.reprompts = 0
         self.reviews = 0
         self.input_tokens = 0
+        self.input_bytes = 0
         self.generated_tokens = 0
         self.token_counts_complete = True
         self.usage_sources: set[str] = set()
@@ -185,8 +186,8 @@ class Supervisor:
                     {"role": "user", "content": evidence},
                 ]
                 if (
-                    estimate(messages) <= self.model.context_window
-                    and self.input_tokens + estimate(messages) <= config.max_review_input_tokens
+                    estimate(messages) <= self.model.context_window_bytes - self.model.output_reserve_bytes
+                    and self.input_bytes + estimate(messages) <= config.max_review_input_bytes
                 ):
                     break
                 if not visible_trace:
@@ -218,12 +219,13 @@ class Supervisor:
                 self.token_counts_complete = False
                 raise
             self.input_tokens += usage.prompt_tokens
+            self.input_bytes += estimate(messages)
             self.generated_tokens += usage.completion_tokens
             attempts = result.get("_bench_attempts", [])
             if any(item.get("error") and item.get("tokens_consumed") is None for item in attempts):
                 self.token_counts_complete = False
             if (
-                self.input_tokens > config.max_review_input_tokens
+                self.input_bytes > config.max_review_input_bytes
                 or self.generated_tokens > config.max_review_generated_tokens
             ):
                 raise ValueError("supervisor token budget exceeded")

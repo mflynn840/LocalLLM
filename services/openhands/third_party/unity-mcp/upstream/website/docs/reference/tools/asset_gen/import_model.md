@@ -1,6 +1,4 @@
 ---
-noteId: "03c47941f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "import_model"
 sidebar_label: "import_model"
 description: "Import 3D models from the Sketchfab marketplace into the Unity project."

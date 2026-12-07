@@ -1,6 +1,6 @@
 ---
 name: benchmark-design
-description: Use for benchmark design; Fix workload, warmup and hardware.
+description: Use when comparing performance; fixes workload, warmup, hardware, baseline, and repeated measurements.
 ---
 
 Define the workload, acceptance metric, hardware, software versions, data and baseline before measurement. Separate warmup from measured runs, alternate variants, record sample counts and variation, and verify equivalent outputs. Avoid comparing runs with different cache state or concurrent workloads.
@@ -16,6 +16,3 @@ Define the workload, acceptance metric, hardware, software versions, data and ba
 
 A benchmark command that exits nonzero is a failed run, not a timing result. Avoid comparing different hardware, batch sizes, data, or warmup policies. These wall-clock helpers do not replace profilers or GPU telemetry.
 
-## Resources
-
-Use the bounded shared helpers described in [capability-tools.md](../repository-exploration/references/capability-tools.md). Invoke only the command relevant to the current task; scripts never run on skill load.

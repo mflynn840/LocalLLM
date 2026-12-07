@@ -1,9 +1,3 @@
----
-noteId: "efecd440e9f911f185048d61977aa200"
-tags: []
-
----
-
 # Local LLM context benchmark
 
 ## Hardware and measurement setup

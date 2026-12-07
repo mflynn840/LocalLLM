@@ -1,9 +1,3 @@
----
-noteId: "38309c10ed3711f18cc4bf548aaf502a"
-tags: []
-
----
-
 # Agent coding evaluations
 
 This suite extends the disposable OpenHands coding check with four tasks: an LRU cache, five repository bugs, an OpenCV shape pipeline, and differential-drive localization with an EKF. Each task gets a fresh workspace, a task contract, an independent behavioral grader, and saved evidence for subsequent human or LLM review. These are initial benchmarks, not a full implementation of all ten proposed evaluations.

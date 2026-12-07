@@ -15,4 +15,4 @@ supervisor:
 profile:
   mode: capability
   max_generated_tokens: 300000
-  max_input_tokens: 50000000
+  max_input_bytes: 250000000

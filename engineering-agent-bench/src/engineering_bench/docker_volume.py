@@ -75,7 +75,11 @@ def cleanup_record(path: Path) -> None:
 
 
 def cleanup_orphans(output: Path) -> None:
-    for record in output.glob("*/.docker-resources.json"):
+    records = set(output.glob("*/.docker-resources.json"))
+    # Earlier releases placed the run record inside logs; keep recovering those
+    # interrupted runs while new records live directly under the run directory.
+    records.update(output.glob("*/logs/.docker-resources.json"))
+    for record in sorted(records):
         cleanup_record(record)
     for record in output.glob("*/.evaluation-resources.json"):
         if record.is_symlink():
@@ -118,7 +122,7 @@ class DockerVolumeManager(DockerProcessManager):
         uid = uuid.uuid4().hex
         self.volume = "engbench-volume-" + uid
         self.keeper = "engbench-keeper-" + uid
-        self.record_path = output.parent / ".docker-resources.json"
+        self.record_path = output.parent.parent / ".docker-resources.json"
         self.record: dict[str, Any] = {
             "volume": self.volume,
             "keeper": self.keeper,

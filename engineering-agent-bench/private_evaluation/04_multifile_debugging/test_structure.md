@@ -1,5 +1,3 @@
-
-
 private_evaluation/
 └── task_04/
     ├── reference_solution/

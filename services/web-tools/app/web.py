@@ -9,6 +9,7 @@ from bs4 import BeautifulSoup
 
 MAX_RESPONSE_BYTES = 1_000_000
 MAX_PAGE_CHARS = 20_000
+MAX_PAGE_OUTPUT_BYTES = 24_000
 USER_AGENT = "Local-AI-Web-Reader/1.0"
 
 
@@ -50,6 +51,8 @@ class PublicOnlyResolver(AbstractResolver):
 
 
 def _validate_public_url(url: str) -> str:
+    if len(url.encode("utf-8")) > 4_096:
+        raise ValueError("URLs must be 4096 UTF-8 bytes or fewer.")
     parsed = urlsplit(url)
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         raise ValueError("Only absolute HTTP or HTTPS URLs are allowed.")
@@ -107,9 +110,9 @@ async def fetch_page(url: str) -> dict[str, str]:
                     raise ValueError(f"Unsupported page content type: {content_type or 'unknown'}.")
                 chunks = bytearray()
                 async for chunk in response.content.iter_chunked(64 * 1024):
-                    chunks.extend(chunk)
-                    if len(chunks) > MAX_RESPONSE_BYTES:
+                    if len(chunks) + len(chunk) > MAX_RESPONSE_BYTES:
                         raise ValueError("Page response exceeded the 1 MB size limit.")
+                    chunks.extend(chunk)
                 raw = bytes(chunks)
                 text = raw.decode(response.charset or "utf-8", errors="replace")
                 break
@@ -125,8 +128,15 @@ async def fetch_page(url: str) -> dict[str, str]:
         title = current_url
 
     cleaned = " ".join(text.split())
+    truncated = len(cleaned) > MAX_PAGE_CHARS
+    cleaned = cleaned[:MAX_PAGE_CHARS]
+    encoded = cleaned.encode("utf-8")
+    if len(encoded) > MAX_PAGE_OUTPUT_BYTES:
+        cleaned = encoded[:MAX_PAGE_OUTPUT_BYTES].decode("utf-8", errors="ignore")
+        truncated = True
     return {
         "url": current_url,
         "title": title[:300],
-        "text": cleaned[:MAX_PAGE_CHARS],
+        "text": cleaned,
+        "truncated": truncated,
     }

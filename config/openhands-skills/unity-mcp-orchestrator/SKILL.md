@@ -1,9 +1,6 @@
 ---
-noteId: "d3f52d20f1ae11f1945c0fdb2f7dd66f"
-tags: []
 name: "unity-mcp-orchestrator"
-description: "Orchestrate Unity Editor via MCP (Model Context Protocol) tools and resources. Use when working with Unity projects through MCP for Unity - creating/modifying GameObjects, editing scripts, managing scenes, running tests, or any Unity Editor automation. Provides best practices, tool schemas, and workflow patterns for effective Unity-MCP integration."
-
+description: Use when operating Unity through MCP; guides scene edits, scripts, tests, editor state, and screenshots.
 ---
 
 # Unity-MCP Operator Guide
@@ -16,6 +13,22 @@ OpenHands exposes Unity MCP resources through `list_unity_resources` and
 `read_unity_resource(uri="mcpforunity://editor/state")`. Use these tools for the resource-first
 workflow below. Do not pass resource URIs to `find_in_file` or `batch_execute`; those tools do not
 read MCP resources.
+
+In this OpenHands setup, the agent runs in a container while Unity and the Unity CLI run on the
+WSL host. A registered Unity MCP server can still have no connected Editor. Read the editor state
+once; if it reports `no_unity_session`, or an Editor operation returns that error, stop retrying
+MCP calls. When the host terminal bridge is available, use the host's Unity CLI instead, passing
+`--project-path` on each command. Resume MCP operations only after the editor resource reports a
+ready, connected Editor.
+
+The OpenHands `file_editor` sees the mounted `/projects` workspace, not arbitrary WSL host paths.
+For a Unity project outside that mount, use the host terminal bridge to read or edit project files.
+An `ENOENT` on a hidden sibling temporary file (for example `.Name.cs.<random>.tmp`) means the
+file-editor process cannot see that host path; it does not mean the host directory is missing.
+For MCP write validation or JSON errors, inspect the exact error and tool schema; a rejected call
+did not write a file and cannot establish a sync failure. Claim write corruption only after a
+successful call followed by a mismatched readback. Do not switch to base64 as a default workaround.
+Verify the target contents after a host-side write.
 
 ## Template Notice
 

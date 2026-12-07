@@ -1,9 +1,3 @@
----
-noteId: "03c03383f1ad11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # MCP for Unity — Documentation Site
 
 Docusaurus 3.x site for MCP for Unity. Deployed to https://coplaydev.github.io/unity-mcp/ by `.github/workflows/docs-deploy.yml` on every push to `beta` that touches `website/**`, `docs/**`, or the Python tool registry.

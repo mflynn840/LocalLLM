@@ -1,6 +1,4 @@
 ---
-noteId: "03c0f6d0f1ad11f1945c0fdb2f7dd66f"
-tags: []
 id: "tool-groups"
 slug: "/guides/tool-groups"
 title: "Tool Groups and manage_tools"

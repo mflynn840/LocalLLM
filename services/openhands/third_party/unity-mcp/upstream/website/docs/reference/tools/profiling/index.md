@@ -1,6 +1,4 @@
 ---
-noteId: "03c5b1c2f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "profiling tools"
 sidebar_label: "profiling"
 description: "MCP for Unity tools in the profiling group."

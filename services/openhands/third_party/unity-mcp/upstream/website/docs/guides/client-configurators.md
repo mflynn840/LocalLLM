@@ -1,9 +1,3 @@
----
-noteId: "03c0cfc0f1ad11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # MCP Client Configurators
 
 This guide explains how MCP client configurators work in this repo and how to add a new one.

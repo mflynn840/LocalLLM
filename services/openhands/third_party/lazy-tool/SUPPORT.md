@@ -1,9 +1,3 @@
----
-noteId: "1dde6142f1af11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # Support
 
 ## Table of contents

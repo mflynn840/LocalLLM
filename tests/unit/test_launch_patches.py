@@ -16,11 +16,9 @@ class LaunchPatchTests(unittest.TestCase):
   self.assertIn('python -m openhands.agent_server --port',result);self.assertIn('--import-modules "$MODULES" &',result)
   self.assertEqual(m.patch_entrypoint(result),result)
 
- def test_legacy_terminal_hook_is_upgraded(self):
+ def test_legacy_terminal_hook_is_rejected(self):
   source = 'from .local_execution import apply_terminal_mode\nreturn apply_terminal_mode(value)\n'
-  patched = m.patch_launch_source(source)
-  self.assertIn('from .local_execution import apply_launch_overrides', patched)
-  self.assertIn('return apply_launch_overrides(value)', patched)
+  with self.assertRaises(ValueError):m.patch_launch_source(source)
 
  def test_context_switch_updates_same_model_condenser_but_keeps_nonstreaming(self):
   source = '''    def _condenser_for_switched_llm(
@@ -29,7 +27,26 @@ class LaunchPatchTests(unittest.TestCase):
         new_llm: LLM,
     ) -> CondenserBase | None:
         condenser = self.agent.condenser
-        return condenser
+        if not isinstance(condenser, LLMSummarizingCondenser):
+            return condenser
+
+        current_config = current_llm.model_dump(
+            mode="json",
+            context=client_context("plaintext"),
+            exclude={"usage_id"},
+        )
+        condenser_config = condenser.llm.model_dump(
+            mode="json",
+            context=client_context("plaintext"),
+            exclude={"usage_id"},
+        )
+        if condenser_config != current_config:
+            return condenser
+
+        condenser_llm = new_llm.model_copy(
+            update={"usage_id": condenser.llm.usage_id},
+        )
+        return condenser.model_copy(update={"llm": condenser_llm})
 
     def _reject_llm_switch_on_acp(self) -> None:
         pass
@@ -42,9 +59,66 @@ class LaunchPatchTests(unittest.TestCase):
   self.assertEqual(m.patch_condenser_context_switch(patched), patched)
   compile("class LocalConversation:\n" + patched, "local_conversation.py", "exec")
 
+ def test_event_service_suspends_only_idle_run_mcp_clients(self):
+  source = '''class EventService:
+    async def run(
+        self,
+    ):
+        async with self._run_lock:
+            async def _run_and_publish():
+                try:
+                    pass
+                finally:
+                    if self._run_task is None:
+                        self._run_task = None
+            # Create task but don't await it - runs in background
+            self._run_task = object()
+
+    async def close(self):
+        if self._conversation:
+            await self.run_state_op(self._conversation.close)
+'''
+  patched = m.patch_event_service_mcp_lifecycle(source)
+  self.assertIn("_suspend_mcp_transports_if_idle", patched)
+  self.assertIn("close per-conversation MCP transports", patched)
+  self.assertIn("await close_conversation_mcp_clients(self._conversation)", patched)
+  self.assertIn("worker.add_done_callback", patched)
+  self.assertIn("await self._suspend_mcp_transports_if_idle()", patched)
+  self.assertEqual(m.patch_event_service_mcp_lifecycle(patched), patched)
+  legacy_close = '''        if self._conversation:
+            # LocalLLM: close per-conversation MCP transports during teardown.
+            # Run completion normally suspends these already; this also covers
+            # deletion/shutdown paths and never reaches another conversation.
+            from .mcp_lifecycle import close_conversation_mcp_clients
+
+            with suppress(Exception):
+                await close_conversation_mcp_clients(self._conversation)
+            await self.run_state_op(self._conversation.close)
+'''
+  legacy = patched.replace(legacy_close, "        if self._conversation:\n            await self.run_state_op(self._conversation.close)\n")
+  upgraded = m.patch_event_service_mcp_lifecycle(legacy)
+  self.assertEqual(upgraded.count("_suspend_mcp_transports_if_idle"), 3)
+  self.assertIn("close per-conversation MCP transports", upgraded)
+  compile(patched, "event_service.py", "exec")
+
  def test_unsupported_layout_fails_instead_of_silently_skipping_hook(self):
   with self.assertRaises(ValueError):m.patch_launch_source('def another_api(): pass\n')
   with self.assertRaises(ValueError):m.patch_entrypoint('unknown server startup command')
   with self.assertRaises(ValueError):m.patch_condenser_context_switch('class LocalConversation: pass\n')
+
+ def test_condenser_patch_rejects_changed_upstream_body(self):
+  source = '''    def _condenser_for_switched_llm(
+        self,
+        current_llm: LLM,
+        new_llm: LLM,
+    ) -> CondenserBase | None:
+        return self.agent.condenser
+
+    def _reject_llm_switch_on_acp(self) -> None:
+        pass
+'''
+  with self.assertRaisesRegex(ValueError, "re-verify the LocalLLM condenser patch"):
+   m.patch_condenser_context_switch(source)
+  with self.assertRaises(ValueError):m.patch_event_service_mcp_lifecycle('class EventService: pass\n')
 
 if __name__=='__main__':unittest.main()

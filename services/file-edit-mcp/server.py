@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import difflib
+import errno
 import fcntl
 import functools
 import hashlib
 import json
 import os
 import re
+import secrets
 import stat
 import tempfile
 import threading
@@ -18,6 +20,7 @@ from pathlib import Path
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.utilities.types import Image
 from pydantic import BaseModel
+from mcp_output import bounded_output
 
 
 MAX_FILE_BYTES = 2_000_000
@@ -153,39 +156,219 @@ def replace_spans(
 
 def preserve_owner(fd: int, owner: os.stat_result) -> None:
     current = os.fstat(fd)
-    if (current.st_uid, current.st_gid) != (owner.st_uid, owner.st_gid):
+    if os.geteuid() == 0 and (current.st_uid, current.st_gid) != (owner.st_uid, owner.st_gid):
         os.fchown(fd, owner.st_uid, owner.st_gid)
 
 
-def write_atomic(target: Path, data: bytes, owner: os.stat_result) -> None:
-    fd, temporary_name = tempfile.mkstemp(prefix=f".{target.name}.", dir=target.parent)
+_DIRECTORY_FLAGS = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+_READ_FLAGS = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+
+
+def _root_relative(path: Path) -> tuple[Path, Path]:
+    normalized = Path(os.path.abspath(os.fspath(path)))
+    for root in ALLOWED_ROOTS:
+        root = Path(os.path.abspath(os.fspath(root)))
+        try:
+            return root, normalized.relative_to(root)
+        except ValueError:
+            continue
+    raise ValueError("Path must be inside the configured project workspace.")
+
+
+def _open_directory(path: Path, *, create_missing: bool = False) -> int:
+    root, relative = _root_relative(path)
+    fd = os.open(root, _DIRECTORY_FLAGS)
     try:
+        for part in relative.parts:
+            if part in {"", ".", ".."}:
+                raise ValueError("Invalid workspace path component.")
+            try:
+                next_fd = os.open(part, _DIRECTORY_FLAGS, dir_fd=fd)
+            except FileNotFoundError:
+                if not create_missing:
+                    raise
+                os.mkdir(part, 0o2775, dir_fd=fd)
+                next_fd = os.open(part, _DIRECTORY_FLAGS, dir_fd=fd)
+                os.fchmod(next_fd, 0o2775)
+                if os.geteuid() == 0:
+                    parent = os.fstat(fd)
+                    os.fchown(next_fd, parent.st_uid, parent.st_gid)
+            os.close(fd)
+            fd = next_fd
+        return fd
+    except Exception:
+        os.close(fd)
+        raise
+
+
+def _open_parent(target: Path, *, create_missing: bool = False) -> tuple[int, str]:
+    if target.name in {"", ".", ".."}:
+        raise ValueError("A file path is required.")
+    return _open_directory(target.parent, create_missing=create_missing), target.name
+
+
+def _open_regular_file(target: Path) -> int:
+    try:
+        parent_fd, name = _open_parent(target)
+    except (FileNotFoundError, NotADirectoryError) as error:
+        raise ValueError(f"Not an existing regular file: {target}") from error
+    try:
+        try:
+            fd = os.open(name, _READ_FLAGS, dir_fd=parent_fd)
+        except (FileNotFoundError, NotADirectoryError, OSError) as error:
+            if isinstance(error, PermissionError):
+                raise
+            raise ValueError(f"Not an existing regular file: {target}") from error
+    finally:
+        os.close(parent_fd)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError(f"Not an existing regular file: {target}")
+        return fd
+    except Exception:
+        os.close(fd)
+        raise
+
+
+def read_file_bytes(target: Path, limit: int) -> bytes:
+    fd = _open_regular_file(target)
+    with os.fdopen(fd, "rb") as stream:
+        return stream.read(limit + 1)
+
+
+def file_stat(target: Path) -> os.stat_result:
+    fd = _open_regular_file(target)
+    try:
+        return os.fstat(fd)
+    finally:
+        os.close(fd)
+
+
+def _read_at(parent_fd: int, leaf: str, *, limit: int = MAX_FILE_BYTES) -> tuple[bytes, os.stat_result]:
+    fd = os.open(leaf, _READ_FLAGS, dir_fd=parent_fd)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError(f"Not an existing regular file: {leaf}")
+        chunks = bytearray()
+        while len(chunks) <= limit:
+            chunk = os.read(fd, min(65536, limit + 1 - len(chunks)))
+            if not chunk:
+                break
+            chunks.extend(chunk)
+        return bytes(chunks), info
+    finally:
+        os.close(fd)
+
+
+def _mkdir_in_workspace(target: Path) -> None:
+    root, relative = _root_relative(target)
+    fd = os.open(root, _DIRECTORY_FLAGS)
+    try:
+        for part in relative.parts:
+            if part in {"", ".", ".."}:
+                raise ValueError("Invalid workspace path component.")
+            try:
+                next_fd = os.open(part, _DIRECTORY_FLAGS, dir_fd=fd)
+            except FileNotFoundError:
+                os.mkdir(part, 0o2775, dir_fd=fd)
+                next_fd = os.open(part, _DIRECTORY_FLAGS, dir_fd=fd)
+                os.fchmod(next_fd, 0o2775)
+                if os.geteuid() == 0:
+                    parent = os.fstat(fd)
+                    os.fchown(next_fd, parent.st_uid, parent.st_gid)
+            os.close(fd)
+            fd = next_fd
+    finally:
+        os.close(fd)
+
+
+def write_atomic(
+    target: Path,
+    data: bytes,
+    owner: os.stat_result,
+    *,
+    expected_sha256: str | None = None,
+    expected_identity: tuple[int, int] | None = None,
+) -> None:
+    parent_fd, leaf = _open_parent(target)
+    temporary_name = f".{leaf}.{secrets.token_hex(12)}.tmp"
+    fd = -1
+    try:
+        current_fd = os.open(leaf, _READ_FLAGS, dir_fd=parent_fd)
+        try:
+            current_owner = os.fstat(current_fd)
+            current = b""
+            while len(current) <= MAX_FILE_BYTES:
+                chunk = os.read(current_fd, min(65536, MAX_FILE_BYTES + 1 - len(current)))
+                if not chunk:
+                    break
+                current += chunk
+            if expected_sha256 and hashlib.sha256(current).hexdigest() != expected_sha256:
+                raise RuntimeError(f"File changed during edit; refusing to overwrite: {target}")
+            identity = expected_identity or (owner.st_dev, owner.st_ino)
+            if (current_owner.st_dev, current_owner.st_ino) != identity:
+                raise RuntimeError(f"File identity changed during edit; refusing to overwrite: {target}")
+        finally:
+            os.close(current_fd)
+
+        fd = os.open(
+            temporary_name,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0),
+            0o600,
+            dir_fd=parent_fd,
+        )
         with os.fdopen(fd, "wb") as temporary:
+            fd = -1
             preserve_owner(temporary.fileno(), owner)
             temporary.write(data)
             temporary.flush()
             os.fsync(temporary.fileno())
-        os.chmod(temporary_name, stat.S_IMODE(owner.st_mode))
-        os.replace(temporary_name, target)
-    except Exception:
+            os.fchmod(temporary.fileno(), stat.S_IMODE(owner.st_mode))
+
+        # Re-open the leaf without following symlinks immediately before the
+        # dirfd-relative replacement, and compare both identity and revision.
+        current_fd = os.open(leaf, _READ_FLAGS, dir_fd=parent_fd)
         try:
-            os.unlink(temporary_name)
+            current_owner = os.fstat(current_fd)
+            current = b""
+            while len(current) <= MAX_FILE_BYTES:
+                chunk = os.read(current_fd, min(65536, MAX_FILE_BYTES + 1 - len(current)))
+                if not chunk:
+                    break
+                current += chunk
+            identity = expected_identity or (owner.st_dev, owner.st_ino)
+            if (current_owner.st_dev, current_owner.st_ino) != identity:
+                raise RuntimeError(f"File identity changed during edit; refusing to overwrite: {target}")
+            if expected_sha256 and hashlib.sha256(current).hexdigest() != expected_sha256:
+                raise RuntimeError(f"File changed during edit; refusing to overwrite: {target}")
+        finally:
+            os.close(current_fd)
+        os.replace(temporary_name, leaf, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+        os.fsync(parent_fd)
+    except Exception:
+        if fd >= 0:
+            os.close(fd)
+        try:
+            os.unlink(temporary_name, dir_fd=parent_fd)
         except FileNotFoundError:
             pass
         raise
+    finally:
+        os.close(parent_fd)
 
 
 def resolve_allowed_path(raw_path: str) -> Path:
+    if not isinstance(raw_path, str) or not raw_path.strip():
+        raise ValueError("A non-empty workspace path is required.")
     path = Path(raw_path)
     if not path.is_absolute():
         path = WORKSPACE_ROOT / path
-    resolved = path.resolve(strict=False)
-    roots = tuple(root.resolve(strict=False) for root in ALLOWED_ROOTS)
-    if not any(resolved == root or root in resolved.parents for root in roots):
-        raise ValueError("Path must be inside the configured project workspace.")
-    if resolved.name in SENSITIVE_NAMES or resolved.suffix.lower() in SENSITIVE_SUFFIXES:
+    normalized = Path(os.path.abspath(os.fspath(path)))
+    _root_relative(normalized)
+    if normalized.name in SENSITIVE_NAMES or normalized.suffix.lower() in SENSITIVE_SUFFIXES:
         raise ValueError("Credential and private-key files are not available through Docker file tools; use My PC mode if you explicitly need host access.")
-    return resolved
+    return normalized
 
 
 def matches_revision(expected: str, digest: str) -> bool:
@@ -193,8 +376,7 @@ def matches_revision(expected: str, digest: str) -> bool:
 
 
 def load_text(path: Path) -> tuple[bytes, str, str]:
-    with path.open("rb") as stream:
-        raw = stream.read(MAX_FILE_BYTES + 1)
+    raw = read_file_bytes(path, MAX_FILE_BYTES)
     if len(raw) > MAX_FILE_BYTES:
         raise ValueError(f"File is larger than the {MAX_FILE_BYTES}-byte edit limit.")
     text = raw.decode("utf-8")
@@ -203,6 +385,7 @@ def load_text(path: Path) -> tuple[bytes, str, str]:
 
 
 @server.tool()
+@bounded_output
 def read_file_lines(path: str, start_line: int = 1, max_lines: int = 120) -> str:
     """Read a bounded, line-numbered text range before editing.
 
@@ -210,8 +393,6 @@ def read_file_lines(path: str, start_line: int = 1, max_lines: int = 120) -> str
     edits fail safely if another change happened after the read.
     """
     target = resolve_allowed_path(path)
-    if not target.is_file():
-        raise ValueError(f"Not an existing regular file: {target}")
     if start_line < 1:
         raise ValueError("start_line must be 1 or greater.")
     if not 1 <= max_lines <= MAX_READ_LINES:
@@ -230,6 +411,7 @@ def read_file_lines(path: str, start_line: int = 1, max_lines: int = 120) -> str
 
 
 @server.tool()
+@bounded_output
 def view_image(path: str) -> Image:
     """Open a PNG or JPEG image inside the configured workspace for visual review.
 
@@ -238,12 +420,10 @@ def view_image(path: str) -> Image:
     workspace-relative or absolute under the configured workspace root.
     """
     target = resolve_allowed_path(path)
-    if not target.is_file():
-        raise ValueError(f"Not an existing regular image file: {target}")
     image_format = IMAGE_FORMATS.get(target.suffix.lower())
     if image_format is None:
         raise ValueError("Only PNG and JPEG images can be viewed.")
-    size = target.stat().st_size
+    size = file_stat(target).st_size
     if size <= 0:
         raise ValueError("Image file is empty.")
     if size > MAX_IMAGE_BYTES:
@@ -251,8 +431,7 @@ def view_image(path: str) -> Image:
             f"Image is larger than the {MAX_IMAGE_BYTES}-byte viewing limit; "
             "resize or compress it before viewing."
         )
-    with target.open("rb") as stream:
-        data = stream.read(MAX_IMAGE_BYTES + 1)
+    data = read_file_bytes(target, MAX_IMAGE_BYTES)
     if len(data) > MAX_IMAGE_BYTES:
         raise ValueError("Image changed while it was being read and exceeded the viewing limit.")
     format_name, signature = image_format
@@ -262,6 +441,7 @@ def view_image(path: str) -> Image:
 
 
 @server.tool()
+@bounded_output
 def search_files(root: str, query: str, pattern: str = "**/*", max_results: int = 100) -> str:
     """Find literal text in files and return paths, hashes, counts, and line excerpts.
 
@@ -273,8 +453,12 @@ def search_files(root: str, query: str, pattern: str = "**/*", max_results: int 
     if not 1 <= max_results <= 200:
         raise ValueError("max_results must be between 1 and 200.")
     base = resolve_allowed_path(root)
-    if not base.is_dir():
+    try:
+        base_fd = _open_directory(base)
+    except OSError:
         raise ValueError(f"Not a directory: {base}")
+    else:
+        os.close(base_fd)
     excluded = {".git", ".venv", "venv", "node_modules", "__pycache__", "models", "runtime", "dist", "build"}
     found = []
     scanned = 0
@@ -303,14 +487,13 @@ def search_files(root: str, query: str, pattern: str = "**/*", max_results: int 
                     "error": f"Scan limit of {MAX_SEARCH_FILES:,} files reached; narrow the pattern.",
                 }, ensure_ascii=False)
             try:
-                if candidate.stat().st_size > MAX_FILE_BYTES:
+                if file_stat(candidate).st_size > MAX_FILE_BYTES:
                     continue
-                with candidate.open("rb") as stream:
-                    raw = stream.read(MAX_FILE_BYTES + 1)
+                raw = read_file_bytes(candidate, MAX_FILE_BYTES)
                 if len(raw) > MAX_FILE_BYTES or b"\0" in raw:
                     continue
                 text = raw.decode("utf-8")
-            except (OSError, UnicodeDecodeError):
+            except (OSError, UnicodeDecodeError, ValueError):
                 continue
             count = text.count(query)
             if not count:
@@ -331,6 +514,7 @@ def search_files(root: str, query: str, pattern: str = "**/*", max_results: int 
 
 
 @server.tool()
+@bounded_output
 @serialized_mutation
 def replace_file_lines(
     path: str,
@@ -347,8 +531,6 @@ def replace_file_lines(
     modify the file.
     """
     target = resolve_allowed_path(path)
-    if not target.is_file():
-        raise ValueError(f"Not an existing regular file: {target}")
     raw, text, newline = load_text(target)
     old_hash = hashlib.sha256(raw).hexdigest()
     if not matches_revision(expected_sha256, old_hash):
@@ -387,7 +569,7 @@ def replace_file_lines(
             n=3,
         )
     )
-    write_atomic(target, updated_bytes, target.stat())
+    write_atomic(target, updated_bytes, file_stat(target), expected_sha256=old_hash)
 
     return readable_edit_result(
         str(target), hashlib.sha256(updated_bytes).hexdigest(), "".join(diff)
@@ -395,6 +577,7 @@ def replace_file_lines(
 
 
 @server.tool()
+@bounded_output
 @serialized_mutation
 def replace_text(
     path: str,
@@ -422,8 +605,6 @@ def replace_text(
     if revision is not None and not re.fullmatch(r"[0-9a-f]{12}", revision):
         raise ValueError("Use the 12 characters after revision: in the read result.")
     target = resolve_allowed_path(path)
-    if not target.is_file():
-        raise ValueError(f"Not an existing regular file: {target}")
     raw, text, _ = load_text(target)
     old_hash = hashlib.sha256(raw).hexdigest()
     if not matches_revision(expected, old_hash):
@@ -461,7 +642,7 @@ def replace_text(
         text.splitlines(keepends=True), updated.splitlines(keepends=True),
         fromfile=str(target), tofile=str(target), n=3,
     ))
-    write_atomic(target, updated_bytes, target.stat())
+    write_atomic(target, updated_bytes, file_stat(target), expected_sha256=old_hash)
     return readable_edit_result(
         str(target), hashlib.sha256(updated_bytes).hexdigest(), "".join(diff),
         matches_replaced=len(selected),
@@ -469,6 +650,7 @@ def replace_text(
 
 
 @server.tool()
+@bounded_output
 @serialized_mutation
 def bulk_edit(edits: list[FileTextEdit]) -> str:
     """Apply hash-guarded text replacements across up to 50 files.
@@ -490,8 +672,6 @@ def bulk_edit(edits: list[FileTextEdit]) -> str:
         if target in seen:
             raise ValueError(f"Each path may appear only once in bulk_edit: {target}")
         seen.add(target)
-        if not target.is_file():
-            raise ValueError(f"Not an existing regular file: {target}")
         raw, text, _ = load_text(target)
         total_size += len(raw)
         if total_size > MAX_BULK_INPUT_BYTES:
@@ -539,7 +719,7 @@ def bulk_edit(edits: list[FileTextEdit]) -> str:
         prepared.append({
             "path": target,
             "original": raw,
-            "owner": target.stat(),
+            "owner": file_stat(target),
             "updated": updated_bytes,
             "sha256": hashlib.sha256(updated_bytes).hexdigest(),
             "diff": diff,
@@ -550,31 +730,47 @@ def bulk_edit(edits: list[FileTextEdit]) -> str:
     committed = []
     try:
         for item in prepared:
-            fd, name = tempfile.mkstemp(prefix=f".{item['path'].name}.", dir=item['path'].parent)
-            staged.append((item, name))
+            parent_fd, leaf = _open_parent(item["path"])
+            name = f".{leaf}.{secrets.token_hex(12)}.tmp"
+            fd = os.open(
+                name,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0),
+                0o600,
+                dir_fd=parent_fd,
+            )
+            staged.append((item, parent_fd, leaf, name))
             with os.fdopen(fd, "wb") as output:
                 preserve_owner(output.fileno(), item["owner"])
                 output.write(item["updated"])
                 output.flush()
                 os.fsync(output.fileno())
-            os.chmod(name, stat.S_IMODE(item["owner"].st_mode))
-        for item, _ in staged:
-            current = item["path"].read_bytes()
-            if hashlib.sha256(current).hexdigest() != hashlib.sha256(item["original"]).hexdigest():
+                os.fchmod(output.fileno(), stat.S_IMODE(item["owner"].st_mode))
+                staged_stat = os.fstat(output.fileno())
+                item["new_identity"] = (staged_stat.st_dev, staged_stat.st_ino)
+        for item, parent_fd, leaf, _ in staged:
+            current, current_stat = _read_at(parent_fd, leaf)
+            if ((current_stat.st_dev, current_stat.st_ino) !=
+                    (item["owner"].st_dev, item["owner"].st_ino) or
+                    hashlib.sha256(current).hexdigest() != hashlib.sha256(item["original"]).hexdigest()):
                 raise RuntimeError(f"File changed during bulk edit; no files were committed: {item['path']}")
-        for item, name in staged:
-            os.replace(name, item["path"])
+        for item, parent_fd, leaf, name in staged:
+            os.replace(name, leaf, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+            os.fsync(parent_fd)
             committed.append(item)
     except Exception:
         for item in reversed(committed):
-            write_atomic(item["path"], item["original"], item["owner"])
+            write_atomic(
+                item["path"], item["original"], item["owner"],
+                expected_sha256=item["sha256"], expected_identity=item["new_identity"],
+            )
         raise
     finally:
-        for _, name in staged:
+        for _, parent_fd, _, name in staged:
             try:
-                os.unlink(name)
+                os.unlink(name, dir_fd=parent_fd)
             except FileNotFoundError:
                 pass
+            os.close(parent_fd)
 
     lines = [f"Bulk edit succeeded: {len(prepared)} file(s) changed."]
     remaining = MAX_BULK_DIFF_CHARS
@@ -600,6 +796,7 @@ def bulk_edit(edits: list[FileTextEdit]) -> str:
 
 
 @server.tool()
+@bounded_output
 @serialized_mutation
 def create_file(path: str, content: str) -> str:
     """Create a new UTF-8 text file; refuses to overwrite an existing file.
@@ -608,44 +805,49 @@ def create_file(path: str, content: str) -> str:
     Parent directories must already exist.
     """
     target = resolve_allowed_path(path)
-    if not target.parent.is_dir():
-        raise ValueError(f"Parent directory does not exist: {target.parent}")
     encoded = content.encode("utf-8")
     if len(encoded) > MAX_FILE_BYTES:
         raise ValueError(f"File is larger than the {MAX_FILE_BYTES}-byte edit limit.")
     try:
-        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o664)
-    except FileExistsError:
-        raise ValueError(
-            f"File already exists: {target}. Read it and use replace_file_lines to edit it."
-        ) from None
-    with os.fdopen(fd, "wb") as created:
-        if os.geteuid() == 0:
-            preserve_owner(created.fileno(), target.parent.stat())
-        created.write(encoded)
-        created.flush()
-        os.fsync(created.fileno())
+        parent_fd, leaf = _open_parent(target)
+    except FileNotFoundError:
+        raise ValueError(f"Parent directory does not exist: {target.parent}") from None
+    try:
+        try:
+            fd = os.open(leaf, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o664, dir_fd=parent_fd)
+        except FileExistsError:
+            raise ValueError(
+                f"File already exists: {target}. Read it and use replace_file_lines to edit it."
+            ) from None
+        try:
+            with os.fdopen(fd, "wb") as created:
+                preserve_owner(created.fileno(), os.fstat(parent_fd))
+                created.write(encoded)
+                created.flush()
+                os.fchmod(created.fileno(), 0o664)
+                os.fsync(created.fileno())
+            os.fsync(parent_fd)
+        except Exception:
+            try:
+                os.unlink(leaf, dir_fd=parent_fd)
+            except FileNotFoundError:
+                pass
+            raise
+    finally:
+        os.close(parent_fd)
     return json.dumps({"ok": True, "created": str(target), "bytes": len(encoded)})
 
 
 @server.tool()
+@bounded_output
 @serialized_mutation
 def create_directory(path: str) -> str:
     """Create a directory and any missing parents inside the project workspace."""
     target = resolve_allowed_path(path)
-    if target.exists() and not target.is_dir():
-        raise ValueError(f"Path exists and is not a directory: {target}")
-    missing = []
-    cursor = target
-    while not cursor.exists():
-        missing.append(cursor)
-        cursor = cursor.parent
-    owner = cursor.stat()
-    target.mkdir(parents=True, exist_ok=True)
-    for directory in missing:
-        if os.geteuid() == 0:
-            os.chown(directory, owner.st_uid, owner.st_gid)
-        os.chmod(directory, 0o2775)
+    try:
+        _mkdir_in_workspace(target)
+    except (NotADirectoryError, FileExistsError):
+        raise ValueError(f"Path exists and is not a directory: {target}") from None
     return json.dumps({"ok": True, "path": str(target)}, ensure_ascii=False)
 
 

@@ -1,6 +1,4 @@
 ---
-noteId: "03c42b20f1ad11f1945c0fdb2f7dd66f"
-tags: []
 id: "manifest"
 slug: "/reference/manifest"
 title: "manifest.json Reference"

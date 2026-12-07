@@ -42,26 +42,58 @@ class FileEditHelperTests(unittest.TestCase):
             target.write_text("old")
             target.chmod(0o640)
             owner = target.stat()
-            editor.write_atomic(target, b"new", owner)
+            with patch.object(editor, "ALLOWED_ROOTS", (Path(tmp),)):
+                editor.write_atomic(target, b"new", owner, expected_sha256=hashlib.sha256(b"old").hexdigest())
             self.assertEqual(target.read_bytes(), b"new")
             self.assertEqual(target.stat().st_mode & 0o777, 0o640)
+            owner = target.stat()
             with patch.object(editor.os, "fstat", return_value=SimpleNamespace(st_uid=1, st_gid=2)), \
                  patch.object(editor.os, "fchown") as fchown:
                 editor.preserve_owner(9, owner)
             fchown.assert_called_once_with(9, owner.st_uid, owner.st_gid)
-            with patch.object(editor.os, "replace", side_effect=OSError("replace failed")):
+            with patch.object(editor, "ALLOWED_ROOTS", (Path(tmp),)), \
+                 patch.object(editor.os, "replace", side_effect=OSError("replace failed")):
                 with self.assertRaisesRegex(OSError, "replace failed"):
-                    editor.write_atomic(target, b"failed", owner)
+                    editor.write_atomic(target, b"failed", owner, expected_sha256=hashlib.sha256(b"new").hexdigest())
             self.assertEqual(target.read_bytes(), b"new")
             self.assertEqual([path.name for path in Path(tmp).iterdir()], ["data.txt"])
 
-            def missing_staged_file(_source, _destination):
+            def missing_staged_file(_source, _destination, **_kwargs):
                 raise OSError("replace failed")
 
-            with patch.object(editor.os, "replace", side_effect=missing_staged_file), \
+            with patch.object(editor, "ALLOWED_ROOTS", (Path(tmp),)), \
+                 patch.object(editor.os, "replace", side_effect=missing_staged_file), \
                  patch.object(editor.os, "unlink", side_effect=FileNotFoundError):
                 with self.assertRaisesRegex(OSError, "replace failed"):
                     editor.write_atomic(target, b"failed", owner)
+
+    def test_atomic_write_stays_inside_pinned_directory_after_symlink_swap(self):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as outside:
+            root = Path(tmp)
+            parent = root / "nested"
+            parent.mkdir()
+            target = parent / "file.txt"
+            target.write_text("inside")
+            outside_root = Path(outside)
+            outside_target = outside_root / "file.txt"
+            outside_target.write_text("outside")
+            moved_parent = root / "nested-moved"
+            owner = target.stat()
+            real_open_parent = editor._open_parent
+
+            def swap_after_open(path):
+                parent_fd, leaf = real_open_parent(path)
+                parent.rename(moved_parent)
+                parent.symlink_to(outside_root, target_is_directory=True)
+                return parent_fd, leaf
+
+            with patch.object(editor, "ALLOWED_ROOTS", (root,)), patch.object(editor, "_open_parent", side_effect=swap_after_open):
+                editor.write_atomic(
+                    target, b"updated", owner,
+                    expected_sha256=hashlib.sha256(b"inside").hexdigest(),
+                )
+            self.assertEqual(outside_target.read_text(), "outside")
+            self.assertEqual((moved_parent / "file.txt").read_text(), "updated")
 
     def test_path_resolution_and_text_loading_enforce_workspace_and_file_limits(self):
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as outside:
@@ -143,17 +175,17 @@ class FileEditHelperTests(unittest.TestCase):
             (root / "linked.txt").symlink_to(Path(outside) / "private.txt")
             (root / "linked-dir").symlink_to(Path(outside), target_is_directory=True)
             (Path(outside) / "private.txt").write_text("needle")
-            real_stat = Path.stat
+            real_file_stat = editor.file_stat
             unreadable = root / "nested" / "unreadable.txt"
             unreadable.write_text("needle")
 
-            def stat_with_unreadable(self, *args, **kwargs):
-                if self == unreadable:
+            def stat_with_unreadable(path):
+                if path == unreadable:
                     raise OSError("raced out")
-                return real_stat(self, *args, **kwargs)
+                return real_file_stat(path)
 
             with patch.object(editor, "ALLOWED_ROOTS", (root,)), \
-                 patch.object(editor.Path, "stat", stat_with_unreadable), \
+                 patch.object(editor, "file_stat", stat_with_unreadable), \
                  patch.object(editor, "MAX_FILE_BYTES", 60):
                 result = json.loads(editor.search_files(str(root), "needle", pattern="**/*.txt"))
             self.assertFalse(result["truncated"])
@@ -348,12 +380,12 @@ class FileEditHelperTests(unittest.TestCase):
             real_replace = os.replace
             calls = 0
 
-            def fail_second_replace(source, destination):
+            def fail_second_replace(source, destination, **kwargs):
                 nonlocal calls
                 calls += 1
                 if calls == 2:
                     raise OSError("commit failed")
-                return real_replace(source, destination)
+                return real_replace(source, destination, **kwargs)
 
             with patch.object(editor, "ALLOWED_ROOTS", (root,)), patch.object(editor.os, "replace", side_effect=fail_second_replace):
                 with self.assertRaisesRegex(OSError, "commit failed"):
@@ -378,8 +410,8 @@ class FileEditHelperTests(unittest.TestCase):
 
                 nested = json.loads(editor.create_directory(str(root / "a/b/c")))
                 self.assertTrue(Path(nested["path"]).is_dir())
-                with patch.object(editor.os, "geteuid", return_value=0), patch.object(editor.os, "chown") as chown, \
-                     patch.object(editor.os, "chmod") as chmod:
+                with patch.object(editor.os, "geteuid", return_value=0), patch.object(editor.os, "fchown") as chown, \
+                     patch.object(editor.os, "fchmod") as chmod:
                     editor.create_directory(str(root / "owned/child"))
                 self.assertEqual(chown.call_count, 2)
                 self.assertEqual(chmod.call_count, 2)

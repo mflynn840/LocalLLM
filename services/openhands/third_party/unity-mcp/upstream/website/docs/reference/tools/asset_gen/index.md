@@ -1,6 +1,4 @@
 ---
-noteId: "03c47943f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "asset_gen tools"
 sidebar_label: "asset_gen"
 description: "MCP for Unity tools in the asset_gen group."

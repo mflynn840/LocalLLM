@@ -1,6 +1,4 @@
 ---
-noteId: "03c47944f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "apply_text_edits"
 sidebar_label: "apply_text_edits"
 description: "Apply small text edits to a C# script identified by URI."

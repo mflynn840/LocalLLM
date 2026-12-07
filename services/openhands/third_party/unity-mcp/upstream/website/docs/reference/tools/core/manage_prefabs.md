@@ -1,6 +1,4 @@
 ---
-noteId: "03c51580f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "manage_prefabs"
 sidebar_label: "manage_prefabs"
 description: "Manages Unity Prefab assets."

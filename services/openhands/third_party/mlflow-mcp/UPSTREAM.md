@@ -1,9 +1,3 @@
----
-noteId: "ffbe0b30f1b711f1a8dbef37b03ca7dd"
-tags: []
-
----
-
 # Upstream source
 
 The complete tracked source tree for [kkruglik/mlflow-mcp](https://github.com/kkruglik/mlflow-mcp) is copied into `upstream/` at commit `ee7681417bbc7fc9036085bc122266f98d00f8e0` (release `v0.4.1`). The upstream MIT license, README, changelog, package metadata, source, CI files, and `uv.lock` are retained. `VENDOR_MANIFEST.sha256` records every copied file.

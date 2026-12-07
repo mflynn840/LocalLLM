@@ -1,6 +1,4 @@
 ---
-noteId: "03c58ab3f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "manage_profiler"
 sidebar_label: "manage_profiler"
 description: "Unity Profiler session control, counter reads, memory snapshots, and Frame Debugger."

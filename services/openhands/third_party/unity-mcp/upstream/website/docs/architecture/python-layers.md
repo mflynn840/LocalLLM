@@ -1,6 +1,4 @@
 ---
-noteId: "03c05a92f1ad11f1945c0fdb2f7dd66f"
-tags: []
 id: "python-layers"
 slug: "/architecture/python-layers"
 title: "Three-Layer Python Design"

@@ -11,7 +11,7 @@ supervisor:
 profile:
   mode: capability
   max_generated_tokens: 10000
-  max_input_tokens: 100000
+  max_input_bytes: 500000
   max_wall_time_seconds: 60
   max_tool_calls: 100
   max_inference_requests: 100

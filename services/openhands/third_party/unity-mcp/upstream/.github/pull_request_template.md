@@ -1,9 +1,3 @@
----
-noteId: "02f78c53f1ad11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 ## Description
 <!-- Provide a brief description of your changes -->
 

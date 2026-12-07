@@ -1,6 +1,4 @@
 ---
-noteId: "03c5b1c1f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "get_test_job"
 sidebar_label: "get_test_job"
 description: "Polls an async Unity test job by job_id."

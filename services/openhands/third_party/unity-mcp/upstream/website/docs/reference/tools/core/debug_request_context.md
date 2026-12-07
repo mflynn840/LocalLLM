@@ -1,6 +1,4 @@
 ---
-noteId: "03c4ee70f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "debug_request_context"
 sidebar_label: "debug_request_context"
 description: "Return the current FastMCP request context details (client_id, session_id, and meta dump)."

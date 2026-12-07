@@ -1,6 +1,4 @@
 ---
-noteId: "0bff2c10f1ab11f1945c0fdb2f7dd66f"
-tags: []
 topics:
   - "small-features"
   - "miniatures"

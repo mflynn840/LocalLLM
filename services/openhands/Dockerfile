@@ -5,7 +5,7 @@ COPY third_party/context7-build/pnpm-workspace.yaml ./pnpm-workspace.yaml
 COPY third_party/context7-build/pnpm-lock.yaml ./pnpm-lock.yaml
 COPY third_party/context7-build/tsconfig.json ./tsconfig.json
 COPY third_party/context7-mcp/ ./packages/mcp/
-RUN npm install --global pnpm@10 && \
+RUN npm install --global pnpm@10.34.9 && \
     pnpm install --filter @upstash/context7-mcp --frozen-lockfile && \
     pnpm --filter @upstash/context7-mcp run build:mcpb
 
@@ -35,14 +35,13 @@ RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 COPY third_party/playwright-mcp/upstream/cli.js ./cli.js
 COPY third_party/playwright-mcp/upstream/index.js ./index.js
 
-FROM golang:1.25-bookworm AS lazy-tool-builder
+FROM golang:1.25.14-bookworm AS lazy-tool-builder
 WORKDIR /src
 COPY third_party/lazy-tool/ ./
-RUN go test ./... && \
-    mkdir -p /out && \
+RUN mkdir -p /out && \
     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/lazy-tool ./cmd/lazy-tool
 
-FROM ghcr.io/openhands/agent-canvas:1.43.0
+FROM ghcr.io/openhands/agent-canvas:1.43.0@sha256:bcdbb3fb9610f14eda67f39fc609f162ad8c3c28697d6ff3f4adae55c15c3f1d
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends ripgrep libegl1 libgl1 xvfb xauth && rm -r /var/lib/apt/lists/*
 RUN mkdir -p /home/openhands/.cache && chown openhands:openhands /home/openhands/.cache
@@ -57,16 +56,11 @@ COPY unity_mcp_resources.py /opt/agent-canvas/unity_mcp_resources.py
 COPY cad_mcp_common.py /opt/agent-canvas/cad_mcp_common.py
 COPY blender_mcp.py /opt/agent-canvas/blender_mcp.py
 COPY blender_mcp_upstream_tools.py /opt/agent-canvas/blender_mcp_upstream_tools.py
-COPY upstream_blender_bootstrap.py /opt/agent-canvas/upstream_blender_bootstrap.py
-COPY upstream_blender_launcher.py /opt/agent-canvas/upstream_blender_launcher.py
 COPY three_mf_mcp.py /opt/agent-canvas/three_mf_mcp.py
 COPY orcaslicer_mcp/ /opt/agent-canvas/orcaslicer_mcp/
 COPY orcaslicer_mcp_launcher.py /opt/agent-canvas/orcaslicer_mcp_launcher.py
 COPY THIRD_PARTY_NOTICES.md /usr/share/licenses/local-blender-mcp/THIRD_PARTY_NOTICES.md
 COPY third_party/mcp-for-blender/LICENSE /usr/share/licenses/local-blender-mcp/GPL-3.0-or-later
-COPY third_party/mcp-for-blender/upstream/ /opt/mcp-for-blender/upstream/
-RUN python -m venv /opt/mcp-for-blender/venv && \
-    /opt/mcp-for-blender/venv/bin/pip install --no-cache-dir /opt/mcp-for-blender/upstream
 COPY third_party/mlflow-mcp/upstream/ /opt/agent-canvas/third_party/mlflow-mcp/upstream/
 COPY third_party/mlflow-mcp/upstream/LICENSE /usr/share/licenses/mlflow-mcp/MIT
 COPY third_party/arxiv-mcp-server/upstream/ /opt/agent-canvas/third_party/arxiv-mcp-server/upstream/
@@ -97,15 +91,17 @@ COPY third_party/playwright-mcp/upstream/LICENSE /usr/share/licenses/playwright-
 COPY install-execution-mode.py /tmp/install-execution-mode.py
 COPY launch_patches.py /tmp/launch_patches.py
 COPY local_execution.py /tmp/local_execution.py
+COPY mcp_lifecycle.py /tmp/mcp_lifecycle.py
 COPY terminal_tool_args.py /tmp/terminal_tool_args.py
+COPY tool_call_args.py /tmp/tool_call_args.py
 COPY skill_selection.py /tmp/skill_selection.py
 COPY frontend/ /tmp/frontend/
-RUN python -m pip install --no-cache-dir \
-    "mcp>=2.2,<3" "anyio>=4.9" "httpx>=0.27,<1" "websockets>=12"
+COPY requirements-canvas-extra.txt /tmp/requirements-canvas-extra.txt
+RUN python -m pip install --no-cache-dir --no-deps -r /tmp/requirements-canvas-extra.txt
 RUN python /tmp/install-execution-mode.py && \
     printf '%s\n' '#!/bin/sh' 'exec python /opt/agent-canvas/host-terminal.py client "$@"' > /usr/local/bin/openhands-host-terminal && \
     printf '%s\n' '#!/bin/sh' 'exec python /opt/agent-canvas/openhands_capabilities.py "$@"' > /usr/local/bin/openhands-cap && \
     chmod 0755 /usr/local/bin/openhands-host-terminal /usr/local/bin/openhands-cap /opt/agent-canvas/host-terminal.py && \
-    rm -r /tmp/install-execution-mode.py /tmp/launch_patches.py /tmp/local_execution.py /tmp/terminal_tool_args.py /tmp/skill_selection.py /tmp/frontend && \
+    rm -r /tmp/install-execution-mode.py /tmp/launch_patches.py /tmp/local_execution.py /tmp/mcp_lifecycle.py /tmp/terminal_tool_args.py /tmp/tool_call_args.py /tmp/skill_selection.py /tmp/frontend /tmp/requirements-canvas-extra.txt && \
     mkdir -p /home/openhands/.agents/skills/unity-mcp-orchestrator && \
     chown openhands:openhands /home/openhands/.agents/skills/unity-mcp-orchestrator

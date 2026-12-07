@@ -1,9 +1,3 @@
----
-noteId: "7179f140ef8211f183ce919d5bc95fa6"
-tags: []
-
----
-
 Robotics implementation
 
 0/52

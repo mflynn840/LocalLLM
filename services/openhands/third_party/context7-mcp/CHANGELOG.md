@@ -1,9 +1,3 @@
----
-noteId: "41f7bde0f1ac11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # @upstash/context7-mcp
 
 ## 4.9.6

@@ -1,9 +1,3 @@
----
-noteId: "03c03382f1ad11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # Unity-MCP Workflow Patterns
 
 Common workflows and patterns for effective Unity-MCP usage.

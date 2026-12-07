@@ -2,6 +2,7 @@
 """Generate LiteLLM routes for Open WebUI's selectable local models."""
 import argparse
 import json
+import os
 import re
 from pathlib import Path
 
@@ -60,6 +61,7 @@ def generate_config(context, default_model, default_quant, single_model=False):
         raise ValueError(f"Unsupported quantization {default_quant!r} for {default_model}")
     if single_model:
         models = [entry for entry in models if entry[0] == default_model]
+    request_timeout = max(500, int(os.environ.get("OPENHANDS_LLM_TIMEOUT", "500"))) + 5
 
     lines = [
         "model_list:",
@@ -68,6 +70,9 @@ def generate_config(context, default_model, default_quant, single_model=False):
         "      model: openai/local-model",
         "      api_base: os.environ/OPENWEBUI_QUEUE_API_BASE",
         "      api_key: os.environ/LLAMA_API_KEY",
+        f"      timeout: {request_timeout}",
+        f"      stream_timeout: {request_timeout}",
+        "      num_retries: 0",
     ]
     for alias, _label, catalog_quant, _quantizations in models:
         quant = default_quant if alias == default_model else catalog_quant
@@ -78,6 +83,9 @@ def generate_config(context, default_model, default_quant, single_model=False):
             f"      model: openai/{variant}",
             "      api_base: os.environ/OPENWEBUI_QUEUE_API_BASE",
             "      api_key: os.environ/LLAMA_API_KEY",
+            f"      timeout: {request_timeout}",
+            f"      stream_timeout: {request_timeout}",
+            "      num_retries: 0",
         ])
     lines.extend([
         "",
@@ -87,6 +95,8 @@ def generate_config(context, default_model, default_quant, single_model=False):
         "",
         "litellm_settings:",
         '  callbacks: ["openhands_chat.openhands_chat"]',
+        f"  request_timeout: {request_timeout}",
+        "  num_retries: 0",
         "  max_internal_user_budget: 5",
         "  upperbound_key_generate_params:",
         "    max_budget: 5",

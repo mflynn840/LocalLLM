@@ -13,9 +13,6 @@ docker run --rm --network none --shm-size 512m --user 10001:10001 --group-add "$
     -v "$ROOT:/projects" \
     -e OPENHANDS_WORKSPACE_PATH=/projects \
     -e BLENDER_BIN=/projects/tools/blender-4.2.5-linux-x64/blender \
-    -e DISABLE_TELEMETRY=true \
-    -e BLENDERMCP_NO_UPDATE_CHECK=1 \
-    -e BLENDERMCP_ADDONS_DIR=/opt/mcp-for-blender/upstream/src/blender_mcp/bundled \
-    --entrypoint /opt/mcp-for-blender/venv/bin/python \
-    local-ai-openhands:1.43.0 /projects/scripts/openhands/test_upstream_blender_mcp.py
+    --entrypoint /usr/local/bin/python \
+    local-ai-openhands:1.43.0 /projects/scripts/openhands/test_local_blender_mcp.py
 

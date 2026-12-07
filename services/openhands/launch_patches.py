@@ -1,4 +1,7 @@
 """Version-checked, idempotent patches for the Canvas launch boundary."""
+import hashlib
+
+EXPECTED_CONDENSER_METHOD_SHA256 = "20eca66dedb33d484dde3315eec5dd7448c52330d98cb30681fb5429f4b85402"
 WRAPPER = '''
 def launch_source(request, stores, cipher):
     from .local_execution import apply_launch_overrides
@@ -10,10 +13,6 @@ def launch_source(request, stores, cipher):
 def patch_launch_source(source):
     if 'from .local_execution import apply_launch_overrides' in source:
         return source
-    if 'from .local_execution import apply_terminal_mode' in source:
-        return source.replace('from .local_execution import apply_terminal_mode',
-                              'from .local_execution import apply_launch_overrides').replace(
-                                  'return apply_terminal_mode(', 'return apply_launch_overrides(')
     if 'def launch_source(' not in source or '\ndef request_secrets(' not in source or 'def _launch_source(' in source:
         raise ValueError('Unsupported OpenHands launch.py layout')
     source = source.replace('def launch_source(', 'def _launch_source(', 1)
@@ -50,6 +49,9 @@ def patch_condenser_context_switch(source):
     end = source.find(next_method, start + len(marker)) if start >= 0 else -1
     if start < 0 or end < 0:
         raise ValueError("Unsupported OpenHands LocalConversation condenser switch layout")
+    upstream_method = source[start:end]
+    if hashlib.sha256(upstream_method.encode("utf-8")).hexdigest() != EXPECTED_CONDENSER_METHOD_SHA256:
+        raise ValueError("Upstream _condenser_for_switched_llm changed; re-verify the LocalLLM condenser patch")
     replacement = '''    def _condenser_for_switched_llm(
         self,
         current_llm: LLM,
@@ -100,3 +102,82 @@ def patch_condenser_context_switch(source):
         1,
     )
     return source[:start] + replacement + source[end:]
+
+
+def patch_event_service_mcp_lifecycle(source):
+    """Close this conversation's MCP stdio transports between agent runs.
+
+    OpenHands intentionally keeps paused/finished conversations resident so
+    they can be resumed. Its normal EventService.close() cleanup therefore
+    does not run when an agent pauses or finishes a turn, which leaves every
+    conversation's stdio MCP children alive. Suspend only clients owned by
+    this EventService after its run has fully settled. The MCPClient remains
+    reusable and reconnects on the next tool call, so concurrent conversations
+    still get independent servers while idle ones consume no processes.
+    """
+    marker = "# LocalLLM: suspend per-conversation MCP stdio transports"
+    close_marker = "# LocalLLM: close per-conversation MCP transports"
+    run_patch_present = marker in source
+    if run_patch_present and close_marker in source:
+        return source
+
+    run_anchor = "    async def run(\n"
+    task_anchor = "            # Create task but don't await it - runs in background\n"
+    close_anchor = "        if self._conversation:\n            await self.run_state_op(self._conversation.close)\n"
+    if (
+        source.count(close_anchor) != 1
+        or (
+            not run_patch_present
+            and (source.count(run_anchor) != 1 or source.count(task_anchor) != 1)
+        )
+    ):
+        raise ValueError("Unsupported OpenHands EventService run lifecycle layout")
+
+    helper = '''    # LocalLLM: suspend per-conversation MCP stdio transports
+    async def _suspend_mcp_transports_if_idle(self) -> None:
+        async with self._run_lock:
+            if self._closing or self._conversation is None:
+                return
+            if self._run_task is not None and not self._run_task.done():
+                return
+            from .mcp_lifecycle import suspend_conversation_mcp_transports
+
+            await suspend_conversation_mcp_transports(self._conversation)
+
+'''
+    if not run_patch_present:
+        source = source.replace(run_anchor, helper + run_anchor, 1)
+
+    run_finally_hook = '''                    # LocalLLM: release this run's idle MCP children without
+                    # affecting a different conversation or an automatically
+                    # re-armed run. MCP clients reconnect lazily on next use.
+                    if self._run_task is None:
+                        if worker is not None and not worker.done():
+                            worker.add_done_callback(
+                                lambda _: asyncio.create_task(
+                                    self._suspend_mcp_transports_if_idle()
+                                )
+                            )
+                        else:
+                            with suppress(Exception):
+                                await self._suspend_mcp_transports_if_idle()
+
+'''
+    if not run_patch_present:
+        if source.count(task_anchor) != 1:
+            raise ValueError("OpenHands EventService run anchor changed during patch")
+        source = source.replace(task_anchor, run_finally_hook + task_anchor, 1)
+    close_hook = '''        if self._conversation:
+            # LocalLLM: close per-conversation MCP transports during teardown.
+            # Run completion normally suspends these already; this also covers
+            # deletion/shutdown paths and never reaches another conversation.
+            from .mcp_lifecycle import close_conversation_mcp_clients
+
+            with suppress(Exception):
+                await close_conversation_mcp_clients(self._conversation)
+            await self.run_state_op(self._conversation.close)
+'''
+    if source.count(close_anchor) != 1:
+        raise ValueError("OpenHands EventService close anchor changed during patch")
+    source = source.replace(close_anchor, close_hook, 1)
+    return source

@@ -1,6 +1,4 @@
 ---
-noteId: "03c45230f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "manage_animation"
 sidebar_label: "manage_animation"
 description: "Manage Unity animation: Animator control and AnimationClip creation."

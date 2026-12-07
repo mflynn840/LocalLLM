@@ -81,10 +81,12 @@ class CanvasAPI:
         *,
         timeout: int = 300,
         agent_profile_id: str | None = None,
+        max_iterations: int = 18,
+        preserve_conversation: bool = False,
     ) -> dict:
         payload = {
             "workspace": {"working_dir": str(workspace)},
-            "max_iterations": 18,
+            "max_iterations": max_iterations,
             "autotitle": False,
             "tags": {
                 "purpose": "qwen-live-agent-integration-test",
@@ -108,17 +110,27 @@ class CanvasAPI:
         conversation = self.request("/conversations", "POST", payload)
         conversation_id = conversation["id"]
         path = "/conversations/" + conversation_id
+        if payload["tags"].get("purpose") == "qwen-live-agent-integration-test":
+            print(f"LIVE_CONVERSATION_ID={conversation_id}", flush=True)
         if Path(conversation["workspace"]["working_dir"]).resolve() != workspace.resolve():
             self.request(path, "DELETE")
             raise AssertionError("Canvas changed the requested integration workspace")
 
         started = time.monotonic()
         status = "unknown"
+        next_progress = 20
         try:
             while time.monotonic() - started < timeout:
                 status = self.request(path)["execution_status"]
                 if status in FINAL_STATES:
                     break
+                elapsed = time.monotonic() - started
+                if elapsed >= next_progress:
+                    print(
+                        f"LIVE_AGENT_STATUS={status} ELAPSED_SECONDS={int(elapsed)}",
+                        flush=True,
+                    )
+                    next_progress += 20
                 time.sleep(0.4)
             else:
                 self.request(path + "/interrupt", "POST")
@@ -145,7 +157,9 @@ class CanvasAPI:
                 "status": status,
                 "answer": final,
                 "actions": [event for event in events if event.get("kind") == "ActionEvent"],
-                "observations": [event for event in events if event.get("kind") == "ObservationEvent"],
+                "observations": [event for event in events if event.get("kind") in {
+                    "ObservationEvent", "AgentErrorEvent",
+                }],
                 "seconds": round(time.monotonic() - started, 2),
             }
         except Exception:
@@ -160,10 +174,11 @@ class CanvasAPI:
                 pass
             raise
         finally:
-            try:
-                self.request(path, "DELETE")
-            except Exception:
-                pass
+            if not preserve_conversation:
+                try:
+                    self.request(path, "DELETE")
+                except Exception:
+                    pass
 
 
 def action_names(result: dict) -> list[str]:
@@ -173,6 +188,9 @@ def action_names(result: dict) -> list[str]:
 def failed_observations(result: dict) -> list[dict]:
     failed = []
     for event in result["observations"]:
+        if event.get("kind") == "AgentErrorEvent":
+            failed.append(event)
+            continue
         observation = event.get("observation") or {}
         if isinstance(observation, dict) and observation.get("is_error"):
             failed.append(event)
@@ -181,6 +199,20 @@ def failed_observations(result: dict) -> list[dict]:
 
 def has_tool(names: list[str], suffix: str) -> bool:
     return any(name == suffix or name.endswith("_" + suffix) for name in names)
+
+
+def compact_result(result: dict) -> str:
+    errors = []
+    for event in result.get("observations", []):
+        observation = event.get("observation") or {}
+        if event.get("kind") == "AgentErrorEvent" or (
+            isinstance(observation, dict) and observation.get("is_error")
+        ):
+            errors.append(observation_text(event)[:300] or str(event.get("error", ""))[:300])
+    return (
+        f"status={result.get('status')}, seconds={result.get('seconds')}, "
+        f"tools={action_names(result)}, errors={errors}"
+    )
 
 
 def action_payload(action):
@@ -192,6 +224,36 @@ def action_payload(action):
         except json.JSONDecodeError:
             return {}
         return decoded if isinstance(decoded, dict) else {}
+    return {}
+
+
+def observation_text(event: dict) -> str:
+    observation = event.get("observation") or {}
+    content = observation.get("content", []) if isinstance(observation, dict) else []
+    return "\n".join(
+        part.get("text", "") for part in content
+        if isinstance(part, dict) and part.get("type") == "text"
+    )
+
+
+def observation_json(event: dict) -> dict:
+    observation = event.get("observation") or {}
+    content = observation.get("content", []) if isinstance(observation, dict) else []
+    for part in content:
+        if not isinstance(part, dict) or part.get("type") != "text":
+            continue
+        text = part.get("text", "").strip()
+        candidates = [text]
+        brace = text.find("{")
+        if brace > 0:
+            candidates.append(text[brace:])
+        for candidate in candidates:
+            try:
+                value = json.loads(candidate)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(value, dict):
+                return value
     return {}
 
 
@@ -244,10 +306,15 @@ class OpenHandsLiveQwenAgentTests(unittest.TestCase):
     def run_agent(self, prompt: str, *, timeout: int = 300) -> dict:
         return self.api.run(self.settings, self.root, prompt, timeout=timeout)
 
-    def run_design_agent(self, prompt: str, workspace: Path, *, timeout: int = 360) -> dict:
+    def run_design_agent(
+        self, prompt: str, workspace: Path, *, timeout: int = 360,
+        preserve_conversation: bool = False,
+    ) -> dict:
         return self.api.run(
             None, workspace, prompt, timeout=timeout,
             agent_profile_id=self.design_profile["id"],
+            max_iterations=180,
+            preserve_conversation=preserve_conversation,
         )
 
     def test_3d_profile_uses_blender_mcp_and_returns_a_png_preview(self):
@@ -263,7 +330,7 @@ class OpenHandsLiveQwenAgentTests(unittest.TestCase):
             result = self.run_design_agent(prompt, workspace)
 
             names = action_names(result)
-            self.assertEqual(result["status"], "finished", result)
+            self.assertEqual(result["status"], "finished", compact_result(result))
             self.assertTrue(has_tool(names, "run_blender_script"), names)
             self.assertTrue(has_tool(names, "look"), names)
             self.assertFalse(has_tool(names, "terminal"), names)
@@ -278,6 +345,103 @@ class OpenHandsLiveQwenAgentTests(unittest.TestCase):
             previews = list(workspace.glob("*.png"))
             self.assertTrue(previews, f"Agent did not save a rendered PNG under {workspace}")
             self.assertTrue(any(path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n") for path in previews))
+
+    def test_3d_profile_builds_stylized_game_car_and_sprite(self):
+        project = self.root / "game_assets" / "stylized_car_retry"
+        project.mkdir(parents=True, exist_ok=True)
+        blend = project / "stylized_game_car_retry.blend"
+        sprite = project / "stylized_game_car_retry_sprite.png"
+        tool_project = project.relative_to(self.root).as_posix()
+        tool_blend = f"{tool_project}/{blend.name}"
+        tool_sprite = f"{tool_project}/{sprite.name}"
+        self.assertFalse(blend.exists(), "The game asset test must create a fresh scene")
+        self.assertFalse(sprite.exists(), "The sprite test must create a fresh PNG")
+
+        prompt = f"""Create a polished, stylized low-to-mid-poly compact rally car as a reusable game asset. Start from an empty Blender scene; do not open or restore any prior .blend. Save the editable scene at the workspace-relative path `{tool_blend}` and its hero sprite at `{tool_sprite}`.
+
+Art direction: friendly, chunky proportions with a strong thumbnail silhouette, a short rounded body, exaggerated fenders, four oversized fitted tires, simple readable windows and lamps, and a playful two-color body palette with tasteful dark trim. Make it feel intentionally designed and polished, not like stacked primitives or a photoreal car. Separate and name the body, glass, wheels, lights and trim. Put the origin at the ground center, make Z up, set the vehicle front toward -Y, and use a sensible roughly 3-meter scale.
+
+Use only the single `local-blender` MCP. First call `blender_info` and use the reported Blender version; do not assume an API that version lacks. Pass Blender Python inline in the required `script` argument to `run_blender_script`; never write a .py file through terminal, shell heredoc or Blender CLI. Keep each Blender script at or below 1,800 characters and each call focused on one feature. Blender MCP paths use the mounted `/projects` workspace, so use the relative paths above and never `/home/michael/...`. Omit `blend_file` only for the first fresh scene; after its first save, pass `{tool_blend}` as `blend_file` on every edit. For Blender 4.2.5, do not use `Mesh.use_auto_smooth`; set `polygon.use_smooth` on supported meshes. Never call `bpy.ops.wm.open_mainfile` from the script. Use smooth shading on curved body surfaces, clean bevels and deliberate material regions. Create a simple studio setup with an orthographic three-quarter camera, readable key/fill/rim lighting, a 512x512 transparent RGBA render, and no opaque ground plane in the sprite.
+
+Required checklist:
+1. Build a complete car silhouette and save the fresh `.blend` early.
+2. Add wheels/tires, windows, lamps, grille, bumpers and restrained game-scale details with clear names and materials.
+3. Add the orthographic hero camera and studio lights, set transparent film and an RGBA output for the sprite.
+4. Reopen and inspect `{tool_blend}` with `get_scene_info` or `inspect_blend`.
+5. Call `look(path="{tool_blend}", mode="angles", views=["front-right", "left"], output_prefix="stylized_review")`; inspect the actual returned pixels, correct framing and silhouette, then repeat the render-and-refine pass at least twice after blockout.
+6. Render the final sprite PNG to `{tool_sprite}` with `render_blend` using the saved hero camera. Inspect its pixels, check the car is fully framed and that transparent pixels remain around it, then save the `.blend` and report both paths honestly.
+
+If an MCP call returns an error, use its text to correct the next call and continue from the last saved scene. Do not stop until every checklist item is complete."""
+
+        result = self.run_design_agent(
+            prompt, self.root, timeout=3600, preserve_conversation=True,
+        )
+        names = action_names(result)
+        self.assertEqual(result["status"], "finished", compact_result(result))
+        self.assertGreaterEqual(sum(name.endswith("run_blender_script") for name in names), 3, names)
+        self.assertTrue(has_tool(names, "blender_info"), names)
+        self.assertTrue(has_tool(names, "look"), names)
+        self.assertTrue(has_tool(names, "render_blend"), names)
+        self.assertTrue(has_tool(names, "inspect_blend") or has_tool(names, "get_scene_info"), names)
+        self.assertFalse(has_tool(names, "terminal"), names)
+        self.assertFalse(any("upstream-blender" in name for name in names), names)
+
+        observations_by_call = {event.get("tool_call_id"): event for event in result["observations"]}
+        blender_actions = [
+            event for event in result["actions"]
+            if str(event.get("tool_name", "")).endswith("run_blender_script")
+        ]
+        blender_arguments = [action_payload(event.get("action")) for event in blender_actions]
+        self.assertTrue(any(list(find_key(action, "script")) for action in blender_arguments), names)
+        self.assertFalse(any(list(find_key(action, "script_path")) for action in blender_arguments), names)
+        scripts = [
+            script
+            for action in blender_arguments
+            for script in find_key(action, "script")
+            if isinstance(script, str)
+        ]
+        self.assertTrue(scripts, "No inline Blender scripts were submitted")
+        for script in scripts:
+            self.assertLessEqual(len(script), 1800, "Blender scripts should stay short and focused")
+            self.assertNotIn("use_auto_smooth", script)
+            self.assertNotIn("bpy.ops.wm.open_mainfile", script)
+        script_results = [
+            (action, observation_json(observations_by_call.get(action.get("tool_call_id"), {})))
+            for action in blender_actions
+        ]
+        saved_indexes = [
+            index for index, (_, output) in enumerate(script_results)
+            if output.get("exit_code") == 0 and blend.name in output.get("output", "")
+        ]
+        self.assertTrue(saved_indexes, script_results)
+        for action, _ in script_results[saved_indexes[0] + 1:]:
+            args = action_payload(action.get("action")).get("data", {})
+            self.assertTrue(
+                args.get("blend_file", "").endswith(blend.name)
+                or args.get("path", "").endswith(blend.name),
+                f"Later Blender edit did not reopen its saved scene: {args}",
+            )
+        self.assertGreaterEqual(sum(output.get("exit_code") == 0 for _, output in script_results), 3)
+
+        successful_angle_preview = False
+        successful_sprite_render = False
+        for action in result["actions"]:
+            name = str(action.get("tool_name", ""))
+            args = action_payload(action.get("action")).get("data", {})
+            observation = observations_by_call.get(action.get("tool_call_id"), {})
+            if not observation or (observation.get("observation") or {}).get("is_error", False):
+                continue
+            if name.endswith("look") and args.get("mode") == "angles":
+                successful_angle_preview = True
+            if name.endswith("render_blend") and args.get("output_path", "").endswith(sprite.name):
+                successful_sprite_render = True
+        self.assertTrue(successful_angle_preview, "No successful multi-angle Blender pixel review")
+        self.assertTrue(successful_sprite_render, "No successful saved-camera sprite render")
+        self.assertTrue(blend.is_file(), f"Agent did not create {blend} from scratch")
+        self.assertTrue(sprite.is_file(), f"Agent did not create {sprite}")
+        sprite_bytes = sprite.read_bytes()
+        self.assertTrue(sprite_bytes.startswith(b"\x89PNG\r\n\x1a\n"), sprite)
+        self.assertEqual(sprite_bytes[25], 6, "The hero sprite PNG should contain RGBA pixels")
 
     def test_file_tools_create_read_and_guarded_edit_work_together(self):
         token = f"QWEN_FILE_{os.urandom(6).hex()}"

@@ -1,4 +1,3 @@
-
 Task 5: Browser-Based Factory Automation Game
 
 Develop a polished, playable 2D factory automation game inspired by Factorio and Shapez.

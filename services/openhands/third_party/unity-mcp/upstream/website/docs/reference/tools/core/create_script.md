@@ -1,6 +1,4 @@
 ---
-noteId: "03c4a051f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "create_script"
 sidebar_label: "create_script"
 description: "Create a new C# script at the given project path."

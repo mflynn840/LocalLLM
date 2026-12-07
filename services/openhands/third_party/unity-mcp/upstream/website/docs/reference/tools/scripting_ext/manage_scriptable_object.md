@@ -1,6 +1,4 @@
 ---
-noteId: "03c5d8d3f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "manage_scriptable_object"
 sidebar_label: "manage_scriptable_object"
 description: "Creates and modifies ScriptableObject assets using Unity SerializedObject property paths."

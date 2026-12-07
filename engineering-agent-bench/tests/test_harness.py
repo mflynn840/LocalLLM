@@ -478,6 +478,35 @@ def test_context_compaction_preserves_tool_pairs():
     assert result[2:] == messages[-2:]
 
 
+def test_qwen_context_budgets_use_utf8_bytes_and_include_tool_schemas():
+    from engineering_bench.context import compact, estimate
+    from engineering_bench.core import Model
+
+    model = Model.model_validate(
+        {
+            "id": "qwen4_heretic",
+            "context_window_tokens": 200000,
+            "context_window_bytes": 600000,
+            "output_reserve_bytes": 32768,
+            "max_tokens": 8192,
+        }
+    )
+    messages = [
+        {"role": "system", "content": "code task"},
+        {"role": "user", "content": "repair the parser"},
+        {"role": "user", "content": "old tool output " + "x" * 600000},
+        {"role": "assistant", "content": "inspection"},
+        {"role": "user", "content": "continue"},
+    ]
+    tools = [{"type": "function", "function": {"name": "inspect", "parameters": {"x": "y" * 500}}}]
+    prompt_limit = model.context_window_bytes - model.output_reserve_bytes
+    assert estimate(messages, tools) > estimate(messages)
+    compacted, _ = compact(messages, prompt_limit, tools)
+    assert len(compacted) < len(messages)
+    assert estimate(compacted, tools) <= prompt_limit
+    assert model.context_window_tokens == 200000
+
+
 def test_weighted_scoring_partial_credit_and_gate():
     from pydantic import ValidationError
 
@@ -721,7 +750,7 @@ def test_docker_task_cpu_limit_is_checked_against_daemon(tmp_path, monkeypatch):
         raise AssertionError(f"unexpected command: {args}")
 
     monkeypatch.setattr("engineering_bench.core.subprocess.run", fake_run)
-    assert "task cpu_cores (12) exceeds Docker daemon CPUs (8)" in validate(task)
+    assert "task cpu_cores (12) exceeds Docker daemon CPUs (8)" in validate(task, check_environment=True)
 
 
 def test_report_generation_and_csv(tmp_path):
@@ -1219,6 +1248,18 @@ os._exit(0)
         ).returncode
         != 0
     )
+
+
+def test_cleanup_orphans_recovers_legacy_log_directory_records(tmp_path, monkeypatch):
+    from engineering_bench import docker_volume
+
+    record = tmp_path / "interrupted-run" / "logs" / ".docker-resources.json"
+    record.parent.mkdir(parents=True)
+    record.write_text("{}")
+    recovered = []
+    monkeypatch.setattr(docker_volume, "cleanup_record", recovered.append)
+    docker_volume.cleanup_orphans(tmp_path)
+    assert recovered == [record]
 
 
 @pytest.mark.skipif(

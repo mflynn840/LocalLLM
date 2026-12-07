@@ -1,9 +1,3 @@
----
-noteId: "03c03380f1ad11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # Unity-MCP Tools Reference
 
 Complete reference for all MCP tools. Each tool includes parameters, types, and usage examples.

@@ -1,9 +1,3 @@
----
-noteId: "b47e7591ed2711f18cc4bf548aaf502a"
-tags: []
-
----
-
 # Test Guide
 
 This directory contains two kinds of tests:

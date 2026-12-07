@@ -23,6 +23,7 @@ services:
       DO_NOT_TRACK: "1"
     volumes:
       - openhands-state:/home/openhands/.openhands
+      - ./config/openhands-agents:/home/openhands/.agents/agents:ro
       - ./workspace:/projects:rw
       - ../runtime/openhands-host:/run/openhands-host:ro
     pids_limit: 512

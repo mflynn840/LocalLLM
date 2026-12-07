@@ -17,11 +17,13 @@ from uuid import uuid4
 
 import httpx
 from mcp.server.fastmcp import FastMCP
+from mcp_output import bounded_output
 
 ROOT = Path(os.environ.get("REPO_CONTEXT_ROOT", "/projects")).resolve()
 EMBEDDINGS = os.environ.get("EMBEDDING_URL", "http://embedding-server:8081/v1") + "/embeddings"
 MAX_FILE_BYTES = 128_000
 MAX_CHUNKS = 400
+MAX_WEB_LOADER_RESPONSE_BYTES = 1_000_000
 WORDS = re.compile(r"[\w.-]+")
 SEARCH_TERMS = re.compile(r"[^\W_]+")
 STOP_WORDS = {"a", "an", "and", "for", "in", "is", "of", "the", "this", "to", "where", "which"}
@@ -55,7 +57,12 @@ def snapshot():
     revision = git("rev-parse", "--verify", "HEAD").stdout.strip() or None
     files = {}
     for name in sorted(set(listing.stdout.split("\0")) - {""}):
-        if DENIED.search(name) or name.startswith(("runtime/", "models/", "workspace/", "llama.cpp/")):
+        parts = Path(name).parts
+        if (DENIED.search(name)
+                or "third_party" in parts
+                or parts[:1] == ("heretic-master",)
+                or parts[:2] == ("config", "openhands-skills-archive")
+                or name.startswith(("runtime/", "models/", "workspace/", "llama.cpp/"))):
             continue
         path = ROOT / name
         try:
@@ -158,14 +165,16 @@ def similarity(a, b):
 
 
 @server.tool()
+@bounded_output
 def repo_search(
     query: str, limit: int = 5, mode: Literal["auto", "exact", "hybrid"] = "auto",
     scope: Literal["active", "all", "client"] = "active",
 ) -> dict:
-    """Find live repo paths or text. Auto uses exact for single terms, hybrid for phrases.
+    """Find live first-party repo paths or text. Auto uses exact for single terms, hybrid for phrases.
 
     On the LocalLLM deployment repo, active searches cover the backend checkout.
-    Use client for the separate portable deployment or all for both.
+    Vendored third_party and heretic-master trees are excluded by default. Use client
+    for the separate portable deployment or all for both.
     """
     global pending
     if not 1 <= len(query.strip().strip("`")) <= 300:
@@ -266,6 +275,7 @@ def repo_search(
 
 
 @server.tool()
+@bounded_output
 def symbol_lookup(name: str, limit: int = 8) -> dict:
     """Locate Python or JS/TS definitions and textual candidate references for an identifier."""
     if not re.fullmatch(r"[\w$]{1,100}", name):
@@ -296,6 +306,7 @@ def symbol_lookup(name: str, limit: int = 8) -> dict:
 
 
 @server.tool()
+@bounded_output
 def docs_lookup(package: str, version: str | None = None) -> dict:
     """Find local dependency declarations and official releases.
 
@@ -327,10 +338,17 @@ def docs_lookup(package: str, version: str | None = None) -> dict:
         key = os.environ.get("WEB_LOADER_API_KEY")
         if key and os.environ.get("ENABLE_WEB_SEARCH", "true").lower() in {"true", "1", "yes", "on"}:
             try:
-                response = httpx.post("http://web-loader:8001/load", json={"urls": [url]},
-                                      headers={"Authorization": f"Bearer {key}"}, timeout=10)
-                response.raise_for_status()
-                page = response.json()[0]
+                with httpx.stream(
+                    "POST", "http://web-loader:8001/load", json={"urls": [url]},
+                    headers={"Authorization": f"Bearer {key}"}, timeout=10,
+                ) as response:
+                    response.raise_for_status()
+                    raw = bytearray()
+                    for chunk in response.iter_bytes():
+                        if len(raw) + len(chunk) > MAX_WEB_LOADER_RESPONSE_BYTES:
+                            raise ValueError("Web-loader response exceeded the 1 MB read limit.")
+                        raw.extend(chunk)
+                page = json.loads(raw)[0]
                 result["release_notes"] = page["page_content"][:3500]
                 result["release_status"] = "retrieved"
             except (httpx.HTTPError, IndexError, KeyError, ValueError):
@@ -341,6 +359,7 @@ def docs_lookup(package: str, version: str | None = None) -> dict:
 
 
 @server.tool()
+@bounded_output
 def check_changes(check: Literal["status", "diff_check", "python_syntax"] = "diff_check") -> dict:
     """Run a read-only Git or Python syntax check and return a receipt with actual results."""
     receipt = uuid4().hex

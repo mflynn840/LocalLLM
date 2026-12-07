@@ -25,6 +25,10 @@ def load_repo_module(module_name: str, *relative_path: str) -> ModuleType:
     module = importlib.util.module_from_spec(spec)
     previous = sys.modules.get(module_name)
     sys.modules[module_name] = module
+    service_path = str(source.parent)
+    inserted_path = service_path not in sys.path
+    if inserted_path:
+        sys.path.insert(0, service_path)
     try:
         spec.loader.exec_module(module)
     except BaseException:
@@ -33,4 +37,7 @@ def load_repo_module(module_name: str, *relative_path: str) -> ModuleType:
         else:
             sys.modules[module_name] = previous
         raise
+    finally:
+        if inserted_path:
+            sys.path.remove(service_path)
     return module

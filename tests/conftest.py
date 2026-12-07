@@ -16,6 +16,20 @@ if str(WEB_TOOLS_PATH) not in sys.path:
     sys.path.insert(0, str(WEB_TOOLS_PATH))
 
 
+@pytest.fixture(autouse=True)
+def _no_secret_env(monkeypatch):
+    """Keep developer credentials out of test behavior and failure output."""
+    for name in (
+        "LITELLM_API_KEY",
+        "LITELLM_MASTER_KEY",
+        "OPENHANDS_API_KEY",
+        "ORCA_API_TOKEN",
+        "HF_TOKEN",
+        "OH_API_KEY",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+
 @pytest.fixture
 def repo_root() -> Path:
     return REPO_ROOT

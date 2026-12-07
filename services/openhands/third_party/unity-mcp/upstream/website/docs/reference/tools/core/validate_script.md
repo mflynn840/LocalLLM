@@ -1,6 +1,4 @@
 ---
-noteId: "03c53c93f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "validate_script"
 sidebar_label: "validate_script"
 description: "Validate a C# script and return diagnostics."

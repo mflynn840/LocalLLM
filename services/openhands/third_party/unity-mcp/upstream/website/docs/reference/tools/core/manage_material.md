@@ -1,6 +1,4 @@
 ---
-noteId: "03c58ab4f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "manage_material"
 sidebar_label: "manage_material"
 description: "Manages Unity materials (set properties, colors, shaders, etc)."

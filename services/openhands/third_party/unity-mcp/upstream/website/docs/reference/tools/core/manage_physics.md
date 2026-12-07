@@ -1,6 +1,4 @@
 ---
-noteId: "03c4ee75f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "manage_physics"
 sidebar_label: "manage_physics"
 description: "Manage physics settings, collision matrix, materials, joints, queries, and validation."

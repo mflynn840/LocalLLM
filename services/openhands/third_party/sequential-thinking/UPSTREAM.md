@@ -1,9 +1,3 @@
----
-noteId: "e8ed6120f1bd11f1a8dbef37b03ca7dd"
-tags: []
-
----
-
 # Upstream source
 
 The complete tracked package source tree for

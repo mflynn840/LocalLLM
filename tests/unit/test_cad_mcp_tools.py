@@ -5,7 +5,6 @@ import json
 import os
 import stat
 from pathlib import Path
-import hashlib
 import inspect
 import sys
 import tempfile
@@ -59,6 +58,27 @@ class CadMcpToolTests(unittest.TestCase):
         parameters = inspect.signature(blender_mcp.run_blender_script).parameters
         self.assertIs(parameters["script"].default, inspect.Parameter.empty)
         self.assertNotIn("script_path", parameters)
+
+    def test_blender_python_syntax_errors_are_reported_before_launch(self):
+        with patch.object(blender_mcp, "blender_executable") as executable:
+            result = json.loads(blender_mcp.run_blender_script(script="value = 08"))
+        executable.assert_not_called()
+        self.assertEqual(result["exit_code"], 2)
+        self.assertIn("syntax error", result["output"])
+
+    def test_blender_workspace_path_errors_are_returned_to_the_agent(self):
+        outside = Path(tempfile.gettempdir()) / "outside-cad-scene.blend"
+        outside.touch()
+        try:
+            with patch.object(blender_mcp, "blender_executable") as executable:
+                result = json.loads(blender_mcp.run_blender_script(
+                    script="import bpy", blend_file=str(outside),
+                ))
+            executable.assert_not_called()
+            self.assertEqual(result["exit_code"], 2)
+            self.assertIn("inside the configured project workspace", result["output"])
+        finally:
+            outside.unlink(missing_ok=True)
 
     def test_3mf_maker_creates_multi_part_mm_package_for_independent_evaluator(self):
         stl = self.root / "body.stl"
@@ -138,18 +158,45 @@ bpy.ops.wm.save_as_mainfile(filepath={str(blend)!r})'''
                 script="import bpy\nassert bpy.data.filepath.endswith('smoke.blend')",
                 path=str(blend),
             ))
+            failed_script = json.loads(blender_mcp.run_blender_script(
+                script="import bpy\nraise RuntimeError('expected smoke failure')",
+                blend_file=str(blend),
+            ))
             scene = json.loads(blender_mcp.inspect_blend(str(blend)))
-            render = blender_mcp.render_blend(str(blend), str(png), width=128, height=128)
+            render = blender_mcp.render_blend(
+                str(blend), str(png), width=128, height=128, timeout_seconds=180,
+            )
+            image_review = blender_mcp.look(
+                path=str(self.root), mode="image", image_path=png.name,
+            )
+            angle_review = blender_mcp.look(
+                path=str(blend), views=["front-right", "rear-left"],
+                output_prefix="automotive_review", max_size=128, samples=1,
+                timeout_seconds=180,
+            )
+            invalid_angle_review = blender_mcp.look(path=str(blend), views=["front-rightish"])
         images = [item for item in render.content if isinstance(item, ImageContent)]
+        viewed = [item for item in image_review.content if isinstance(item, ImageContent)]
+        angled = [item for item in angle_review.content if isinstance(item, ImageContent)]
+        invalid_angle_text = " ".join(
+            item.text for item in invalid_angle_review.content if hasattr(item, "text")
+        )
 
         self.assertEqual(result["exit_code"], 0)
         self.assertTrue(blend.stat().st_mode & stat.S_IWGRP, "Blender-saved files must be writable by the shared workspace group")
         self.assertEqual(path_result["exit_code"], 0)
+        self.assertEqual(failed_script["exit_code"], 1)
+        self.assertIn("expected smoke failure", failed_script["output"])
         self.assertEqual(scene["objects"][0]["name"], "SmokeCube")
         self.assertEqual(scene["objects"][0]["faces"], 6)
         self.assertEqual(len(images), 1)
-        self.assertEqual(images[0].mimeType, "image/png")
+        self.assertEqual(images[0].mime_type, "image/png")
         self.assertTrue(base64.b64decode(images[0].data).startswith(b"\x89PNG\r\n\x1a\n"))
+        self.assertEqual(len(viewed), 1)
+        self.assertEqual(viewed[0].mime_type, "image/png")
+        self.assertEqual(len(angled), 2)
+        self.assertTrue(all(item.mime_type == "image/png" for item in angled))
+        self.assertIn("Unknown view names: front_rightish", invalid_angle_text)
 
     def test_workspace_paths_reject_files_outside_the_project(self):
         outside = Path(tempfile.gettempdir()) / "outside-cad-file.stl"
@@ -159,21 +206,6 @@ bpy.ops.wm.save_as_mainfile(filepath={str(blend)!r})'''
                 common.workspace_path(str(outside), must_exist=True)
         finally:
             outside.unlink(missing_ok=True)
-
-    def test_complete_pinned_upstream_blender_source_is_vendored_intact(self):
-        vendor_root = SERVICE_DIR / "third_party" / "mcp-for-blender"
-        manifest = vendor_root / "VENDOR_MANIFEST.sha256"
-        entries = manifest.read_text(encoding="utf-8").splitlines()
-        self.assertEqual(len(entries), 98)
-        for entry in entries:
-            expected, relative_path = entry.split("  ", 1)
-            path = vendor_root / relative_path
-            self.assertTrue(path.is_file(), relative_path)
-            self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), expected, relative_path)
-        self.assertTrue((vendor_root / "upstream" / "src/blender_mcp/server.py").is_file())
-        self.assertTrue((vendor_root / "upstream" / "src/blender_mcp/bundled/addon.py").is_file())
-        self.assertTrue((vendor_root / "upstream" / "LICENSE").is_file())
-
 
 if __name__ == "__main__":
     unittest.main()

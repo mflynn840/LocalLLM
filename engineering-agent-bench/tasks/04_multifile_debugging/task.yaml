@@ -7,7 +7,7 @@ ready: true
 required_hardware: []
 timeout_seconds: 3600
 max_generated_tokens: 300000
-max_input_tokens: 50000000
+max_input_bytes: 250000000
 max_tool_calls: 500
 max_inference_requests: 500
 max_command_seconds: 300

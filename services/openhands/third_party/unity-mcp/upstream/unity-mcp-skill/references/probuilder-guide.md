@@ -1,9 +1,3 @@
----
-noteId: "03c00c71f1ad11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # ProBuilder Workflow Guide
 
 Patterns and best practices for AI-driven ProBuilder mesh editing through MCP for Unity.

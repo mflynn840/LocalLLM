@@ -1,6 +1,4 @@
 ---
-noteId: "03c081a0f1ad11f1945c0fdb2f7dd66f"
-tags: []
 id: "unity-compat"
 slug: "/architecture/unity-compat"
 title: "Unity API Compatibility Shims"

@@ -1,9 +1,3 @@
----
-noteId: "95110480f1ae11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 ## How this repo depends on Playwright
 
 This repo ships the npm package `@playwright/mcp`. The MCP server itself is in

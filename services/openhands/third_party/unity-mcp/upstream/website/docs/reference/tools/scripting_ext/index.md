@@ -1,6 +1,4 @@
 ---
-noteId: "03c5b1c0f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "scripting_ext tools"
 sidebar_label: "scripting_ext"
 description: "MCP for Unity tools in the scripting_ext group."

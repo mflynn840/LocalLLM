@@ -1,6 +1,4 @@
 ---
-noteId: "03c4c762f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "manage_asset"
 sidebar_label: "manage_asset"
 description: "Performs asset operations (import, create, modify, delete, etc.) in Unity."

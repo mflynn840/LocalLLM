@@ -1,9 +1,3 @@
----
-noteId: "02f78c51f1ad11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # Contributor Covenant Code of Conduct
 
 ## Our Pledge

@@ -1,6 +1,6 @@
 ---
 name: model-evaluation
-description: Use for model evaluation; Choose metrics from decision costs.
+description: Use when measuring a model; prevents leakage and reports per-group errors, sample counts, and uncertainty.
 ---
 
 Define the prediction target, unit of analysis and baseline before evaluation. Prevent leakage by splitting at the correct subject, time or group boundary. Report the selected primary metric, per-group failure cases, uncertainty and sample counts, and reserve the test set for the final frozen configuration.
@@ -16,6 +16,3 @@ Define the prediction target, unit of analysis and baseline before evaluation. P
 
 Check that every row maps to one prediction and labels match the declared class order. Accuracy can hide minority-class failures; macro averages can hide calibration and ranking problems. Do not tune on the final test set.
 
-## Resources
-
-Use the bounded shared helpers described in [capability-tools.md](../repository-exploration/references/capability-tools.md). Invoke only the command relevant to the current task; scripts never run on skill load.

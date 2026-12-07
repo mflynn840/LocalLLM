@@ -1,6 +1,4 @@
 ---
-noteId: "03c563a3f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "manage_graphics"
 sidebar_label: "manage_graphics"
 description: "Manage rendering graphics: volumes, post-processing, light baking, rendering stats, pipeline settings, and URP renderer features."

@@ -1,6 +1,4 @@
 ---
-noteId: "03c4c763f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "manage_build"
 sidebar_label: "manage_build"
 description: "Manage Unity player builds — trigger builds, switch platforms, configure settings, manage build scenes and profiles, run batch builds across platforms."

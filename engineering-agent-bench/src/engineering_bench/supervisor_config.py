@@ -15,7 +15,7 @@ class SupervisorConfig(BaseModel):
     checklist_path: str | None = None
     review_model: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_-]+$")
     max_review_requests: int = Field(default=3, ge=1)
-    max_review_input_tokens: int = Field(default=30000, ge=1)
+    max_review_input_bytes: int = Field(default=150000, ge=1)
     max_review_generated_tokens: int = Field(default=1500, ge=1)
     review_timeout_seconds: float = Field(default=60, gt=0)
     manual_wait_seconds: float = Field(default=300, gt=0)

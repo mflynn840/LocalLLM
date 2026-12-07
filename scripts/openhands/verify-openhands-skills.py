@@ -10,7 +10,7 @@ workspace = Path(os.environ["OPENHANDS_WORKSPACE_PATH"])
 bundle = Path.home() / ".agents/skills"
 catalog = json.loads((workspace / "config/openhands-skill-inventory.json").read_text())
 required = [name for group in catalog.values() for name in group]
-assert len(required) == len(set(required)) == 141
+assert len(required) == len(set(required)) == 25
 loaded = {skill.name: skill for skill in AgentContext(load_user_skills=True).skills}
 for name in required:
     source = bundle / name / "SKILL.md"

@@ -1,6 +1,4 @@
 ---
-noteId: "03c081a3f1ad11f1945c0fdb2f7dd66f"
-tags: []
 id: "docs"
 slug: "/contributing/docs"
 title: "Docs Workflow"

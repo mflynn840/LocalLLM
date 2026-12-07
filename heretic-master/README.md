@@ -1,9 +1,3 @@
----
-noteId: "b47e7590ed2711f18cc4bf548aaf502a"
-tags: []
-
----
-
 # THIS REPOSITORY HAS BEEN ARCHIVED. See https://github.com/p-e-w/heretic/issues/601 for more information.
 
 <div align="center">

@@ -145,7 +145,8 @@ def test_qwen4_heretic_full_suite_configs_are_well_formed():
     assert model.model == "qwen4-35b-a3b-heretic"
     assert model.endpoint == "http://127.0.0.1:4001/v1"
     assert model.api_key_env == "LITELLM_MASTER_KEY"
-    assert model.context_window == 200000
+    assert model.context_window_tokens == 200000
+    assert model.context_window_bytes == 600000
     assert model.max_tokens == 8192
     assert model.quantization == "Q4_K_M"
 
@@ -163,7 +164,7 @@ def test_qwen4_heretic_full_suite_configs_are_well_formed():
     assert experiment.models == ["qwen4_heretic"]
     assert experiment.repetitions == 1
     assert experiment.max_concurrent_runs == 1
-    assert experiment.profile.max_input_tokens == 50000000
+    assert experiment.profile.max_input_bytes == 250000000
     assert experiment.profile.max_generated_tokens == 1000000
     assert experiment.max_run_retries == 3
 

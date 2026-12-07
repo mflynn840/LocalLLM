@@ -1,6 +1,4 @@
 ---
-noteId: "03c47942f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "import_model_file"
 sidebar_label: "import_model_file"
 description: "Import a local 3D model file that already exists on disk (e.g. an FBX/OBJ/glTF exported from Blender or another DCC tool) into the Unity project."

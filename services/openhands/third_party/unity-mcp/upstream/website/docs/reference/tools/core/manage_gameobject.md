@@ -1,6 +1,4 @@
 ---
-noteId: "03c4ee71f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "manage_gameobject"
 sidebar_label: "manage_gameobject"
 description: "Performs CRUD operations on GameObjects."

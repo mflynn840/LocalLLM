@@ -1,9 +1,3 @@
----
-noteId: "0354a072f1ad11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # Security Policy
 
 ## Reporting a Vulnerability

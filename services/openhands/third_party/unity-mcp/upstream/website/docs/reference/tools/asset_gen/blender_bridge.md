@@ -1,6 +1,4 @@
 ---
-noteId: "03c45232f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "blender_bridge"
 sidebar_label: "blender_bridge"
 description: "Bridge to a running Blender that has the BlenderMCP addon connected (socket, default 127.0.0.1:9876; configured in Window > MCP for Unity > Generative > Blender Bridge)."

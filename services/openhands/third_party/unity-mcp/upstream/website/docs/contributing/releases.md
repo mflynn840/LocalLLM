@@ -1,9 +1,3 @@
----
-noteId: "03c0a8b0f1ad11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # Releasing (Maintainers)
 
 This repo uses a two-branch flow to keep `main` stable for users:

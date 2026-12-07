@@ -1,6 +1,4 @@
 ---
-noteId: "03c58ab0f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "execute_menu_item"
 sidebar_label: "execute_menu_item"
 description: "Execute a Unity menu item by path."

@@ -38,12 +38,12 @@ class SkillSelectionTests(unittest.TestCase):
         self.assertIn("arxiv", selected)
         self.assertIn("paperswithcode", selected)
 
-    def test_capability_discovery_selects_lazy_tool_only_for_discovery_requests(self):
+    def test_capability_discovery_stays_available_for_later_turns(self):
         config = {name: {'enabled': True} for name in (
             'local-file-edit', 'local-repo-context', 'lazy-tools')}
-        for query in ('Find available MCP tools', 'Search the tool catalog for a database capability'):
+        for query in ('Find available MCP tools', 'Search the tool catalog for a database capability',
+                      'Edit this Python file'):
             self.assertIn('lazy-tools', selection.select_mcp_servers(config, query, []))
-        self.assertNotIn('lazy-tools', selection.select_mcp_servers(config, 'Edit this Python file', []))
         config['lazy-tools']['enabled'] = False
         self.assertNotIn('lazy-tools', selection.select_mcp_servers(config, 'Use lazy-tool', []))
 
@@ -59,6 +59,13 @@ class SkillSelectionTests(unittest.TestCase):
             config, "unrelated", [], {"unitymcp": "1"}).keys())
         self.assertFalse(expected & selection.select_mcp_servers(
             config, "Tune model sampling settings", []).keys())
+
+    def test_blender_skill_selects_only_the_blender_server(self):
+        config = {name: {"enabled": True} for name in (
+            "local-file-edit", "local-repo-context", "local-blender", "local-3mf-maker")}
+        selected = selection.select_mcp_servers(config, "unrelated", ["blender-mcp"])
+        self.assertIn("local-blender", selected)
+        self.assertNotIn("local-3mf-maker", selected)
     def test_dataset_leakage_request_selects_dataset_validation(self):
         result = selection.rank_skills(SKILLS, "Check whether training and test IDs leak across dataset splits")
         self.assertEqual(result[0], "dataset-validation")
@@ -86,7 +93,7 @@ class SkillSelectionTests(unittest.TestCase):
             config, "Check the frontend browser rendering at a narrow viewport",
             ["frontend-visual-testing"],
         )
-        self.assertEqual(set(result), {"local-file-edit", "local-repo-context", "npm-playwright-mcp"})
+        self.assertEqual(set(result), {"local-file-edit", "local-repo-context", "lazy-tools", "npm-playwright-mcp"})
 
     def test_docs_selection_is_current_and_version_specific(self):
         config = {name: {"enabled": True} for name in (

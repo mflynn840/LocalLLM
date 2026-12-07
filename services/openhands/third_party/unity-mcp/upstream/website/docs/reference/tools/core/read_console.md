@@ -1,6 +1,4 @@
 ---
-noteId: "03c53c90f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "read_console"
 sidebar_label: "read_console"
 description: "Gets messages from or clears the Unity Editor console."

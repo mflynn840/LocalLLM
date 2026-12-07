@@ -1,9 +1,3 @@
----
-noteId: "03c0cfc1f1ad11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # Adding Custom Tools to MCP for Unity
 
 MCP for Unity makes it easy to extend your AI assistant with custom capabilities. Using C# attributes and reflection, the system automatically discovers and registers your tools—no manual configuration needed.

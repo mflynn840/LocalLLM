@@ -1,9 +1,3 @@
----
-noteId: "0354a070f1ad11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # MCP for Unity — Editor Plugin Guide
 
 Use this guide to configure and run MCP for Unity inside the Unity Editor. Installation is covered elsewhere; this document focuses on the Editor window, client configuration, and troubleshooting.

@@ -1,9 +1,3 @@
----
-noteId: "c641ca80f1ae11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # Microsoft Playwright MCP vendor record
 
 - Upstream: <https://github.com/microsoft/playwright-mcp>

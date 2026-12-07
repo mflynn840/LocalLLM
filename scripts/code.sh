@@ -34,6 +34,22 @@ set -a
 # shellcheck disable=SC1090
 . "$ROOT/.env"
 set +a
-export OPENCODE_CONFIG="$ROOT/config/opencode.json"
+export OPENCODE_CONFIG="$ROOT/runtime/opencode.json"
+python3 - "$ROOT/config/opencode.json" "$OPENCODE_CONFIG" "${BACKEND_PUBLIC_URL:-http://localhost:${LITELLM_PORT:-4000}}" <<'PY'
+import json
+import sys
+from urllib.parse import urlsplit, urlunsplit
+
+source, destination, public_url = sys.argv[1:]
+config = json.load(open(source, encoding="utf-8"))
+base = urlsplit(public_url.strip().strip('"\''))
+if base.scheme not in {"http", "https"} or not base.netloc:
+    raise SystemExit("BACKEND_PUBLIC_URL must be an http(s) URL with a host.")
+base_url = urlunsplit((base.scheme, base.netloc, "/v1", "", ""))
+config["providers"]["local"]["settings"]["baseURL"] = base_url
+with open(destination, "w", encoding="utf-8") as output:
+    json.dump(config, output, indent=2)
+    output.write("\n")
+PY
 
 opencode "$@"

@@ -1,6 +1,4 @@
 ---
-noteId: "03c5ffe1f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "manage_texture"
 sidebar_label: "manage_texture"
 description: "Procedural texture generation for Unity."

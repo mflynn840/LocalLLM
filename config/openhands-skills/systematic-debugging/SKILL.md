@@ -1,8 +1,6 @@
 ---
-noteId: c87c2bb1ed3011f18cc4bf548aaf502a
-tags: []
 name: systematic-debugging
-description: Use for systematic debugging; Diagnose reproducible software failures using evidence and a minimal fix.
+description: Use when diagnosing a reproducible software failure; gathers evidence, tests causes, and verifies a minimal fix.
 ---
 
 Reproduce the failure and capture the full error and environment. Trace to the first incorrect state, formulate a falsifiable hypothesis and run a minimal experiment. Correct the cause, verify the original case and adjacent behavior when testing is in scope, and report unresolved uncertainty.
@@ -20,6 +18,3 @@ A later stack trace can obscure the first cause; start from the earliest relevan
 
 See [capability-tools.md](../repository-exploration/references/capability-tools.md) for deterministic diagnostic commands.
 
-## Resources
-
-Use the bounded shared helpers described in [capability-tools.md](../repository-exploration/references/capability-tools.md). Invoke only the command relevant to the current task; scripts never run on skill load.

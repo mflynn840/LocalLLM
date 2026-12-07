@@ -1,6 +1,4 @@
 ---
-noteId: "03c53c91f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "refresh_unity"
 sidebar_label: "refresh_unity"
 description: "Request a Unity asset database refresh and optionally a script compilation."

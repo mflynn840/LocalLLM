@@ -1,9 +1,3 @@
----
-noteId: "ad3dfb80f1ae11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # Upstream source
 
 The `upstream/` directory is copied from

@@ -1,6 +1,4 @@
 ---
-noteId: "03c4a054f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "find_in_file"
 sidebar_label: "find_in_file"
 description: "Searches a file with a regex pattern and returns line numbers and excerpts."

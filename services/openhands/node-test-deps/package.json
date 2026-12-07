@@ -1,0 +1,9 @@
+{
+  "name": "openhands-static-server-test-dependencies",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "sirv": "2.0.4"
+  }
+}

@@ -1,6 +1,4 @@
 ---
-noteId: "03c51585f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "manage_tools"
 sidebar_label: "manage_tools"
 description: "Manage which tool groups are visible in this session."

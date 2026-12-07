@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import unittest
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 from tests.support import load_repo_module
 
@@ -19,11 +19,23 @@ class SearchMCPTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(length=len(query)), self.assertRaises(ValueError):
                 await search.search_web(query)
 
-        response = MagicMock()
-        response.json.return_value = {"results": [
+        payload = json.dumps({"results": [
             {"title": "first", "url": "https://one", "content": "snippet one"},
             {"title": "second", "url": "https://two", "content": "snippet two"},
-        ]}
+        ]}).encode()
+
+        class Response:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_args):
+                return False
+
+            def raise_for_status(self):
+                return None
+
+            async def aiter_bytes(self):
+                yield payload
 
         class Client:
             async def __aenter__(self):
@@ -32,19 +44,34 @@ class SearchMCPTests(unittest.IsolatedAsyncioTestCase):
             async def __aexit__(self, *_args):
                 return False
 
-            async def get(self, url, params):
+            def stream(self, method, url, params):
+                self.method = method
                 self.url, self.params = url, params
-                return response
+                return Response()
 
-        with patch.object(search.httpx, "AsyncClient", return_value=Client()) as factory:
+        client = Client()
+        with patch.object(search.httpx, "AsyncClient", return_value=client) as factory:
             result = json.loads(await search.search_web("  qdrant  ", count=100))
-        self.assertEqual(len(result), 2)
-        self.assertEqual(result[0]["snippet"], "snippet one")
+        self.assertEqual(len(result["results"]), 2)
+        self.assertEqual(result["results"][0]["snippet"], "snippet one")
+        self.assertFalse(result["truncated"])
         self.assertEqual(factory.call_args.kwargs["timeout"], 20.0)
+        self.assertEqual(client.method, "GET")
 
     async def test_search_http_errors_propagate_and_fetch_url_serializes_page(self):
-        failure = MagicMock()
-        failure.raise_for_status.side_effect = search.httpx.HTTPError("down")
+        class FailureResponse:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_args):
+                return False
+
+            def raise_for_status(self):
+                raise search.httpx.HTTPError("down")
+
+            async def aiter_bytes(self):
+                if False:
+                    yield b""
 
         class FailingClient:
             async def __aenter__(self):
@@ -53,8 +80,8 @@ class SearchMCPTests(unittest.IsolatedAsyncioTestCase):
             async def __aexit__(self, *_args):
                 return False
 
-            async def get(self, *_args, **_kwargs):
-                return failure
+            def stream(self, *_args, **_kwargs):
+                return FailureResponse()
 
         with patch.object(search.httpx, "AsyncClient", return_value=FailingClient()), self.assertRaises(search.httpx.HTTPError):
             await search.search_web("query")

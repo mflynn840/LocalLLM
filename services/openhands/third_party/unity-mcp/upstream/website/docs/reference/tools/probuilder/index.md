@@ -1,6 +1,4 @@
 ---
-noteId: "03c58ab1f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "probuilder tools"
 sidebar_label: "probuilder"
 description: "MCP for Unity tools in the probuilder group."

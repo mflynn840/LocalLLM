@@ -1,9 +1,3 @@
----
-noteId: "03c0cfc4f1ad11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # Remote Server API Key Authentication
 
 When running the MCP for Unity server as a shared remote service, API key authentication ensures that only authorized users can access the server and that each user's Unity sessions are isolated from one another.

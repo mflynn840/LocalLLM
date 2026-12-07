@@ -1,6 +1,4 @@
 ---
-noteId: "03c5d8d5f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "execute_code"
 sidebar_label: "execute_code"
 description: "Execute arbitrary C# code inside the Unity Editor."

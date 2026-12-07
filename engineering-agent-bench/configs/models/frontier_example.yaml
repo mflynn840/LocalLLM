@@ -4,7 +4,9 @@ backend: openai
 model: replace-with-model-id
 endpoint: https://example.invalid/v1
 api_key_env: FRONTIER_API_KEY
-context_window: 32768
+context_window_tokens: 32768
+context_window_bytes: 131072
+output_reserve_bytes: 16384
 max_tokens: 512
 timeout_seconds: 60
 max_retries: 0

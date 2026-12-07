@@ -1,6 +1,4 @@
 ---
-noteId: "03c4c761f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "core tools"
 sidebar_label: "core"
 description: "MCP for Unity tools in the core group."

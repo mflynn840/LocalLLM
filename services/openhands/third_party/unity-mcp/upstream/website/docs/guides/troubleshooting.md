@@ -1,6 +1,4 @@
 ---
-noteId: "03c0f6d1f1ad11f1945c0fdb2f7dd66f"
-tags: []
 id: "troubleshooting"
 slug: "/guides/troubleshooting"
 title: "Common Setup Problems"

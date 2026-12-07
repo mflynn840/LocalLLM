@@ -1,9 +1,3 @@
----
-noteId: "a78152f0f1ae11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # MCP for Unity integration
 
 Vendored from CoplayDev/unity-mcp `v10.3.0` at commit

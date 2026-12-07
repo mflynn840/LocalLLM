@@ -1,14 +1,3 @@
----
-noteId: "9db3a840f1a911f1945c0fdb2f7dd66f"
-tags: []
-
----
-
-noteId: "b00931d0f1a011f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # OpenHands local agent reliability task log
 
 This log tracks the requested OpenHands, Qwen4, context, visual iteration, and CAD-tool changes. Deployment is deliberately deferred until source checks and the image build are ready; the user authorized the subsequent OpenHands restart.
@@ -69,5 +58,7 @@ This log tracks the requested OpenHands, Qwen4, context, visual iteration, and C
 - [x] MCP setup previously lacked the Sequential Thinking binary in the running image. The rebuilt image contains its entrypoint, and MCP setup now exits successfully with `sequentialthinking` registered.
 - [x] The final image was rebuilt, only OpenHands was restarted, and the live health, model-selector asset, MCP registration, terminal normalization, Blender save permissions, and render image content were checked. After the repeated malformed-JSON report, the terminal fallback was rebuilt and redeployed; live parser/schema checks passed.
 - [x] The latest screenshot's conversation was still in `error` and last updated at 22:22:04 UTC, before the patched OpenHands container started at 22:23:39 UTC. The running SDK now converts malformed terminal payloads into a harmless retry-feedback command; live checks construct valid `TerminalAction` objects for empty, malformed, reset-only, and Python-dict inputs, and the focused parser/installer suite passes (8 tests).
-- [ ] Verify a new Qwen-generated terminal call after the deployment. The screenshot is from the pre-deployment conversation, so it does not show whether the live fix has received and repaired a fresh malformed model call.
+- [x] A later live Qwen run disproved the assumption that malformed arguments were terminal-only: events in the post-deployment Porsche conversation showed empty and trailing-junk arguments for `upstream-blender_execute_blender_code`, plus a missing-brace `upstream-blender_look` call. These are retryable SDK errors; the model continued, but the UI showed red validation errors. The earlier terminal patch did not cover these calls.
+- [ ] Extend bounded JSON recovery to all tools, add workspace-file execution for long Blender scripts, and update the agent guidance to avoid blaming file transfer without reading back the file. Verify the new behavior against the running SDK and a fresh Blender MCP protocol smoke before redeploying.
 - [ ] An earlier Qwen response included a second malformed `view_image` call after a valid image call. Direct image delivery works, but the intermittent malformed duplicate call remains tracked until reproduced or ruled out with a Qwen conversation.
+- [ ] `local-file-edit_create_file` has produced both a missing-required-`path` validation error (user report) and an unparseable-JSON error on a C# write in the Unity run (captured as `Expecting value: line 1 column 1`). In the latter case, the agent blamed host sync and tried base64 without a successful write/readback mismatch. Inspect the schema and serialization path, add bounded recovery, and require exact-error plus readback checks before claiming a sync or encoding failure.

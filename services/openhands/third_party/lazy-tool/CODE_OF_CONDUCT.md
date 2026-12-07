@@ -1,9 +1,3 @@
----
-noteId: "1dde3a30f1af11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # Code of Conduct
 
 ## Table of contents

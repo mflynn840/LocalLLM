@@ -1,9 +1,3 @@
----
-noteId: "1dde6144f1af11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # Plugging in MCPs you already run
 
 ## Table of contents

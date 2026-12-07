@@ -1,6 +1,4 @@
 ---
-noteId: "03c563a2f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "unity_reflect"
 sidebar_label: "unity_reflect"
 description: "Inspect Unity's live C# API via reflection."

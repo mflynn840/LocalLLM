@@ -1,9 +1,3 @@
----
-noteId: "0354a071f1ad11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-header-dark.png">

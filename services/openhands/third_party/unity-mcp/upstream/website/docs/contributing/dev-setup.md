@@ -1,9 +1,3 @@
----
-noteId: "03c081a2f1ad11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # MCP for Unity - Developer Guide
 
 | English | [简体中文](https://github.com/CoplayDev/unity-mcp/blob/beta/docs/development/README-DEV-zh.md) |

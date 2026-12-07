@@ -1,9 +1,3 @@
----
-noteId: "cd321900ed3811f18cc4bf548aaf502a"
-tags: []
-
----
-
 # Local capability helpers
 
 These commands are opt-in and read the selected project only. Start with

@@ -1,0 +1,6 @@
+# Captured from the working agent-canvas 1.43.0 image. Install with --no-deps
+# so this customization does not resolve or upgrade the upstream SDK graph.
+mcp==2.3.0
+anyio==4.16.0
+httpx==0.28.1
+websockets==16.1.1

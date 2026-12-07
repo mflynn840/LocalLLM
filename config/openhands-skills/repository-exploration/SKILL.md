@@ -1,6 +1,6 @@
 ---
 name: repository-exploration
-description: Use for repository exploration; Trace one request from entry point through storage.
+description: Use when mapping a repository before a change; traces entry points, callers, configuration, and tests.
 ---
 
 Read project instructions and Git status, then identify language manifests, build entry points, executable entry points and tests. Trace one request or data flow through its actual call sites and configuration. Report important files with evidence and mark uncertain relationships instead of guessing.

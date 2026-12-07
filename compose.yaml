@@ -2,10 +2,11 @@ name: ai
 
 services:
   litellm:
-    image: ghcr.io/berriai/litellm:main-stable
+    image: ghcr.io/berriai/litellm:v1.111.1@sha256:83ead050a8e93842f3468a6cad3c43a0abb267915cdc84a0db8354cfd42dfd7c
+    entrypoint: ["/bin/sh", "/app/local-ai-entrypoint.sh"]
     command: ["--config", "/app/config.yaml", "--port", "4000"]
     environment:
-      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-local-dev-change-me}
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?Set LITELLM_MASTER_KEY in .env}
       LITELLM_SALT_KEY: ${LITELLM_SALT_KEY:?Set LITELLM_SALT_KEY in .env}
       DATABASE_URL: postgresql://litellm:${LITELLM_DB_PASSWORD:?Set LITELLM_DB_PASSWORD in .env}@litellm-db:5432/litellm
       LLAMA_API_BASE: ${LLAMA_API_BASE:-http://strata-server:8080/v1}
@@ -15,6 +16,7 @@ services:
     volumes:
       - ./runtime/openwebui-router.yaml:/app/config.yaml:ro
       - ./config/openhands_chat.py:/app/openhands_chat.py:ro
+      - ./scripts/litellm-entrypoint.sh:/app/local-ai-entrypoint.sh:ro
     depends_on:
       litellm-db:
         condition: service_healthy
@@ -25,13 +27,19 @@ services:
     restart: unless-stopped
 
   openhands-model-queue:
-    image: node:22-alpine
+    image: node:22.23.5-alpine3.24@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
     command: ["node", "/app/model-queue.mjs"]
     environment:
       OPENHANDS_MODEL_SERVER_URL: ${OPENHANDS_MODEL_SERVER_URL:-http://strata-server:8080}
       MODEL_QUEUE_UPSTREAM_MODEL: ${MODEL_QUEUE_UPSTREAM_MODEL:-qwen3.8-flash-next-custom-qwen4-35b-a3b-heretic}
       MODEL_QUEUE_BACKEND_ALIAS: ${MODEL_QUEUE_BACKEND_ALIAS:-qwen4-35b-a3b-heretic}
       CONTEXT_SIZE: ${CONTEXT_SIZE:-1000000}
+      OPENHANDS_LLM_TIMEOUT: ${OPENHANDS_LLM_TIMEOUT:-500}
+      MODEL_QUEUE_MAX_QUEUE_DEPTH: ${MODEL_QUEUE_MAX_QUEUE_DEPTH:-8}
+      MODEL_QUEUE_WAIT_TIMEOUT_MS: ${MODEL_QUEUE_WAIT_TIMEOUT_MS:-60000}
+      MODEL_QUEUE_BODY_TIMEOUT_MS: ${MODEL_QUEUE_BODY_TIMEOUT_MS:-30000}
+      MODEL_QUEUE_STREAM_IDLE_TIMEOUT_MS: ${MODEL_QUEUE_STREAM_IDLE_TIMEOUT_MS:-90000}
+      MODEL_QUEUE_MAX_BODY_BYTES: ${MODEL_QUEUE_MAX_BODY_BYTES:-104857600}
       LLAMA_API_KEY: ${LLAMA_API_KEY:-}
     volumes:
       - ./services/openhands/model-queue.mjs:/app/model-queue.mjs:ro
@@ -47,7 +55,7 @@ services:
       OPENHANDS_API_URL: http://openhands:8000/api
       OPENHANDS_API_KEY: ${LOCAL_BACKEND_API_KEY:?Set LOCAL_BACKEND_API_KEY in .env}
       LITELLM_API_URL: http://openhands-llm-gateway:4000/v1
-      LITELLM_API_KEY: ${LITELLM_MASTER_KEY:-sk-local-dev-change-me}
+      LITELLM_API_KEY: ${LITELLM_MASTER_KEY:?Set LITELLM_MASTER_KEY in .env}
       ORCHESTRATOR_MODEL: ${ORCHESTRATOR_MODEL:-local-model}
       WORKSPACE_PATH: ${OPENHANDS_WORKSPACE_PATH:-/projects}
       STATE_DIR: /state
@@ -62,7 +70,7 @@ services:
         condition: service_started
 
   litellm-db:
-    image: postgres:16-alpine
+    image: postgres:16.16-alpine3.24@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     environment:
       POSTGRES_DB: litellm
       POSTGRES_USER: litellm
@@ -79,11 +87,12 @@ services:
     restart: unless-stopped
 
   openhands-llm-gateway:
-    image: ghcr.io/berriai/litellm:main-stable
+    image: ghcr.io/berriai/litellm:v1.111.1@sha256:83ead050a8e93842f3468a6cad3c43a0abb267915cdc84a0db8354cfd42dfd7c
+    entrypoint: ["/bin/sh", "/app/local-ai-entrypoint.sh"]
     profiles: ["openhands"]
     command: ["--config", "/app/config.yaml", "--port", "4000"]
     environment:
-      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-local-dev-change-me}
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?Set LITELLM_MASTER_KEY in .env}
       LITELLM_SALT_KEY: ${LITELLM_SALT_KEY:?Set LITELLM_SALT_KEY in .env}
       DATABASE_URL: postgresql://litellm:${LITELLM_DB_PASSWORD:?Set LITELLM_DB_PASSWORD in .env}@litellm-db:5432/litellm
       LLAMA_API_BASE: ${LLAMA_API_BASE:-http://strata-server:8080/v1}
@@ -93,6 +102,7 @@ services:
     volumes:
       - ./runtime/litellm-router.yaml:/app/config.yaml:ro
       - ./config/openhands_chat.py:/app/openhands_chat.py:ro
+      - ./scripts/litellm-entrypoint.sh:/app/local-ai-entrypoint.sh:ro
     depends_on:
       litellm-db:
         condition: service_healthy
@@ -118,7 +128,7 @@ services:
     restart: unless-stopped
 
   unity-mcp-proxy:
-    image: nginx:alpine
+    image: nginx:1.31.10-alpine3.24@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
     profiles: ["openhands"]
     volumes:
       - ./services/openhands/third_party/unity-mcp/proxy.conf:/etc/nginx/conf.d/default.conf:ro
@@ -139,6 +149,7 @@ services:
       MODEL_SIGNUP_CODE: ${MODEL_SIGNUP_CODE:?Set MODEL_SIGNUP_CODE in .env}
       BACKEND_PUBLIC_URL: ${BACKEND_PUBLIC_URL:-http://localhost:4000}
       LITELLM_INTERNAL_URL: http://litellm:4000
+      MODEL_PORTAL_TRUSTED_PROXY_HOST: ingress
     networks:
       - local
     depends_on:
@@ -153,10 +164,10 @@ services:
     restart: unless-stopped
 
   open-webui:
-    image: ghcr.io/open-webui/open-webui:main
+    image: ghcr.io/open-webui/open-webui:v0.13.5@sha256:e0dc5a8bf5c71cadf339d1e7b9408b357da75fb2854f82cad57a1609fadf2a22
     environment:
       OPENAI_API_BASE_URLS: http://litellm:4000/v1
-      OPENAI_API_KEYS: ${LITELLM_MASTER_KEY:-sk-local-dev-change-me}
+      OPENAI_API_KEYS: ${LITELLM_MASTER_KEY:?Set LITELLM_MASTER_KEY in .env}
       OPENAI_API_CONFIGS: '{"0":{"enable":true}}'
       DEFAULT_MODELS: ${OPENWEBUI_DEFAULT_MODEL_ID:-${DEFAULT_MODEL:-qwen4-35b-a3b-heretic}}
       VECTOR_DB: qdrant
@@ -205,11 +216,12 @@ services:
 
   ingress:
     build: ./ingress
-    image: local-ai-ingress:latest
+    image: local-ai-ingress:1.0.0
     volumes:
       - ./runtime/openwebui-contexts.json:/usr/share/nginx/html/local-contexts.json:ro
     environment:
       BACKEND_BIND_ADDRESS: ${BACKEND_BIND_ADDRESS:-127.0.0.1}
+      ALLOW_LAN_EXPOSURE: ${ALLOW_LAN_EXPOSURE:-false}
       OPENHANDS_BIND_ADDRESS: ${OPENHANDS_BIND_ADDRESS:-127.0.0.1}
     command: ["/entrypoint.sh"]
     cap_drop:
@@ -223,7 +235,7 @@ services:
     dns:
       - 127.0.0.1
     ports:
-      - "${OPEN_WEBUI_BIND_ADDRESS:-127.0.0.1}:${OPEN_WEBUI_PORT:-3000}:3000"
+      - "127.0.0.1:${OPEN_WEBUI_PORT:-3000}:3000"
       - "${BACKEND_BIND_ADDRESS:-127.0.0.1}:${LITELLM_PORT:-4000}:4000"
       - "${OPENHANDS_BIND_ADDRESS:-127.0.0.1}:${OPENHANDS_PORT:-8000}:8000"
     depends_on:
@@ -244,7 +256,7 @@ services:
     build: ./services/openhands
     image: local-ai-openhands:1.43.0
     profiles: ["openhands"]
-    user: "10001:10001"
+    user: "10001:${OPENHANDS_WORKSPACE_GID:-1000}"
     ports:
       - "127.0.0.1:9010-9012:9010-9012"
     extra_hosts:
@@ -275,7 +287,7 @@ services:
       ORCA_API_TIMEOUT: ${ORCA_API_TIMEOUT:-30}
       LLM_MODEL: ${OPENHANDS_DEFAULT_MODEL_ID:-litellm_proxy/local-model}
       LLM_BASE_URL: http://openhands-llm-gateway:4000/v1
-      LLM_API_KEY: ${LITELLM_MASTER_KEY:-sk-local-dev-change-me}
+      LLM_API_KEY: ${LITELLM_MASTER_KEY:?Set LITELLM_MASTER_KEY in .env}
       OPENHANDS_MODEL_SERVER_URL: ${OPENHANDS_MODEL_SERVER_URL:-http://strata-server:8080}
       OPENHANDS_MODEL_SERVER_API_KEY: ${LLAMA_API_KEY:?Set LLAMA_API_KEY in .env}
       OPENHANDS_MODEL_CATALOG_PATH: /opt/local-models/models.tsv
@@ -316,6 +328,7 @@ services:
       - openhands-state:/home/openhands/.openhands
       - openhands-worktrees:/tmp/conversation-worktrees
       - ./config/openhands-skills:/home/openhands/.agents/skills:ro
+      - ./config/openhands-agents:/home/openhands/.agents/agents:ro
       - ${WORKSPACE_DIR:-./workspace}:/projects:${OPENHANDS_WORKSPACE_MODE:-rw}
       - ${WORKSPACE_DIR:-./workspace}:${OPENHANDS_WORKSPACE_PATH:-/projects}:${OPENHANDS_WORKSPACE_MODE:-rw}
       - ./runtime/openhands-host:/run/openhands-host:ro
@@ -352,7 +365,7 @@ services:
     restart: unless-stopped
 
   qdrant:
-    image: qdrant/qdrant:latest
+    image: qdrant/qdrant:v1.20.2@sha256:d277592721d2e3b73f9b797b53cf05e6a5bb2134f6d13fdbda4ca51782afbcac
     volumes:
       - qdrant-data:/qdrant/storage
     networks:
@@ -360,7 +373,7 @@ services:
     restart: unless-stopped
 
   embedding-server:
-    image: ghcr.io/ggml-org/llama.cpp:server
+    image: ghcr.io/ggml-org/llama.cpp:server-b12855@sha256:01f079003282151449ae212b690633a1493c892d1828e69f5cf6adbb4e76e2ef
     command:
       - -m
       - /models/bge-small-en-v1.5/bge-small-en-v1.5-f16.gguf
@@ -444,6 +457,9 @@ services:
     build:
       context: ./services/file-edit-mcp
     profiles: ["openhands"]
+    user: "10001:${OPENHANDS_WORKSPACE_GID:-1000}"
+    group_add:
+      - "${OPENHANDS_WORKSPACE_GID:-1000}"
     environment:
       OPENHANDS_WORKSPACE_PATH: ${OPENHANDS_WORKSPACE_PATH:-/projects}
     volumes:
@@ -451,12 +467,19 @@ services:
       - ${WORKSPACE_DIR:-./workspace}:${OPENHANDS_WORKSPACE_PATH:-/projects}:${OPENHANDS_WORKSPACE_MODE:-rw}
       - /dev/null:/projects/.env:ro
       - /dev/null:${OPENHANDS_WORKSPACE_PATH:-/projects}/.env:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     networks:
       - local
     restart: unless-stopped
 
   searxng:
-    image: searxng/searxng:latest
+    image: searxng/searxng:2026.11.30-ac80ddb03@sha256:7d1e975e820c560e7779ed6b6e60d813027211b43114f2cc2b41ce4b065f5f23
     profiles: ["web-search"]
     environment:
       SEARXNG_BASE_URL: http://searxng:8080/
@@ -525,10 +548,10 @@ services:
     restart: unless-stopped
 
   mcp-installer:
-    image: node:22-bookworm-slim
+    image: node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
     profiles: ["mcp-install"]
     command: ["npm"]
-    user: "${OPENHANDS_UID:-10001}:${OPENHANDS_WORKSPACE_GID:-1000}"
+    user: "10001:${OPENHANDS_WORKSPACE_GID:-1000}"
     working_dir: /tmp
     environment:
       NPM_CONFIG_CACHE: /mcp-cache
@@ -547,7 +570,7 @@ services:
       - search-egress
 
   llama-server:
-    image: ghcr.io/ggml-org/llama.cpp:server-cuda
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda-b12855@sha256:266c27c0cb21c03bd2171d3d7ff5af7310131748b1b0c5502be3ac2f1cab388f
     profiles: ["cuda"]
     command:
       - --models-dir
@@ -629,6 +652,12 @@ services:
       memlock: -1
     shm_size: 2gb
     stop_grace_period: 2m
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 30m
     restart: unless-stopped
 
 volumes:

@@ -1,6 +1,4 @@
 ---
-noteId: "03c58ab2f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "manage_probuilder"
 sidebar_label: "manage_probuilder"
 description: "Manage ProBuilder meshes for in-editor 3D modeling."

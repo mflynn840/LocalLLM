@@ -1,6 +1,4 @@
 ---
-noteId: "03c081a1f1ad11f1945c0fdb2f7dd66f"
-tags: []
 id: "transports"
 slug: "/architecture/transports"
 title: "Transport Modes"

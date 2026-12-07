@@ -1,6 +1,4 @@
 ---
-noteId: "03c45235f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "generate_model"
 sidebar_label: "generate_model"
 description: "Generate 3D models with AI providers (Tripo, Meshy, fal) and import them into the Unity project."

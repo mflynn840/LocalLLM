@@ -1,6 +1,4 @@
 ---
-noteId: "03c563a0f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "docs tools"
 sidebar_label: "docs"
 description: "MCP for Unity tools in the docs group."

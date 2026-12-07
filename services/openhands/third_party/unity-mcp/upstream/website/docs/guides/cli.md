@@ -1,9 +1,3 @@
----
-noteId: "03c0cfc3f1ad11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # Unity MCP CLI Usage Guide
 
 The Unity MCP CLI provides command-line access to control the Unity Editor through the Model Context Protocol. It currently only supports local HTTP.

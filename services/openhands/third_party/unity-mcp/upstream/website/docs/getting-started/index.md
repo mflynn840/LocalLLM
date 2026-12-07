@@ -1,6 +1,4 @@
 ---
-noteId: "03c0a8b3f1ad11f1945c0fdb2f7dd66f"
-tags: []
 id: "index"
 slug: "/getting-started"
 title: "Overview"

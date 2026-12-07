@@ -1,6 +1,4 @@
 ---
-noteId: "03c4ee74f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "manage_camera"
 sidebar_label: "manage_camera"
 description: "Manage cameras (Unity Camera + Cinemachine)."

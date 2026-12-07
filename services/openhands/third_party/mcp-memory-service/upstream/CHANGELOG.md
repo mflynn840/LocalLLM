@@ -1,9 +1,3 @@
----
-noteId: "a2b7c9b0f1be11f1a8dbef37b03ca7dd"
-tags: []
-
----
-
 # Changelog
 
 **Recent releases for MCP Memory Service (v10.36.4 and later)**

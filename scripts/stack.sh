@@ -34,6 +34,7 @@ ensure_env() {
     fi
     python3 - "$ROOT/.env" "$lan_ip" <<'PY'
 import os
+import ipaddress
 import secrets
 import sys
 from pathlib import Path
@@ -47,7 +48,7 @@ values = {
     if "=" in line and not line.lstrip().startswith("#")
 }
 placeholders = {
-    "LITELLM_MASTER_KEY": {"sk-local-dev-change-me"},
+    "LITELLM_MASTER_KEY": {"sk-local-dev-change-me", "generate-with-install", "local-no-auth"},
     "LLAMA_API_KEY": {"local-no-auth"},
     "SEARXNG_SECRET": {"generate-with-install"},
     "WEB_LOADER_API_KEY": {"generate-with-install"},
@@ -67,17 +68,33 @@ for name in (
         lines[indices[-1]] = prefix + value
     else:
         lines.append(prefix + value)
-for name, default in (("BACKEND_BIND_ADDRESS", "0.0.0.0"), ("OPENHANDS_BIND_ADDRESS", "127.0.0.1")):
+for name, default in (
+    ("BACKEND_BIND_ADDRESS", "127.0.0.1"),
+    ("OPENHANDS_BIND_ADDRESS", "127.0.0.1"),
+    ("ALLOW_LAN_EXPOSURE", "false"),
+):
     prefix = name + "="
     if not any(line.startswith(prefix) for line in lines):
         lines.append(prefix + default)
 # Auto-set BACKEND_PUBLIC_URL when missing or still a placeholder.
 litellm_port = values.get("LITELLM_PORT", "4000").strip().strip("\"'" )
+backend_bind = values.get("BACKEND_BIND_ADDRESS", "127.0.0.1").strip().strip("\"'")
+allow_lan = values.get("ALLOW_LAN_EXPOSURE", "false").strip().strip("\"'").lower() in {"1", "true", "yes", "on"}
+try:
+    bind_is_loopback = ipaddress.ip_address(backend_bind).is_loopback
+except ValueError:
+    bind_is_loopback = backend_bind.lower() == "localhost"
+use_lan_url = allow_lan and not bind_is_loopback
 public_prefix = "BACKEND_PUBLIC_URL="
 has_public = any(line.startswith(public_prefix) for line in lines)
 public_value = values.get("BACKEND_PUBLIC_URL", "").strip().strip("\"'")
-if not has_public or "<BACKEND_LAN_IP>" in public_value or (lan_ip and "localhost" in public_value):
-    public_url = f"http://{lan_ip}:{litellm_port}" if lan_ip else f"http://localhost:{litellm_port}"
+if (
+    not has_public
+    or "<BACKEND_LAN_IP>" in public_value
+    or (use_lan_url and "localhost" in public_value)
+    or (not use_lan_url and lan_ip and f"http://{lan_ip}:" in public_value)
+):
+    public_url = f"http://{lan_ip}:{litellm_port}" if use_lan_url and lan_ip else f"http://localhost:{litellm_port}"
     if has_public:
         lines = [
             public_prefix + public_url if line.startswith(public_prefix) else line
@@ -87,6 +104,31 @@ if not has_public or "<BACKEND_LAN_IP>" in public_value or (lan_ip and "localhos
         lines.append(public_prefix + public_url)
 path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 os.chmod(path, 0o600)
+PY
+}
+
+validate_runtime_env() {
+    set -a
+    # shellcheck disable=SC1090
+    . "$ROOT/.env"
+    set +a
+    python3 - <<'PY'
+import ipaddress
+import os
+
+key = os.environ.get("LITELLM_MASTER_KEY", "").strip()
+if key in {"", "sk-local-dev-change-me", "generate-with-install", "local-no-auth"} or len(key) < 32:
+    raise SystemExit("LITELLM_MASTER_KEY must be a generated secret of at least 32 characters.")
+
+allow_lan = os.environ.get("ALLOW_LAN_EXPOSURE", "false").lower() in {"1", "true", "yes", "on"}
+for name in ("BACKEND_BIND_ADDRESS", "OPENHANDS_BIND_ADDRESS"):
+    bind = os.environ.get(name, "127.0.0.1").strip()
+    try:
+        is_loopback = ipaddress.ip_address(bind).is_loopback
+    except ValueError:
+        is_loopback = bind.lower() == "localhost"
+    if not is_loopback and not allow_lan:
+        raise SystemExit(f"{name} must stay on loopback unless ALLOW_LAN_EXPOSURE=true.")
 PY
 }
 
@@ -253,6 +295,7 @@ up() {
     fi
     check_agent_lock
     ensure_env
+    validate_runtime_env
     mkdir -p "$RUNTIME_DIR"
     set -a
     # shellcheck disable=SC1090
@@ -441,6 +484,11 @@ up() {
 
     local profiles=()
     local services=(litellm litellm-db model-portal open-webui ingress openhands-model-queue)
+    local stack_startup_timeout="${STACK_STARTUP_TIMEOUT:-2400}"
+    if [[ ! "$stack_startup_timeout" =~ ^[1-9][0-9]*$ ]]; then
+        echo "STACK_STARTUP_TIMEOUT must be a positive number of seconds." >&2
+        exit 2
+    fi
     [[ "$backend" == "cuda" ]] && profiles+=(--profile cuda)
     [[ "$backend" == "basalt" ]] && profiles+=(--profile basalt)
     [[ "$backend" == "strata" ]] && profiles+=(--profile strata)
@@ -475,7 +523,8 @@ up() {
     if [[ "$agent" == "openhands" ]]; then
         docker compose --env-file "$ROOT/.env" --profile openhands build openhands repo-context-mcp
     fi
-    if ! docker compose --env-file "$ROOT/.env" "${profiles[@]}" up -d --wait "${services[@]}"; then
+    if ! docker compose --env-file "$ROOT/.env" "${profiles[@]}" up -d --wait \
+        --wait-timeout "$stack_startup_timeout" "${services[@]}"; then
         stop_local_model
         exit 1
     fi
@@ -487,6 +536,7 @@ up() {
     bash "$ROOT/scripts/backend/configure-openwebui-defaults.sh" "$web_search"
     printf '%s\n' "$agent" > "$MODE_FILE"
     echo "Stack ready. Model: $model${quant:+ ($quant)}; agent mode: $agent."
+    echo "Model deadlines: request ${OPENHANDS_LLM_TIMEOUT:-500}s, queue wait ${MODEL_QUEUE_WAIT_TIMEOUT_MS:-60000}ms, request body ${MODEL_QUEUE_BODY_TIMEOUT_MS:-30000}ms, stream idle ${MODEL_QUEUE_STREAM_IDLE_TIMEOUT_MS:-90000}ms."
     echo "Open WebUI: http://localhost:${OPEN_WEBUI_PORT:-3000}"
     echo "Open WebUI signs in automatically as admin@localhost; the admin password is in the private .env."
     echo "Model accounts: ${BACKEND_PUBLIC_URL:-http://localhost:${LITELLM_PORT:-4000}}/register"

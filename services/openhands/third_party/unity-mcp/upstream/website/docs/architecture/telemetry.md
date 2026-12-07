@@ -1,9 +1,3 @@
----
-noteId: "03c05a95f1ad11f1945c0fdb2f7dd66f"
-tags: []
-
----
-
 # MCP for Unity Telemetry
 
 MCP for Unity includes privacy-focused, anonymous telemetry to help us improve the product. This document explains what data is collected, how to opt out, and our privacy practices.

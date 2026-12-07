@@ -1,6 +1,4 @@
 ---
-noteId: "03c626f1f1ad11f1945c0fdb2f7dd66f"
-tags: []
 title: "manage_vfx"
 sidebar_label: "manage_vfx"
 description: "Manage Unity VFX components (ParticleSystem, VisualEffect, LineRenderer, TrailRenderer)."
