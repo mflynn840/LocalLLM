@@ -1,6 +1,4 @@
 ---
-noteId: be8a6f83ed3111f18cc4bf548aaf502a
-tags: []
 name: compatibility-testing
 description: Use for compatibility testing; Construct a matrix of supported versions and persisted formats.
 ---

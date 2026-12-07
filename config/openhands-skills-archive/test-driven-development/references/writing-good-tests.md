@@ -1,9 +1,3 @@
----
-noteId: "ca0e9611ed3111f18cc4bf548aaf502a"
-tags: []
-
----
-
 # Writing Good Tests
 
 **Load this reference when:** writing or changing tests, adding mocks, or

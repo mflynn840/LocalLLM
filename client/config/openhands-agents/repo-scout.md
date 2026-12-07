@@ -1,6 +1,4 @@
 ---
-noteId: "57428410f1ce11f1a8dbef37b03ca7dd"
-tags: []
 name: "repo-scout"
 description: "Read-only search of the current repository. Use when you need to find where something is defined or used across many files, and only want the answer."
 model: "inherit"

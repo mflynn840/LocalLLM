@@ -1,6 +1,4 @@
 ---
-noteId: be8a9692ed3111f18cc4bf548aaf502a
-tags: []
 name: experiment-reporting
 description: Use for experiment reporting; Record hypothesis, configuration and dataset.
 ---

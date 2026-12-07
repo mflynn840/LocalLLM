@@ -1,6 +1,4 @@
 ---
-noteId: be8a6f85ed3111f18cc4bf548aaf502a
-tags: []
 name: database-design
 description: Use for database design; Derive invariants and access patterns.
 ---

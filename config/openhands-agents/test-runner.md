@@ -1,6 +1,4 @@
 ---
-noteId: "5742ab20f1ce11f1a8dbef37b03ca7dd"
-tags: []
 name: "test-runner"
 description: "Runs one given test or build command and reports only the outcome and the first failures. Use to keep long test output out of your own context."
 model: "inherit"

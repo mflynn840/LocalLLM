@@ -1,6 +1,4 @@
 ---
-noteId: be8b0bc4ed3111f18cc4bf548aaf502a
-tags: []
 name: test-driven-development
 description: Use for test driven development; Capture one missing behavior in a small test.
 ---

@@ -1,6 +1,4 @@
 ---
-noteId: be8a9691ed3111f18cc4bf548aaf502a
-tags: []
 name: documentation-writing
 description: Use for documentation writing; Follow the reader's workflow from a clean environment.
 ---

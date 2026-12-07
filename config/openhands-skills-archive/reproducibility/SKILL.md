@@ -1,6 +1,4 @@
 ---
-noteId: be8abda8ed3111f18cc4bf548aaf502a
-tags: []
 name: reproducibility
 description: Use for reproducibility; Pin inputs and environment.
 ---

@@ -1,6 +1,4 @@
 ---
-noteId: be8ae4b2ed3111f18cc4bf548aaf502a
-tags: []
 name: robotics-perception
 description: Use for robotics perception; Replay recorded sensor inputs with known annotations.
 ---

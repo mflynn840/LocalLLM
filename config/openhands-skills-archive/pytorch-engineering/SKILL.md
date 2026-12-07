@@ -1,6 +1,4 @@
 ---
-noteId: be8abda5ed3111f18cc4bf548aaf502a
-tags: []
 name: pytorch-engineering
 description: Use for pytorch engineering; Inspect tensor shape, dtype and device.
 ---

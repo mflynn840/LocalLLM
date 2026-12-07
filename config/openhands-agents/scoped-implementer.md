@@ -1,6 +1,4 @@
 ---
-noteId: "57428414f1ce11f1a8dbef37b03ca7dd"
-tags: []
 name: "scoped-implementer"
 description: "Makes one well-specified, self-contained code change in the files the caller names. Use only when the change is independent of what you are editing."
 model: "inherit"

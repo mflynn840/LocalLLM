@@ -1,6 +1,4 @@
 ---
-noteId: be8a9695ed3111f18cc4bf548aaf502a
-tags: []
 name: javascript-typescript
 description: Use for javascript typescript; Trace runtime values across typed interfaces.
 ---

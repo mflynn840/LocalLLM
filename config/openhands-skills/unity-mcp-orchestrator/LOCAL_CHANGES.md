@@ -1,9 +1,3 @@
----
-noteId: "f031c3b0f1d411f1a8dbef37b03ca7dd"
-tags: []
-
----
-
 # Local Unity skill changes
 
 This skill is copied from `services/openhands/third_party/unity-mcp/upstream/unity-mcp-skill/`.

@@ -1,6 +1,4 @@
 ---
-noteId: be8b0bc0ed3111f18cc4bf548aaf502a
-tags: []
 name: statistical-analysis
 description: Use for statistical analysis; Identify sampling units and dependence.
 ---

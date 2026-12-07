@@ -1,6 +1,4 @@
 ---
-noteId: be8a4870ed3111f18cc4bf548aaf502a
-tags: []
 name: api-documentation
 description: Use for api documentation; Derive examples from actual schemas.
 ---

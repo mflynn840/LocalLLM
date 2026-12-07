@@ -1,6 +1,4 @@
 ---
-noteId: be8ae4b4ed3111f18cc4bf548aaf502a
-tags: []
 name: signal-processing
 description: Use for signal processing; Record sample rate and units.
 ---

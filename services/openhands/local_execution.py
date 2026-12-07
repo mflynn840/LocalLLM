@@ -11,6 +11,7 @@ from openhands.sdk.context.agent_context import AgentContext
 from openhands.sdk.launch import AgentLaunchError, ResolvedLaunch
 from openhands.sdk.settings.model import OpenHandsAgentSettings
 from openhands.sdk.tool.defaults import resolve_tool_specs
+from .prompt_budget import resolve_context_budget
 from .skill_selection import rank_skills, select_mcp_servers
 
 logger = logging.getLogger(__name__)
@@ -29,11 +30,22 @@ def register_local_sub_agents():
 
     from openhands.sdk.subagent import (
         agent_definition_to_factory,
+        get_registered_agent_definitions,
         load_agents_from_dir,
         register_agent_if_absent,
     )
 
     agents_dir = Path.home() / ".agents" / "agents"
+    existing_definitions = {
+        definition.name: definition
+        for definition in get_registered_agent_definitions()
+    }
+
+    def signature(definition):
+        if not hasattr(definition, "model_dump"):
+            return None
+        return definition.model_dump(mode="json", exclude={"source"})
+
     for definition in load_agents_from_dir(agents_dir):
         registered = register_agent_if_absent(
             name=definition.name,
@@ -41,6 +53,12 @@ def register_local_sub_agents():
             description=definition,
         )
         if not registered:
+            existing = existing_definitions.get(definition.name)
+            if existing is not None and signature(existing) == signature(definition):
+                # OpenHands SDK may have loaded the same trusted user files
+                # before launch overrides. Treat only an exact definition as
+                # idempotent; preserve failure on a conflicting name.
+                continue
             raise RuntimeError(
                 f"Sub-agent name {definition.name!r} in {agents_dir} clashes with an "
                 "already registered agent; rename it."
@@ -202,7 +220,12 @@ def apply_llm_limits(source, request):
         max(8192, int(os.environ.get("OPENHANDS_MODEL_CONTEXT_MAX", str(server_context)))),
     )
     current_limit = getattr(llm, "max_input_tokens", None)
-    max_input_tokens = min(int(current_limit), context_limit) if current_limit else context_limit
+    selected_context = min(int(current_limit), context_limit) if current_limit else context_limit
+    budget = resolve_context_budget(
+        selected_context,
+        int(os.environ.get("OPENHANDS_OUTPUT_RESERVE_TOKENS", "4096")),
+    )
+    max_input_tokens = budget["input_tokens"]
     timeout = max(500, int(os.environ.get("OPENHANDS_LLM_TIMEOUT", "500")))
     condenser = settings.condenser
     if condenser is not None and getattr(condenser, "condenser_kind", None) == "llm_summarizing":
@@ -215,6 +238,7 @@ def apply_llm_limits(source, request):
     return replace(source, settings=settings.model_copy(update={
         "llm": llm.model_copy(update={
             "max_input_tokens": max_input_tokens,
+            "max_output_tokens": budget["output_reserve_tokens"],
             "timeout": timeout,
             "stream_idle_timeout": timeout,
         }),
@@ -246,6 +270,7 @@ def apply_terminal_mode(source, request):
             **tool.params,
             "terminal_type": "subprocess",
             "shell_path": "/usr/local/bin/openhands-host-terminal",
+            "max_observation_wait_seconds": 45,
         }}) if tool.name in {"terminal", "TerminalTool"} else tool
         for tool in tools
     ]
@@ -256,14 +281,23 @@ def apply_terminal_mode(source, request):
         "The user selected My PC (WSL) for this conversation (the owner default). The terminal runs as the "
         "owner's normal WSL user in the exact host working directory, with that user's "
         "shell startup files, installed tools, and filesystem permissions. In this mode "
-        "use the host terminal directly for file reads, edits, and commands, including "
-        "files in the mounted project. The local-file-edit MCP runs in Docker and can see "
+        "use the host terminal for host-only filesystem access, Unity CLI operations, and "
+        "shell diagnostics. For Unity project work, use Unity MCP script and scene tools "
+        "whenever mcpforunity://editor/state reports a ready Editor. Do not write C# source "
+        "with printf or echo. Use create_script or script_apply_edits for scripts, then wait "
+        "for compilation and inspect the Console; do not call refresh_unity after those tools "
+        "just to trigger import. Use the host terminal for script writes only when the Editor "
+        "is unavailable or Unity MCP cannot reach the project; write one file per call with a "
+        "quoted heredoc or a structured file writer and read the saved file back. Set terminal "
+        "timeout=45 seconds for short commands; after a timeout, interrupt once and inspect the "
+        "result instead of repeating the command. The local-file-edit MCP runs in Docker and can see "
         "the project only at /projects; it cannot read arbitrary WSL paths outside that mount. "
         "For files under /projects it can read and edit them; for other host paths use the host "
-        "terminal. Do not claim host files are generally inaccessible: check the exact path and "
-        "tool error, then choose the tool whose filesystem contains that path. For long files in "
-        "the mounted project, use local-file-edit and inspect its returned multiline diff; otherwise "
-        "use the host terminal. Heredocs "
+        "terminal for reads when Unity MCP is not appropriate. Do not claim host files are generally inaccessible: check the exact path and "
+        "tool error, then choose the tool whose filesystem contains that path. For long non-Unity "
+        "files in the mounted project, use local-file-edit and inspect its returned multiline diff. "
+        "For Unity scripts, follow the Unity MCP preference above; use the host terminal as a write "
+        "fallback only when the Editor is unavailable or Unity MCP cannot reach the project. Heredocs "
         "are supported by the terminal bridge; if one fails, inspect the saved source and "
         "full error before blaming transfer. A successful file write confirms transfer, "
         "so read or run the saved file to check its contents. Ignore terminal control "
@@ -384,11 +418,16 @@ def apply_model_selection(source, request):
         raise AgentLaunchError("Select an OpenHands profile to use a LocalLLM model.")
 
     variant = f"openhands-{alias}-q{quant}-ctx{context}"
+    budget = resolve_context_budget(
+        min(context, maximum),
+        int(os.environ.get("OPENHANDS_OUTPUT_RESERVE_TOKENS", "4096")),
+    )
     llm = source.settings.llm.model_copy(update={
         "model": f"litellm_proxy/{variant}",
         "base_url": os.environ.get("LLM_BASE_URL"),
         "api_key": SecretStr(os.environ.get("LLM_API_KEY", "")),
-        "max_input_tokens": min(context, maximum),
+        "max_input_tokens": budget["input_tokens"],
+        "max_output_tokens": budget["output_reserve_tokens"],
         "timeout": max(500, int(os.environ.get("OPENHANDS_LLM_TIMEOUT", "500"))),
         "stream_idle_timeout": max(500, int(os.environ.get("OPENHANDS_LLM_TIMEOUT", "500"))),
     })

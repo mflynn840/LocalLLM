@@ -1,6 +1,4 @@
 ---
-noteId: be8a6f88ed3111f18cc4bf548aaf502a
-tags: []
 name: differential-testing
 description: Use for differential testing; Feed identical generated inputs to both implementations.
 ---

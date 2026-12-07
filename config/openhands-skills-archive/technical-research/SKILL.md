@@ -1,6 +1,4 @@
 ---
-noteId: 08b16560ed3111f18cc4bf548aaf502a
-tags: []
 name: technical-research
 description: Use for technical research; Research technical questions from primary sources and document traceable evidence.
 ---

@@ -1,6 +1,4 @@
 ---
-noteId: be8ae4b3ed3111f18cc4bf548aaf502a
-tags: []
 name: rust-engineering
 description: Use for rust engineering; Inspect feature flags and ownership boundaries.
 ---

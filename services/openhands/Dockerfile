@@ -91,6 +91,7 @@ COPY third_party/playwright-mcp/upstream/LICENSE /usr/share/licenses/playwright-
 COPY install-execution-mode.py /tmp/install-execution-mode.py
 COPY launch_patches.py /tmp/launch_patches.py
 COPY local_execution.py /tmp/local_execution.py
+COPY prompt_budget.py /tmp/prompt_budget.py
 COPY mcp_lifecycle.py /tmp/mcp_lifecycle.py
 COPY terminal_tool_args.py /tmp/terminal_tool_args.py
 COPY tool_call_args.py /tmp/tool_call_args.py
@@ -102,6 +103,6 @@ RUN python /tmp/install-execution-mode.py && \
     printf '%s\n' '#!/bin/sh' 'exec python /opt/agent-canvas/host-terminal.py client "$@"' > /usr/local/bin/openhands-host-terminal && \
     printf '%s\n' '#!/bin/sh' 'exec python /opt/agent-canvas/openhands_capabilities.py "$@"' > /usr/local/bin/openhands-cap && \
     chmod 0755 /usr/local/bin/openhands-host-terminal /usr/local/bin/openhands-cap /opt/agent-canvas/host-terminal.py && \
-    rm -r /tmp/install-execution-mode.py /tmp/launch_patches.py /tmp/local_execution.py /tmp/mcp_lifecycle.py /tmp/terminal_tool_args.py /tmp/tool_call_args.py /tmp/skill_selection.py /tmp/frontend /tmp/requirements-canvas-extra.txt && \
+    rm -r /tmp/install-execution-mode.py /tmp/launch_patches.py /tmp/local_execution.py /tmp/prompt_budget.py /tmp/mcp_lifecycle.py /tmp/terminal_tool_args.py /tmp/tool_call_args.py /tmp/skill_selection.py /tmp/frontend /tmp/requirements-canvas-extra.txt && \
     mkdir -p /home/openhands/.agents/skills/unity-mcp-orchestrator && \
     chown openhands:openhands /home/openhands/.agents/skills/unity-mcp-orchestrator

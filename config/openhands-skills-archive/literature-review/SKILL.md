@@ -1,6 +1,4 @@
 ---
-noteId: be8a9696ed3111f18cc4bf548aaf502a
-tags: []
 name: literature-review
 description: Use for literature review; Set inclusion criteria and search terms.
 ---

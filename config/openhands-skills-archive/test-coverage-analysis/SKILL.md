@@ -1,6 +1,4 @@
 ---
-noteId: be8b0bc3ed3111f18cc4bf548aaf502a
-tags: []
 name: test-coverage-analysis
 description: Use for test coverage analysis; Map uncovered branches to user-visible failures.
 ---

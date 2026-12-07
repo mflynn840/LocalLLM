@@ -1,6 +1,4 @@
 ---
-noteId: be8ae4b5ed3111f18cc4bf548aaf502a
-tags: []
 name: sklearn-engineering
 description: Use for sklearn engineering; Put preprocessing inside a Pipeline.
 ---

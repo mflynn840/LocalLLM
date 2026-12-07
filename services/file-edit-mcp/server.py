@@ -38,7 +38,12 @@ IMAGE_FORMATS = {
     ".jpeg": ("jpeg", b"\xff\xd8\xff"),
 }
 WORKSPACE_ROOT = Path(os.environ.get("OPENHANDS_WORKSPACE_PATH", "/projects"))
-ALLOWED_ROOTS = (Path("/projects"), WORKSPACE_ROOT)
+EXTRA_WORKSPACE_ROOTS = tuple(
+    Path(value).expanduser()
+    for value in os.environ.get("OPENHANDS_EXTRA_WORKSPACE_PATHS", "").split(os.pathsep)
+    if value.strip()
+)
+ALLOWED_ROOTS = (Path("/projects"), WORKSPACE_ROOT, *EXTRA_WORKSPACE_ROOTS)
 SENSITIVE_NAMES = {".env", ".npmrc", "id_rsa", "id_ed25519", "credentials.json"}
 SENSITIVE_SUFFIXES = {".pem", ".key"}
 
@@ -799,10 +804,15 @@ def bulk_edit(edits: list[FileTextEdit]) -> str:
 @bounded_output
 @serialized_mutation
 def create_file(path: str, content: str) -> str:
-    """Create a new UTF-8 text file; refuses to overwrite an existing file.
+    """Create a new UTF-8 text file at the required path with the supplied content.
 
-    For existing files, use read_file_lines followed by replace_file_lines.
-    Parent directories must already exist.
+    Args:
+        path: Required absolute path inside a configured workspace. Always supply it.
+        content: Required complete UTF-8 file contents. Always supply it with path.
+
+    Refuses to overwrite an existing file. For existing files, use read_file_lines
+    followed by replace_file_lines. Parent directories must already exist. A missing
+    path is an invalid tool call and never writes a file.
     """
     target = resolve_allowed_path(path)
     encoded = content.encode("utf-8")

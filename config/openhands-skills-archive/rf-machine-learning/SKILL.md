@@ -1,6 +1,4 @@
 ---
-noteId: be8ae4b1ed3111f18cc4bf548aaf502a
-tags: []
 name: rf-machine-learning
 description: Use for rf machine learning; Use labeled recorded or synthetic signals.
 ---

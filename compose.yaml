@@ -281,6 +281,7 @@ services:
       OPENHANDS_HOST_HOME: ${OPENHANDS_HOST_HOME:?Set OPENHANDS_HOST_HOME in .env}
       OPENHANDS_WORKSPACE_PATH: ${OPENHANDS_WORKSPACE_PATH:-/projects}
       OPENHANDS_HOST_WORKSPACE_PATH: ${OPENHANDS_WORKSPACE_PATH:-/projects}
+      OPENHANDS_UNITY_PROJECT_PATH: ${OPENHANDS_UNITY_PROJECT_PATH:-/home/michael/Code/Dealership-simulator}
       OPENHANDS_HOST_TERMINAL_ENABLED: ${OPENHANDS_HOST_TERMINAL_ENABLED:-true}
       ORCA_API_URL: ${ORCA_API_URL:-}
       ORCA_API_TOKEN: ${ORCA_API_TOKEN:-}
@@ -298,6 +299,7 @@ services:
       OPENHANDS_QWEN4_CONTEXT_MAX: ${OPENHANDS_QWEN4_CONTEXT_MAX:-250000}
       OPENHANDS_DEFAULT_CONTEXT: ${OPENHANDS_DEFAULT_CONTEXT:-32768}
       OPENHANDS_LLM_TIMEOUT: ${OPENHANDS_LLM_TIMEOUT:-500}
+      OPENHANDS_OUTPUT_RESERVE_TOKENS: ${OPENHANDS_OUTPUT_RESERVE_TOKENS:-4096}
       OPENHANDS_DEFAULT_MODEL_ALIAS: ${OPENHANDS_DEFAULT_MODEL_ALIAS:-qwen4-35b-a3b-heretic}
       OPENHANDS_MODEL_QUEUE_SINGLE_MODEL: ${OPENHANDS_MODEL_QUEUE_SINGLE_MODEL:-true}
       MODEL_QUEUE_BACKEND_ALIAS: ${MODEL_QUEUE_BACKEND_ALIAS:-${DEFAULT_MODEL:-qwen4-35b-a3b-heretic}}
@@ -331,6 +333,7 @@ services:
       - ./config/openhands-agents:/home/openhands/.agents/agents:ro
       - ${WORKSPACE_DIR:-./workspace}:/projects:${OPENHANDS_WORKSPACE_MODE:-rw}
       - ${WORKSPACE_DIR:-./workspace}:${OPENHANDS_WORKSPACE_PATH:-/projects}:${OPENHANDS_WORKSPACE_MODE:-rw}
+      - ${OPENHANDS_UNITY_PROJECT_PATH:-/home/michael/Code/Dealership-simulator}:${OPENHANDS_UNITY_PROJECT_PATH:-/home/michael/Code/Dealership-simulator}:${OPENHANDS_WORKSPACE_MODE:-rw}
       - ./runtime/openhands-host:/run/openhands-host:ro
       - /dev/null:/projects/.env:ro
       - /dev/null:${OPENHANDS_WORKSPACE_PATH:-/projects}/.env:ro
@@ -462,9 +465,11 @@ services:
       - "${OPENHANDS_WORKSPACE_GID:-1000}"
     environment:
       OPENHANDS_WORKSPACE_PATH: ${OPENHANDS_WORKSPACE_PATH:-/projects}
+      OPENHANDS_EXTRA_WORKSPACE_PATHS: ${OPENHANDS_UNITY_PROJECT_PATH:-/home/michael/Code/Dealership-simulator}
     volumes:
       - ${WORKSPACE_DIR:-./workspace}:/projects:${OPENHANDS_WORKSPACE_MODE:-rw}
       - ${WORKSPACE_DIR:-./workspace}:${OPENHANDS_WORKSPACE_PATH:-/projects}:${OPENHANDS_WORKSPACE_MODE:-rw}
+      - ${OPENHANDS_UNITY_PROJECT_PATH:-/home/michael/Code/Dealership-simulator}:${OPENHANDS_UNITY_PROJECT_PATH:-/home/michael/Code/Dealership-simulator}:${OPENHANDS_WORKSPACE_MODE:-rw}
       - /dev/null:/projects/.env:ro
       - /dev/null:${OPENHANDS_WORKSPACE_PATH:-/projects}/.env:ro
     read_only: true

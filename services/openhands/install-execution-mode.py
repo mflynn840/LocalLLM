@@ -27,6 +27,7 @@ def main():
     entrypoint = APP / "entrypoint.sh"
     entrypoint.write_text(patch_entrypoint(entrypoint.read_text()))
     shutil.copy2(HERE / "local_execution.py", SITE / "agent_server/local_execution.py")
+    shutil.copy2(HERE / "prompt_budget.py", SITE / "agent_server/prompt_budget.py")
     shutil.copy2(HERE / "skill_selection.py", SITE / "agent_server/skill_selection.py")
     shutil.copy2(HERE / "mcp_lifecycle.py", SITE / "agent_server/mcp_lifecycle.py")
 

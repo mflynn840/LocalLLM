@@ -297,6 +297,15 @@ try:
     )
     default_detail = request_json(f"{profiles_url}/default")
     default_agent_profile = default_detail.get("profile", {})
+    if not default_agent_profile.get("tools"):
+        # Pin the ordinary coding profile to the core local tool surface.
+        # Browser, CAD, research, Unity, and printer schemas stay task-selected.
+        default_agent_profile["tools"] = [
+            {"name": "terminal"},
+            {"name": "file_editor"},
+            {"name": "task_tracker"},
+            {"name": "switch_llm"},
+        ]
     suffix = default_agent_profile.get("system_message_suffix") or ""
     suffix = re.sub(
         re.escape(default_checklist_marker) + r".*?</default-agent-checklist-completion>",

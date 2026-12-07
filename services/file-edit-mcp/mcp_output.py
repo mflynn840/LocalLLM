@@ -5,8 +5,8 @@ import functools
 import inspect
 import json
 
-MAX_MCP_OUTPUT_BYTES = 32_000
-_TEXT_MARKER = "\\n...[truncated: MCP output exceeded 32000 UTF-8 bytes]"
+MAX_MCP_OUTPUT_BYTES = 8_000
+_TEXT_MARKER = "\\n...[truncated: MCP output exceeded 8000 UTF-8 bytes]"
 
 
 def _dump(value) -> str:

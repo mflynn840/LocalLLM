@@ -79,6 +79,17 @@ class OpenHandsSubAgentTests(unittest.TestCase):
                 local_execution.register_local_sub_agents()
             self.assertEqual(set(calls), {path.stem for path in definitions.glob("*.md")})
 
+            from openhands.sdk.subagent import load_agents_from_dir
+            existing_definitions = load_agents_from_dir(target)
+            local_execution._LOCAL_SUB_AGENTS_REGISTERED = False
+            with patch.dict(os.environ, {"HOME": temporary}), patch(
+                "openhands.sdk.subagent.register_agent_if_absent", return_value=False,
+            ), patch(
+                "openhands.sdk.subagent.get_registered_agent_definitions",
+                return_value=existing_definitions,
+            ):
+                local_execution.register_local_sub_agents()
+
             (target / "code-explorer.md").write_text(
                 "---\nname: code-explorer\ndescription: clash\nmodel: inherit\n"
                 "tools: [terminal]\n---\nDo not use this definition.\n",
@@ -87,6 +98,9 @@ class OpenHandsSubAgentTests(unittest.TestCase):
             local_execution._LOCAL_SUB_AGENTS_REGISTERED = False
             with patch.dict(os.environ, {"HOME": temporary}), patch(
                 "openhands.sdk.subagent.register_agent_if_absent", return_value=False,
+            ), patch(
+                "openhands.sdk.subagent.get_registered_agent_definitions",
+                return_value=[*existing_definitions, SimpleNamespace(name="code-explorer")],
             ), self.assertRaisesRegex(RuntimeError, "clashes"):
                 local_execution.register_local_sub_agents()
             local_execution._LOCAL_SUB_AGENTS_REGISTERED = False

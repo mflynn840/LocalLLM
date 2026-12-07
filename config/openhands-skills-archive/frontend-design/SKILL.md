@@ -1,6 +1,4 @@
 ---
-noteId: be8a9693ed3111f18cc4bf548aaf502a
-tags: []
 name: frontend-design
 description: Use for frontend design; Map primary user actions and information hierarchy.
 ---

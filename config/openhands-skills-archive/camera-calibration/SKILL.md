@@ -1,6 +1,4 @@
 ---
-noteId: be8a6f81ed3111f18cc4bf548aaf502a
-tags: []
 name: camera-calibration
 description: Use for camera calibration; Inspect checkerboard coverage and image dimensions.
 ---

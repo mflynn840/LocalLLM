@@ -1,6 +1,4 @@
 ---
-noteId: be8a4871ed3111f18cc4bf548aaf502a
-tags: []
 name: architecture-design
 description: Use for architecture design; Compare two designs against failure modes and expected load.
 ---

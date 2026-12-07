@@ -1,6 +1,4 @@
 ---
-noteId: be8ae4b8ed3111f18cc4bf548aaf502a
-tags: []
 name: state-estimation
 description: Use for state estimation; Define state, dynamics and observation units.
 ---

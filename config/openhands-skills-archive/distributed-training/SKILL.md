@@ -1,6 +1,4 @@
 ---
-noteId: be8a9690ed3111f18cc4bf548aaf502a
-tags: []
 name: distributed-training
 description: Use for distributed training; Verify sharding and effective batch size.
 ---

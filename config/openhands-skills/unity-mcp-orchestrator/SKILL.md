@@ -22,13 +22,22 @@ MCP calls. When the host terminal bridge is available, use the host's Unity CLI 
 ready, connected Editor.
 
 The OpenHands `file_editor` sees the mounted `/projects` workspace, not arbitrary WSL host paths.
-For a Unity project outside that mount, use the host terminal bridge to read or edit project files.
+For a Unity project outside that mount, use the host terminal bridge for host-only path
+discovery, reads, and Unity CLI commands. When `mcpforunity://editor/state` reports a ready
+Editor, use Unity MCP tools such as `create_script` and `script_apply_edits` to create or
+change C# scripts and scene objects. Do not author C# source with shell `printf` or `echo`.
+Use terminal writes only when the Editor is unavailable or Unity MCP cannot reach the project;
+write one file per call with a quoted heredoc or a structured file writer, then read the saved
+file back.
 An `ENOENT` on a hidden sibling temporary file (for example `.Name.cs.<random>.tmp`) means the
 file-editor process cannot see that host path; it does not mean the host directory is missing.
 For MCP write validation or JSON errors, inspect the exact error and tool schema; a rejected call
 did not write a file and cannot establish a sync failure. Claim write corruption only after a
 successful call followed by a mismatched readback. Do not switch to base64 as a default workaround.
-Verify the target contents after a host-side write.
+Verify the target contents after a host-side write. If a terminal command times out, send
+Ctrl+C once, inspect the exact result, and reset the terminal only if the shell remains
+unresponsive. Do not repeat a long write based on the model's guess that the command was
+garbled; compare the action arguments and saved-file readback first.
 
 ## Template Notice
 

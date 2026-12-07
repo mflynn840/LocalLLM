@@ -1,6 +1,4 @@
 ---
-noteId: be8a6f80ed3111f18cc4bf548aaf502a
-tags: []
 name: c-engineering
 description: Use for c engineering; Trace allocation ownership and integer bounds.
 ---

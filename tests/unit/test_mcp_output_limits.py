@@ -26,7 +26,7 @@ class SharedOutputBudgetTests(unittest.TestCase):
             file_output.MAX_MCP_OUTPUT_BYTES,
             repo_output.MAX_MCP_OUTPUT_BYTES,
             web_output.MAX_MCP_OUTPUT_BYTES,
-        }, {32_000})
+        }, {8_000})
 
     def test_json_arrays_and_unicode_strings_are_truncated_with_metadata(self):
         value = {"hits": [{"excerpt": "界" * 1800} for _ in range(20)]}

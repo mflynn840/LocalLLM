@@ -1,6 +1,4 @@
 ---
-noteId: be8a6f87ed3111f18cc4bf548aaf502a
-tags: []
 name: diagram-generation
 description: Use for diagram generation; Identify entities and relationships.
 ---

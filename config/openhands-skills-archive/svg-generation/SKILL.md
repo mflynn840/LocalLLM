@@ -1,6 +1,4 @@
 ---
-noteId: be8b0bc1ed3111f18cc4bf548aaf502a
-tags: []
 name: svg-generation
 description: Use for svg generation; Define viewBox and coordinate system.
 ---

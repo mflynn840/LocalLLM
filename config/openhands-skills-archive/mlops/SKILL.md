@@ -1,6 +1,4 @@
 ---
-noteId: be8abda1ed3111f18cc4bf548aaf502a
-tags: []
 name: mlops
 description: Use for mlops; Version data, model and serving configuration together.
 ---

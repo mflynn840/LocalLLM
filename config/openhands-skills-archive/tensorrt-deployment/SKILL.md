@@ -1,6 +1,4 @@
 ---
-noteId: be8b0bc2ed3111f18cc4bf548aaf502a
-tags: []
 name: tensorrt-deployment
 description: Use for tensorrt deployment; Inspect supported operators and precision.
 ---

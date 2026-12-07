@@ -1,6 +1,4 @@
 ---
-noteId: be8ae4b6ed3111f18cc4bf548aaf502a
-tags: []
 name: spreadsheet-generation
 description: Use for spreadsheet generation; Separate inputs and formulas.
 ---

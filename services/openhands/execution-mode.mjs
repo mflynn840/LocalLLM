@@ -141,6 +141,7 @@ function applyWslTerminal(payload) {
     ...(terminal.params || {}),
     terminal_type: "subprocess",
     shell_path: "/usr/local/bin/openhands-host-terminal",
+    max_observation_wait_seconds: 45,
   };
   settings.tools = tools;
   // LiteLLM's OpenHands provider appends `/v1/...` to base_url itself. The
@@ -149,7 +150,12 @@ function applyWslTerminal(payload) {
   if (settings.llm?.base_url) settings.llm.base_url = settings.llm.base_url.replace(/\/v1\/?$/, "");
   appendGuidance(settings,
     "My PC (WSL) mode is active for this conversation. The terminal runs as the WSL user in the host distribution. " +
-    "Use the host terminal directly for file reads, edits, and commands, including files in the project. " +
+    "Use the host terminal for host-only filesystem access, Unity CLI operations, and shell diagnostics. " +
+    "For Unity project work, use Unity MCP script and scene tools whenever mcpforunity://editor/state reports a ready Editor. " +
+    "Do not write C# source with printf or echo. Use create_script or script_apply_edits, wait for compilation, and inspect the Console; " +
+    "do not call refresh_unity after those tools just to trigger import. Use terminal writes only when the Editor is unavailable or Unity MCP cannot reach the project; " +
+    "write one file per call with a quoted heredoc or structured file writer and read the saved file back. " +
+    "Set timeout=45 seconds for short terminal commands; after a timeout, interrupt once and inspect the result instead of repeating the command. " +
     "Use Docker-mounted file tools only when Docker mode is explicitly selected. " +
     "For a requested SSH task, use only ssh-hosts MCP tools for inspection, file edits, commands, and verification; " +
     "stay on that SSH host until the task is complete.");

@@ -1,6 +1,4 @@
 ---
-noteId: "57428413f1ce11f1a8dbef37b03ca7dd"
-tags: []
 name: "diff-reviewer"
 description: "Independent read-only review of the current uncommitted changes. Use after implementing a change and before reporting completion."
 model: "inherit"

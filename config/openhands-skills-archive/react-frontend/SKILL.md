@@ -1,6 +1,4 @@
 ---
-noteId: be8abda6ed3111f18cc4bf548aaf502a
-tags: []
 name: react-frontend
 description: Use for react frontend; Trace state ownership and effect dependencies.
 ---

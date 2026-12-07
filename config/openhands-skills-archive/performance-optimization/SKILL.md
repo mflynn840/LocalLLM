@@ -1,6 +1,4 @@
 ---
-noteId: be8abda3ed3111f18cc4bf548aaf502a
-tags: []
 name: performance-optimization
 description: Use for performance optimization; Profile a representative workload.
 ---

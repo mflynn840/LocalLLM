@@ -1,6 +1,4 @@
 ---
-noteId: "c87c2bb0ed3011f18cc4bf548aaf502a"
-tags: []
 name: "ml-experiment"
 description: Use for ml experiment; "Design, implement and evaluate reproducible machine learning experiments.".
 

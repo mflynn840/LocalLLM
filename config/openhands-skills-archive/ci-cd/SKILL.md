@@ -1,6 +1,4 @@
 ---
-noteId: be8a6f82ed3111f18cc4bf548aaf502a
-tags: []
 name: ci-cd
 description: Use for ci cd; Trace build artifacts across jobs.
 ---

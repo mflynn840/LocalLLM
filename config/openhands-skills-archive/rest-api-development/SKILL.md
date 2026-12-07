@@ -1,6 +1,4 @@
 ---
-noteId: be8ae4b0ed3111f18cc4bf548aaf502a
-tags: []
 name: rest-api-development
 description: Use for rest api development; Specify resource identity and status codes.
 ---

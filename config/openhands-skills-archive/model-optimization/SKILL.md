@@ -1,6 +1,4 @@
 ---
-noteId: be8abda2ed3111f18cc4bf548aaf502a
-tags: []
 name: model-optimization
 description: Use for model optimization; Profile the deployed workload.
 ---

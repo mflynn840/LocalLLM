@@ -1,6 +1,4 @@
 ---
-noteId: be8b0bc5ed3111f18cc4bf548aaf502a
-tags: []
 name: visual-verification
 description: Use for visual verification; Render at specified viewport sizes.
 ---

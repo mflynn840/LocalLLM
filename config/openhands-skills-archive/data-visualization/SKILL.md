@@ -1,6 +1,4 @@
 ---
-noteId: be8a6f84ed3111f18cc4bf548aaf502a
-tags: []
 name: data-visualization
 description: Use for data visualization; Choose encodings matching units and comparisons.
 ---

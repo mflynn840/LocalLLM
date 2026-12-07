@@ -1,6 +1,4 @@
 ---
-noteId: be8ae4b7ed3111f18cc4bf548aaf502a
-tags: []
 name: sql-engineering
 description: Use for sql engineering; Inspect indexes and cardinality.
 ---

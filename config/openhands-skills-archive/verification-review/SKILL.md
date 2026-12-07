@@ -1,6 +1,4 @@
 ---
-noteId: "c87c2bb3ed3011f18cc4bf548aaf502a"
-tags: []
 name: "verification-review"
 description: Use for verification review; "Review changes and select evidence-based tests before reporting completion.".
 

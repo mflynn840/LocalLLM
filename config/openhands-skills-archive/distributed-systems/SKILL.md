@@ -1,6 +1,4 @@
 ---
-noteId: be8a6f89ed3111f18cc4bf548aaf502a
-tags: []
 name: distributed-systems
 description: Use for distributed systems; Map failure domains and consistency assumptions.
 ---

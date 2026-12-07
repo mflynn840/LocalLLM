@@ -1,6 +1,4 @@
 ---
-noteId: "163a8580f1d811f1a8dbef37b03ca7dd"
-tags: []
 name: "blender-mcp"
 description: "Use when editing a Blender scene through MCP; guides scoped scene changes, renders, and visual review."
 

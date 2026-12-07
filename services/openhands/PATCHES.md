@@ -1,9 +1,3 @@
----
-noteId: "62239dc0f1d711f1a8dbef37b03ca7dd"
-tags: []
-
----
-
 # OpenHands Canvas patches
 
 The image is based on `ghcr.io/openhands/agent-canvas:1.43.0` (SDK 1.63.1), pinned by digest in the Dockerfile. These adaptations are applied during image build by `install-execution-mode.py`; unsupported source layouts fail the build.

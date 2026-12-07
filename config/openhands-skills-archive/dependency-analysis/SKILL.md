@@ -1,6 +1,4 @@
 ---
-noteId: be8a6f86ed3111f18cc4bf548aaf502a
-tags: []
 name: dependency-analysis
 description: Use for dependency analysis; Inspect manifests and lockfiles.
 ---

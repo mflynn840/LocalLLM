@@ -1,6 +1,4 @@
 ---
-noteId: "c87c2bb2ed3011f18cc4bf548aaf502a"
-tags: []
 name: "repository-engineering"
 description: Use for repository engineering; "Explore a repository and implement maintainable changes with focused verification.".
 

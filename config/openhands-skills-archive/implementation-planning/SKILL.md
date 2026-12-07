@@ -1,6 +1,4 @@
 ---
-noteId: be8a9694ed3111f18cc4bf548aaf502a
-tags: []
 name: implementation-planning
 description: Use for implementation planning; Order changes by dependency.
 ---
