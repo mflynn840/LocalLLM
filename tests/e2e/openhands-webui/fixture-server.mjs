@@ -31,9 +31,32 @@ const page = `<!doctype html>
         <button type="button" data-testid="chat-input-llm-profile">Default profile</button>
         <button type="button" aria-label="Attach a file">Attach</button>
       </section>
+      <section data-testid="native-workspace-picker" hidden>
+        <button type="button" data-testid="add-workspaces-button">+ Add Workspace</button>
+        <div data-testid="folder-browser-modal" hidden>
+          <span data-testid="folder-browser-current-path">/home/michael/AI/LocalLLM/NewProject</span>
+          <button type="button" data-testid="folder-browser-cancel">Cancel</button>
+          <button type="button" data-testid="folder-browser-use">Add this directory</button>
+        </div>
+      </section>
       <textarea aria-label="Message" placeholder="Ask OpenHands to do something"></textarea>
     </main>
     <script>
+      if (location.pathname === '/canvas/' || location.pathname === '/canvas') {
+        const nativePicker = document.querySelector('[data-testid="native-workspace-picker"]');
+        const addButton = nativePicker.querySelector('[data-testid="add-workspaces-button"]');
+        const folderModal = nativePicker.querySelector('[data-testid="folder-browser-modal"]');
+        const folderUse = nativePicker.querySelector('[data-testid="folder-browser-use"]');
+        const folderCancel = nativePicker.querySelector('[data-testid="folder-browser-cancel"]');
+        nativePicker.hidden = false;
+        addButton.addEventListener('click', () => { folderModal.hidden = false; });
+        folderUse.addEventListener('click', () => {
+          fetch('/api/workspaces', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ workspaces: [{ id: 'new-project', name: 'NewProject', path: '/home/michael/AI/LocalLLM/NewProject' }] }) });
+          folderModal.hidden = true;
+        });
+        folderCancel.addEventListener('click', () => { folderModal.hidden = true; });
+      }
       window.replaceChatActions = () => {
         const current = document.querySelector('[data-testid="chat-input-actions"]');
         const replacement = document.createElement('section');

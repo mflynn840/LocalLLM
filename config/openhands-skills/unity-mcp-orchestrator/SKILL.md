@@ -14,12 +14,15 @@ OpenHands exposes Unity MCP resources through `list_unity_resources` and
 workflow below. Do not pass resource URIs to `find_in_file` or `batch_execute`; those tools do not
 read MCP resources.
 
-In this OpenHands setup, the agent runs in a container while Unity and the Unity CLI run on the
-WSL host. A registered Unity MCP server can still have no connected Editor. Read the editor state
-once; if it reports `no_unity_session`, or an Editor operation returns that error, stop retrying
-MCP calls. When the host terminal bridge is available, use the host's Unity CLI instead, passing
-`--project-path` on each command. Resume MCP operations only after the editor resource reports a
-ready, connected Editor.
+The OpenHands agent server runs in a container, but new conversations default to **My PC (WSL)**:
+the terminal bridge runs commands as the WSL user against the host's files. Docker execution is
+opt-in. A terminal reset must preserve the selected mode and working directory; if a reset appears
+to move into the container, do not continue or edit files there. Reconfirm `pwd` and the requested
+project path, then report the mode mismatch. A registered Unity MCP server can still have no
+connected Editor. Read the editor state once; if it reports `no_unity_session`, or an Editor
+operation returns that error, stop retrying MCP calls. When the host terminal bridge is available,
+use the host's Unity CLI instead, passing `--project-path` on each command. Resume MCP operations
+only after the editor resource reports a ready, connected Editor.
 
 The OpenHands `file_editor` sees the mounted `/projects` workspace, not arbitrary WSL host paths.
 For a Unity project outside that mount, use the host terminal bridge for host-only path
@@ -220,7 +223,7 @@ uri="file:///full/path/to/file.cs"
 | **Scripts** | `create_script`, `script_apply_edits`, `validate_script` | C# code management (auto-refreshes on create/edit) |
 | **Assets** | `manage_asset`, `manage_prefabs` | Asset operations. **Prefab instantiation** is done via `manage_gameobject(action="create", prefab_path="...")`, not `manage_prefabs`. |
 | **Editor** | `manage_editor`, `execute_menu_item`, `read_console` | Editor control, package deployment (`deploy_package`/`restore_package` actions) |
-| **Testing** | `run_tests`, `get_test_job` | Unity Test Framework |
+| **Testing** | `inspect_unity_test_capabilities`, `run_unity_tests`, `run_tests`, `get_test_job` | Unity Test Framework; the adapter runner starts one bounded job and returns a compact result |
 | **Batch** | `batch_execute` | Parallel/bulk operations |
 | **Camera** | `manage_camera` | Camera management (Unity Camera + Cinemachine). **Tier 1** (always available): create, target, lens, priority, list, screenshot. **Tier 2** (requires `com.unity.cinemachine`): brain, body/aim/noise pipeline, extensions, blending, force/release. 7 presets: follow, third_person, freelook, dolly, static, top_down, side_scroller. Resource: `mcpforunity://scene/cameras`. Use `ping` to check Cinemachine availability. See [tools-reference.md](references/tools-reference.md#camera-tools). |
 | **Graphics** | `manage_graphics` | Rendering and post-processing management. 33 actions across 5 groups: **Volume** (create/configure volumes and effects, URP/HDRP), **Bake** (lightmaps, light probes, reflection probes, Edit mode only), **Stats** (draw calls, batches, memory), **Pipeline** (quality levels, pipeline settings), **Features** (URP renderer features: add, remove, toggle, reorder). Resources: `mcpforunity://scene/volumes`, `mcpforunity://rendering/stats`, `mcpforunity://pipeline/renderer-features`. Use `ping` to check pipeline status. See [tools-reference.md](references/tools-reference.md#graphics-tools). |
@@ -264,16 +267,18 @@ result = find_gameobjects(search_term="Enemy", search_method="by_tag", page_size
 manage_gameobject(action="modify", target=instance_id, position=[10, 0, 0])
 ```
 
-### Running and Monitoring Tests
+### Bounded Game Test Workflow
 
-```python
-# 1. Start test run (async)
-result = run_tests(mode="EditMode", test_names=["MyTests.TestSomething"])
-job_id = result["job_id"]
+Use the Unity Test Framework for Unity gameplay checks. Do not default to Playwright for a native Unity game. Use Playwright only for a browser/WebGL build.
 
-# 2. Poll for completion
-result = get_test_job(job_id=job_id, wait_timeout=60, include_failed_tests=True)
-```
+1. Map the requested change to at most three observable acceptance checks. Prefer focused EditMode tests for pure rules and PlayMode tests for scene, physics, input, UI, and player interactions.
+2. Call `inspect_unity_test_capabilities` once when the available test or runtime tools are unclear. Read `mcpforunity://editor/state` once before Editor actions.
+3. Run one scoped test with `run_unity_tests(mode="PlayMode", test_names=["GameplayTests.PlayerCanInteract"], wait_timeout_seconds=30)`. A test name, group, category, or assembly filter is required; set `run_all=true` only for an explicitly requested full suite. This tool starts one job and waits once for at most 60 seconds.
+4. If the result is still running, do not start another run. Use `get_test_job` once with the returned `job_id`, or report the job ID and progress. If a test fails, inspect its failure and make a concrete fix before one retry.
+5. If an acceptance check needs a manual smoke test that automated tests cannot cover, write the exact input and expected result first. Use one targeted host command lookup, such as `unity command --project-path "<project>" --query input --limit 10 --format json`; do not dump the full command catalog or search variants repeatedly. Run one short scenario, inspect the console or one Game View screenshot, and stop Play Mode.
+6. When the Editor MCP is unavailable, use the host CLI with an explicit project and timeout: `unity test "<project>" --mode PlayMode --filter "GameplayTests.PlayerCanInteract" --timeout 120`. Do not repeat a timed-out test without diagnosing the cause.
+
+If the scene has missing scripts or startup errors, investigate those before gameplay testing. Stop after one failed test and one evidence-based retry. Do not keep toggling Play Mode or probing commands to find a successful test. State which checks completed and which remain blocked.
 
 ## Pagination Pattern
 

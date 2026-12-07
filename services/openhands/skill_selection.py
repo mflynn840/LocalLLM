@@ -89,7 +89,7 @@ def select_mcp_servers(config: dict, query: str, skill_names: Iterable[str], tag
     )
     if "lazy-tool" in terms or capability_discovery:
         selected.add("lazy-tools")
-    if terms & {"browser", "playwright", "frontend", "website", "webpage", "screenshot", "ui"} \
+    if terms & {"browser", "playwright", "frontend", "website", "webpage", "webgl", "screenshot", "ui"} \
             or skills & {"frontend-visual-testing", "accessibility-testing", "visual-verification"}:
         selected.add("npm-playwright-mcp")
     if terms & {"serena", "references", "callers", "implementations", "hierarchy", "rename", "refactor"} \

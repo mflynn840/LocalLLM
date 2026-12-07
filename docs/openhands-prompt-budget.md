@@ -1,9 +1,3 @@
----
-noteId: "d362fe70f1de11f1a8dbef37b03ca7dd"
-tags: []
-
----
-
 # OpenHands prompt budget
 
 The default coding conversation starts with a 32,768-token model context. The

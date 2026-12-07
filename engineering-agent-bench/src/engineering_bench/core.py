@@ -359,6 +359,11 @@ def validate(task: Task, *, check_environment: bool = False) -> list[str]:
                         errors.append(f"dependency unavailable in Docker image: {dependency}")
                 except (OSError, subprocess.SubprocessError):
                     errors.append(f"could not check Docker dependency: {dependency}")
+    elif task.execution_backend == "docker":
+        # Docker is a built-in backend. Its daemon and image preflight is
+        # intentionally opt-in so static task validation works without a live
+        # Docker installation.
+        pass
     elif task.execution_backend == "local":
         for dependency in task.dependencies:
             if not shutil.which(dependency):

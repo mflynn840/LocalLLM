@@ -140,3 +140,17 @@ test("blocks download requests cleanly when the active backend disables download
   assert.match(result.body.detail, /active backend does not support downloads/i);
   assert.equal(downloadCalls, 1);
 });
+
+test("rejects oversized model-download bodies and keeps the endpoint responsive", async () => {
+  const result = await requestJson("/local-models/download", {
+    method: "POST",
+    body: JSON.stringify({ padding: "x".repeat(2000) }),
+  });
+  assert.equal(result.status, 413);
+  assert.match(result.body.detail, /request body exceeds 1024 bytes/);
+  assert.equal(downloadCalls, 1);
+
+  const catalog = await requestJson("/local-models/catalog");
+  assert.equal(catalog.status, 200);
+  assert.equal(catalog.body.default_alias, "qwen4-35b-a3b-heretic");
+});

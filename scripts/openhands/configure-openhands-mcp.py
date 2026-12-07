@@ -438,8 +438,9 @@ def configure():
     )
 
     # OpenHands surfaces MCP tools but does not currently expose the MCP
-    # resources/read protocol to agents. This local stdio adapter makes Unity's
-    # read-only resources callable without changing the vendored server.
+    # resources/read protocol to agents. This local stdio adapter exposes those
+    # resources plus bounded, one-call Unity test helpers without changing the
+    # vendored server.
     save_server(
         "unity-mcp-resources",
         {
@@ -448,8 +449,8 @@ def configure():
             "transport": "stdio",
             "enabled": True,
             "description": (
-                "Read-only Unity MCP resources: list_unity_resources and read_unity_resource "
-                "for editor state, instances, scene, project, and other mcpforunity:// resources"
+                "Unity MCP resources and bounded testing helpers: list/read mcpforunity:// resources, "
+                "inspect_unity_test_capabilities, and run_unity_tests for one filtered Test Framework run"
             ),
             "timeout": 120000,
         },

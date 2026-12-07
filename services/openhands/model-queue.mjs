@@ -7,12 +7,20 @@ function positiveInteger(value, fallback) {
   return Number.isSafeInteger(number) && number > 0 ? number : fallback;
 }
 
+function concurrencyLimit(value, fallback) {
+  return Math.min(8, positiveInteger(value, fallback));
+}
+
 export function createModelQueueServer({
   upstreamBase = process.env.OPENHANDS_MODEL_SERVER_URL || "http://llama-server:8080",
   upstreamModel = process.env.MODEL_QUEUE_UPSTREAM_MODEL || "",
   backendAlias = process.env.MODEL_QUEUE_BACKEND_ALIAS || "",
   contextCeiling = Number(process.env.CONTEXT_SIZE || 1000000),
   maxQueueDepth = positiveInteger(process.env.MODEL_QUEUE_MAX_QUEUE_DEPTH, 8),
+  maxConcurrency = concurrencyLimit(
+    process.env.MODEL_QUEUE_CONCURRENCY,
+    positiveInteger(process.env.STRATA_PARALLEL, 1),
+  ),
   queueWaitTimeoutMs = positiveInteger(process.env.MODEL_QUEUE_WAIT_TIMEOUT_MS, 60000),
   bodyTimeoutMs = positiveInteger(process.env.MODEL_QUEUE_BODY_TIMEOUT_MS, 30000),
   requestTimeoutMs = positiveInteger(
@@ -29,7 +37,7 @@ export function createModelQueueServer({
     .filter((size) => size <= contextCeiling));
   contexts.add(contextCeiling);
   const pending = [];
-  let active = false;
+  const active = new Set();
 
   function writeError(job, status, message) {
     if (job.res.destroyed || job.res.writableEnded) return;
@@ -38,7 +46,8 @@ export function createModelQueueServer({
       job.res.end(JSON.stringify({ error: { message } }));
       return;
     }
-    if (String(job.res.getHeader("content-type") || "").includes("text/event-stream")) {
+    const contentType = job.responseContentType || job.res.getHeader("content-type") || "";
+    if (String(contentType).includes("text/event-stream")) {
       job.res.write(`event: error\ndata: ${JSON.stringify({ error: { message } })}\n\n`);
       job.res.end();
     } else {
@@ -46,185 +55,228 @@ export function createModelQueueServer({
     }
   }
 
+  function drainOrCloseRequest(req, res) {
+    req.resume();
+    res.once("finish", () => {
+      if (!req.complete && !req.destroyed) req.destroy();
+    });
+  }
+
   function pump() {
-    if (active || pending.length === 0) return;
-    active = true;
-    const job = pending.shift();
-    clearTimeout(job.queueTimer);
-    job.started = true;
-    if (job.cancelled || job.res.destroyed) {
-      active = false;
-      pump();
-      return;
-    }
+    while (active.size < maxConcurrency && pending.length > 0) {
+      const job = pending.shift();
+      clearTimeout(job.queueTimer);
+      job.started = true;
+      if (job.cancelled || job.res.destroyed) continue;
+      active.add(job);
 
-    let finished = false;
-    let requestTimer;
-    let bodyTimer;
-    let idleTimer;
-    let response;
-    let upstream;
-    const finish = () => {
-      if (finished) return;
-      finished = true;
-      clearTimeout(requestTimer);
-      clearTimeout(bodyTimer);
-      clearTimeout(idleTimer);
-      active = false;
-      pump();
-    };
-    const fail = (status, message) => {
-      writeError(job, status, message);
-      response?.destroy();
-      upstream?.destroy();
-      finish();
-    };
-    const resetIdleTimer = () => {
-      clearTimeout(idleTimer);
-      idleTimer = setTimeout(() => {
-        fail(504, `Model stream made no progress for ${streamIdleTimeoutMs} ms.`);
-      }, streamIdleTimeoutMs);
-    };
+      clearTimeout(job.bodyArrivalTimer);
+      let finished = false;
+      let requestTimer;
+      let bodyTimer;
+      let idleTimer;
+      let response;
+      let upstream;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(requestTimer);
+        clearTimeout(bodyTimer);
+        clearTimeout(idleTimer);
+        active.delete(job);
+        pump();
+      };
+      const fail = (status, message) => {
+        response?.unpipe(job.res);
+        response?.destroy();
+        upstream?.destroy();
+        writeError(job, status, message);
+        finish();
+      };
+      const resetIdleTimer = () => {
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(() => {
+          fail(504, `Model stream made no progress for ${streamIdleTimeoutMs} ms.`);
+        }, streamIdleTimeoutMs);
+      };
 
-    upstream = request(new URL(job.req.url || "/", upstreamBase), {
-      method: job.req.method,
-      headers: { ...job.req.headers },
-    }, (incoming) => {
-      clearTimeout(requestTimer);
-      response = incoming;
-      job.res.writeHead(incoming.statusCode || 502, incoming.headers);
-      incoming.on("data", resetIdleTimer);
-      incoming.once("end", finish);
-      incoming.once("error", () => {
-        if (!finished) fail(504, "The model response ended unexpectedly.");
+      upstream = request(new URL(job.req.url || "/", upstreamBase), {
+        method: job.req.method,
+        headers: { ...job.req.headers },
+      }, (incoming) => {
+        clearTimeout(requestTimer);
+        response = incoming;
+        job.responseContentType = incoming.headers["content-type"];
+        job.res.writeHead(incoming.statusCode || 502, incoming.headers);
+        incoming.on("data", resetIdleTimer);
+        incoming.once("end", finish);
+        incoming.once("error", () => {
+          if (!finished) fail(504, "The model response ended unexpectedly.");
+        });
+        incoming.once("close", () => {
+          if (!incoming.complete && !finished) {
+            fail(504, "The model response closed before it completed.");
+          }
+        });
+        resetIdleTimer();
+        incoming.pipe(job.res);
       });
-      incoming.once("close", () => {
-        if (!incoming.complete && !finished) {
-          fail(504, "The model response closed before it completed.");
+      requestTimer = setTimeout(() => {
+        fail(504, `The model backend did not respond within ${requestTimeoutMs} ms.`);
+      }, requestTimeoutMs);
+      upstream.once("error", (error) => {
+        if (!finished) {
+          writeError(job, 502, `Model backend unavailable: ${error.message}`);
+          finish();
         }
       });
-      resetIdleTimer();
-      incoming.pipe(job.res);
-    });
-    requestTimer = setTimeout(() => {
-      fail(504, `The model backend did not respond within ${requestTimeoutMs} ms.`);
-    }, requestTimeoutMs);
-    upstream.once("error", (error) => {
-      if (!finished) {
-        writeError(job, 502, `Model backend unavailable: ${error.message}`);
-        finish();
-      }
-    });
-    job.res.once("close", () => {
-      if (!job.res.writableEnded) {
+      job.res.once("close", () => {
+        if (!job.res.writableEnded) {
+          job.cancelled = true;
+          upstream.destroy();
+          finish();
+        }
+      });
+      job.req.once("aborted", () => {
         job.cancelled = true;
         upstream.destroy();
         finish();
-      }
-    });
-    job.req.once("aborted", () => {
-      job.cancelled = true;
-      upstream.destroy();
-      finish();
-    });
-    bodyTimer = setTimeout(() => {
-      job.req.resume();
-      fail(408, `The model request body did not finish within ${bodyTimeoutMs} ms.`);
-    }, bodyTimeoutMs);
-    job.req.once("end", () => clearTimeout(bodyTimer));
-    job.req.once("error", () => {
-      upstream.destroy();
-      finish();
-    });
-
-    if (job.req.method !== "POST" || !job.req.url?.startsWith("/v1/")) {
-      job.req.pipe(upstream);
-      return;
-    }
-
-    const chunks = [];
-    let bytes = 0;
-    let bodyRejected = false;
-    job.req.on("data", (chunk) => {
-      if (bodyRejected) return;
-      bytes += chunk.length;
-      if (bytes > maxRequestBodyBytes) {
-        bodyRejected = true;
-        job.req.resume();
-        writeError(job, 413, `Model request body exceeds ${maxRequestBodyBytes} bytes.`);
+      });
+      bodyTimer = setTimeout(() => {
+        drainOrCloseRequest(job.req, job.res);
+        fail(408, `The model request body did not finish within ${bodyTimeoutMs} ms.`);
+      }, bodyTimeoutMs);
+      job.req.once("end", () => clearTimeout(bodyTimer));
+      job.req.once("error", () => {
         upstream.destroy();
         finish();
-        return;
+      });
+
+      if (job.req.method !== "POST" || !job.req.url?.startsWith("/v1/")) {
+        job.req.pipe(upstream);
+        continue;
       }
-      chunks.push(chunk);
-    });
-    job.req.once("end", () => {
-      if (bodyRejected || finished) return;
-      clearTimeout(bodyTimer);
-      const body = Buffer.concat(chunks);
-      try {
-        const payload = JSON.parse(body.toString("utf8"));
-        if (payload && typeof payload === "object" && !Array.isArray(payload) && "model" in payload) {
-          const requestedModel = String(payload.model);
-          const supported = requestedModel === backendAlias
-            || requestedModel === "local-model"
-            || requestedModel.startsWith(`openhands-${backendAlias}-`);
-          if (upstreamModel && backendAlias && !supported) {
-            writeError(job, 400, `The ${backendAlias} backend only serves its configured model. Select ${backendAlias} or switch to CUDA/llama.cpp.`);
-            upstream.destroy();
-            finish();
-            return;
-          }
-          const context = payload.local_context_size ?? payload.extra_body?.local_context_size;
-          delete payload.local_context_size;
-          if (payload.extra_body && typeof payload.extra_body === "object") {
-            delete payload.extra_body.local_context_size;
-          }
-          if (context !== undefined) {
-            const preset = /^openhands-[a-zA-Z0-9._-]+-ctx\d+$/.test(requestedModel);
-            if (!Number.isInteger(context) || !contexts.has(context)
-                || (!upstreamModel && !preset)) {
-              writeError(job, 400, "Unsupported context window for this model backend.");
+
+      const chunks = [];
+      let bytes = 0;
+      let bodyRejected = false;
+      job.req.on("data", (chunk) => {
+        if (bodyRejected) return;
+        bytes += chunk.length;
+        if (bytes > maxRequestBodyBytes) {
+          bodyRejected = true;
+          drainOrCloseRequest(job.req, job.res);
+          writeError(job, 413, `Model request body exceeds ${maxRequestBodyBytes} bytes.`);
+          upstream.destroy();
+          finish();
+          return;
+        }
+        chunks.push(chunk);
+      });
+      job.req.once("end", () => {
+        if (bodyRejected || finished) return;
+        clearTimeout(bodyTimer);
+        const body = Buffer.concat(chunks);
+        try {
+          const payload = JSON.parse(body.toString("utf8"));
+          if (payload && typeof payload === "object" && !Array.isArray(payload) && "model" in payload) {
+            const requestedModel = String(payload.model);
+            const supported = requestedModel === backendAlias
+              || requestedModel === "local-model"
+              || requestedModel.startsWith(`openhands-${backendAlias}-`);
+            if (upstreamModel && backendAlias && !supported) {
+              writeError(job, 400, `The ${backendAlias} backend only serves its configured model. Select ${backendAlias} or switch to CUDA/llama.cpp.`);
               upstream.destroy();
               finish();
               return;
             }
-            if (!upstreamModel) payload.model = requestedModel.replace(/-ctx\d+$/, `-ctx${context}`);
+          const modelContext = /-ctx(\d+)$/.exec(requestedModel)?.[1];
+          const context = payload.local_context_size
+            ?? payload.extra_body?.local_context_size
+            ?? (modelContext === undefined ? undefined : Number(modelContext));
+            delete payload.local_context_size;
+            if (payload.extra_body && typeof payload.extra_body === "object") {
+              delete payload.extra_body.local_context_size;
+            }
+            if (context !== undefined) {
+              const preset = /^openhands-[a-zA-Z0-9._-]+-ctx\d+$/.test(requestedModel);
+              if (!Number.isInteger(context) || !contexts.has(context)
+                  || (!upstreamModel && !preset)) {
+                writeError(
+                  job,
+                  400,
+                  `Requested context ${context} is not available; this model server supports windows up to ${contextCeiling} tokens. ` +
+                  "Reduce the conversation context or use a backend with a larger configured window.",
+                );
+                upstream.destroy();
+                finish();
+                return;
+              }
+              if (!upstreamModel) payload.model = requestedModel.replace(/-ctx\d+$/, `-ctx${context}`);
+            }
+            if (upstreamModel) payload.model = upstreamModel;
+            const rewritten = Buffer.from(JSON.stringify(payload));
+            upstream.removeHeader("transfer-encoding");
+            upstream.setHeader("content-length", String(rewritten.length));
+            upstream.write(rewritten);
+          } else {
+            upstream.write(body);
           }
-          if (upstreamModel) payload.model = upstreamModel;
-          const rewritten = Buffer.from(JSON.stringify(payload));
-          upstream.removeHeader("transfer-encoding");
-          upstream.setHeader("content-length", String(rewritten.length));
-          upstream.write(rewritten);
-        } else {
+        } catch {
           upstream.write(body);
         }
-      } catch {
-        upstream.write(body);
-      }
-      upstream.end();
-    });
+        upstream.end();
+      });
+    }
   }
 
   return createServer((req, res) => {
+    if (req.method === "GET" && req.url === "/health") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({
+        status: "ok",
+        concurrency: { configured: maxConcurrency, active: active.size, queued: pending.length },
+        context_ceiling: contextCeiling,
+      }));
+      return;
+    }
     if (pending.length >= maxQueueDepth) {
       res.writeHead(503, { "Content-Type": "application/json", "Retry-After": "1" });
-      res.end(JSON.stringify({ error: { message: "Model request queue is full; retry shortly." } }));
-      req.resume();
+      drainOrCloseRequest(req, res);
+      res.end(JSON.stringify({
+        error: {
+          message: `Model inference queue is full (${maxConcurrency} active slot(s), ${maxQueueDepth} queued request limit); retry when a slot is free.`,
+        },
+      }));
       return;
     }
     const job = { req, res, cancelled: false, started: false, queueTimer: undefined };
+    if (req.method === "POST" && req.url?.startsWith("/v1/")) {
+      job.bodyArrivalTimer = setTimeout(() => {
+        if (req.complete || job.started || job.cancelled) return;
+        job.cancelled = true;
+        clearTimeout(job.queueTimer);
+        const index = pending.indexOf(job);
+        if (index >= 0) pending.splice(index, 1);
+        drainOrCloseRequest(req, res);
+        writeError(job, 408, `The model request body did not finish within ${bodyTimeoutMs} ms.`);
+        pump();
+      }, bodyTimeoutMs);
+      job.bodyArrivalTimer.unref?.();
+    }
     req.once("aborted", () => { job.cancelled = true; });
     res.once("close", () => {
       if (!job.started) {
         job.cancelled = true;
         clearTimeout(job.queueTimer);
+        clearTimeout(job.bodyArrivalTimer);
       }
     });
     job.queueTimer = setTimeout(() => {
       job.cancelled = true;
       const index = pending.indexOf(job);
       if (index >= 0) pending.splice(index, 1);
+      drainOrCloseRequest(job.req, job.res);
       writeError(job, 504, `Model request waited longer than ${queueWaitTimeoutMs} ms in the queue.`);
       pump();
     }, queueWaitTimeoutMs);

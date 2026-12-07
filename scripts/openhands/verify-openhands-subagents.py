@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the opt-in Canvas delegation smoke against the configured local model."""
+"""Run a six-child async delegation and polling check against the local model."""
 
 from __future__ import annotations
 
@@ -16,8 +16,17 @@ PROFILE_NAME = "Delegating-Engineer"
 AGENT_NAMES = {"repo-scout", "test-runner", "diff-reviewer", "scoped-implementer"}
 WORKSPACE = Path(os.environ.get("OPENHANDS_WORKSPACE_PATH", "/projects")).resolve()
 PROMPT = (
-    "Use the repo-scout sub-agent to list every service defined in compose.yaml, "
-    "then report the list. Do not edit files."
+    "Break this read-only repository verification into six independent workstreams.\n"
+    "Start exactly one `repo-scout` sub-agent in the background for each item, keep all six task IDs, "
+    "then use `task_poll` with those IDs and a bounded wait until every child is completed or has an error. "
+    "Do not do the searches yourself. After polling, synthesize the six concise findings with file paths and "
+    "line evidence. Do not edit files.\n\n"
+    "1. List all Compose service names from compose.yaml.\n"
+    "2. Find the primary test commands in scripts/test.sh and the CI workflow.\n"
+    "3. Identify the OpenHands agent profile configuration script and summarize its purpose.\n"
+    "4. List the local sub-agent definition names and their specialties.\n"
+    "5. Locate the sub-agent registration hook and explain when it runs.\n"
+    "6. Find the Unity MCP orchestrator skill and summarize its main usage rule."
 )
 
 
@@ -54,7 +63,11 @@ def request(path: str, method: str = "GET", payload=None):
 
 def find_task_observations(value):
     if isinstance(value, dict):
-        if value.get("subagent") == "repo-scout" and value.get("status") == "completed":
+        if (
+            isinstance(value.get("task_id"), str)
+            and value.get("subagent") == "repo-scout"
+            and value.get("status") in {"running", "completed", "error"}
+        ):
             yield value
         for child in value.values():
             yield from find_task_observations(child)
@@ -116,23 +129,34 @@ def main() -> None:
             raise TimeoutError(f"Canvas delegation did not finish within {timeout} seconds")
 
         answer = request(path + "/agent_final_response").get("response") or ""
-        raw_events = request(path + "/events/search?limit=200")
+        raw_events = request(path + "/events/search?limit=50&sort_order=TIMESTAMP_DESC")
         events = raw_events.get("items", raw_events.get("events", []))
         observations = list(find_task_observations(events))
+        latest = {}
+        for observation in observations:
+            latest[observation["task_id"]] = observation
+        completed = [item for item in latest.values() if item.get("status") == "completed"]
+        started_ids = {
+            item["task_id"] for item in observations if item.get("status") == "running"
+        }
+        results_present = all(bool(item.get("result")) for item in completed)
         passed = (
             status == "finished"
-            and bool(observations)
-            and "litellm" in answer.lower()
-            and "openhands" in answer.lower()
+            and len(latest) == 6
+            and len(completed) == 6
+            and len(started_ids) == 6
+            and results_present
+            and bool(answer.strip())
         )
         result = {
             "passed": passed,
             "profile": PROFILE_NAME,
             "status": status,
-            "delegated_repo_scout": bool(observations),
-            "task_status": observations[-1].get("status") if observations else None,
-            "mentions_litellm": "litellm" in answer.lower(),
-            "mentions_openhands": "openhands" in answer.lower(),
+            "child_count": len(latest),
+            "completed_child_count": len(completed),
+            "task_ids": sorted(latest),
+            "child_results_nonempty": results_present,
+            "synthesis_nonempty": bool(answer.strip()),
             "elapsed_seconds": round(time.monotonic() - started, 1),
         }
         print(json.dumps(result, sort_keys=True))

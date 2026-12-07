@@ -25,6 +25,9 @@ def register_local_sub_agents():
     are untrusted and the SDK registry is process-global.
     """
     global _LOCAL_SUB_AGENTS_REGISTERED
+    from .async_subagents import register_async_task_toolset
+
+    register_async_task_toolset()
     if _LOCAL_SUB_AGENTS_REGISTERED:
         return
 
@@ -44,7 +47,18 @@ def register_local_sub_agents():
     def signature(definition):
         if not hasattr(definition, "model_dump"):
             return None
-        return definition.model_dump(mode="json", exclude={"source"})
+        return definition.model_dump(mode="json", exclude={"source", "level"})
+
+    def same_trusted_definition(existing, expected):
+        if existing is None or getattr(existing, "level", None) != "user":
+            return False
+        existing_source = getattr(existing, "source", None)
+        expected_source = getattr(expected, "source", None)
+        if not existing_source or not expected_source:
+            return False
+        if Path(existing_source).resolve() != Path(expected_source).resolve():
+            return False
+        return signature(existing) == signature(expected)
 
     for definition in load_agents_from_dir(agents_dir):
         registered = register_agent_if_absent(
@@ -54,10 +68,10 @@ def register_local_sub_agents():
         )
         if not registered:
             existing = existing_definitions.get(definition.name)
-            if existing is not None and signature(existing) == signature(definition):
-                # OpenHands SDK may have loaded the same trusted user files
-                # before launch overrides. Treat only an exact definition as
-                # idempotent; preserve failure on a conflicting name.
+            if same_trusted_definition(existing, definition):
+                # Conversation initialization loads user agent files too. Its
+                # discovery level is metadata, so only the same file and same
+                # definition are safe to treat as an idempotent registration.
                 continue
             raise RuntimeError(
                 f"Sub-agent name {definition.name!r} in {agents_dir} clashes with an "
@@ -68,6 +82,10 @@ def register_local_sub_agents():
 VISUAL_VERIFICATION_GUIDANCE = """<visual-verification>
 When a task produces a visible artifact, inspect its render or screenshot before completion when an image tool is available. State any verification blocker plainly.
 </visual-verification>"""
+
+TOOL_LOOP_GUARDRAILS = """<tool-loop-guardrails>
+Do not repeat a tool call, command, or verification cycle when neither its inputs nor the relevant state have changed. After a failed check, inspect the underlying source or state and make one concrete change before retrying. If the same failure remains after that retry, stop and report the blocker with the evidence gathered; do not launch another test labeled final. Bound polling to three checks, then report the current state.
+</tool-loop-guardrails>"""
 
 UI_VERIFICATION_GUIDANCE = """<ui-verification>
 For UI changes, run the app or preview, capture relevant viewport sizes and states, inspect the screenshot pixels, then fix visible clipping, responsiveness, or interaction issues before reporting completion.
@@ -92,7 +110,10 @@ BLENDER_MCP_GUIDANCE += (
 def _replace_visual_guidance(suffix):
     """Replace stale saved guidance without erasing adjacent profile instructions."""
     suffix = re.sub(r"<visual-verification>.*?</visual-verification>", "", suffix or "", flags=re.S).strip()
-    return "\n\n".join(part for part in (suffix, VISUAL_VERIFICATION_GUIDANCE) if part)
+    suffix = re.sub(r"<tool-loop-guardrails>.*?</tool-loop-guardrails>", "", suffix, flags=re.S).strip()
+    return "\n\n".join(
+        part for part in (suffix, VISUAL_VERIFICATION_GUIDANCE, TOOL_LOOP_GUARDRAILS) if part
+    )
 
 
 def _initial_message_text(request):
@@ -408,8 +429,19 @@ def apply_model_selection(source, request):
         700000, 750000, 800000, 850000, 900000, 950000, 1000000,
     }
     supported_contexts.add(maximum)
+    requested_context = context
     if context not in supported_contexts or context > maximum:
-        raise AgentLaunchError("The selected context size is not available in this LocalLLM setup.")
+        output_reserve = int(os.environ.get("OPENHANDS_OUTPUT_RESERVE_TOKENS", "4096"))
+        context = next((candidate for candidate in sorted(supported_contexts)
+                        if candidate <= maximum
+                        and candidate - min(output_reserve, candidate // 2) == requested_context),
+                       requested_context)
+    if context not in supported_contexts or context > maximum:
+        raise AgentLaunchError(
+            f"Selected context {requested_context:,} tokens is unavailable for {alias}; "
+            f"the supported window limit is {maximum:,}. Pass the total model context "
+            "window, not its input-token budget."
+        )
 
     effort = tags.get("localeffort")
     if effort not in (None, "", "none", "minimal", "low", "medium", "high", "xhigh", "max"):
@@ -438,6 +470,29 @@ def apply_model_selection(source, request):
                 "supports_vision": True,
             },
         })
+    if "qwen" in alias.lower():
+        try:
+            temperature = float(os.environ.get("OPENHANDS_QWEN_TEMPERATURE", "0.6"))
+            top_p = float(os.environ.get("OPENHANDS_QWEN_TOP_P", "0.95"))
+            top_k = int(os.environ.get("OPENHANDS_QWEN_TOP_K", "20"))
+            thinking_budget = int(os.environ.get("OPENHANDS_QWEN_THINKING_BUDGET", "16384"))
+        except ValueError as exc:
+            raise AgentLaunchError("The configured Qwen sampling or thinking budget is invalid.") from exc
+        if not 0 <= temperature <= 2 or not 0 < top_p <= 1 or top_k < 1 or thinking_budget < 1:
+            raise AgentLaunchError("The configured Qwen sampling or thinking budget is out of range.")
+        configured_thinking_budget = getattr(llm, "extended_thinking_budget", None)
+        llm = llm.model_copy(update={
+            "temperature": temperature,
+            "top_p": top_p,
+            "top_k": top_k,
+            "extended_thinking_budget": min(configured_thinking_budget or thinking_budget, thinking_budget),
+            "reasoning_effort": effort or getattr(llm, "reasoning_effort", None) or "medium",
+            "capability_overrides": {
+                **(llm.capability_overrides or {}),
+                "supports_reasoning_effort": True,
+                "supports_sampling_params": True,
+            },
+        })
     if effort:
         llm = llm.model_copy(update={
             "capability_overrides": {
@@ -448,7 +503,7 @@ def apply_model_selection(source, request):
     condenser = source.settings.condenser
     if condenser is not None and getattr(condenser, "condenser_kind", None) == "llm_summarizing":
         condenser = condenser.model_copy(update={
-            "max_tokens": int(context * 0.8),
+            "max_tokens": int(budget["input_tokens"] * 0.8),
         })
     if effort:
         llm = llm.model_copy(update={"reasoning_effort": effort})

@@ -32,6 +32,37 @@ if command == "create" and path.exists():
 '''
 
 
+# Exact condenser method from the pinned Canvas 1.43.0 image. The source-patch
+# hash intentionally fails closed when that upstream method changes.
+LOCAL_CONVERSATION_METHOD = '''    def _condenser_for_switched_llm(
+        self,
+        current_llm: LLM,
+        new_llm: LLM,
+    ) -> CondenserBase | None:
+        condenser = self.agent.condenser
+        if not isinstance(condenser, LLMSummarizingCondenser):
+            return condenser
+
+        current_config = current_llm.model_dump(
+            mode="json",
+            context=client_context("plaintext"),
+            exclude={"usage_id"},
+        )
+        condenser_config = condenser.llm.model_dump(
+            mode="json",
+            context=client_context("plaintext"),
+            exclude={"usage_id"},
+        )
+        if condenser_config != current_config:
+            return condenser
+
+        condenser_llm = new_llm.model_copy(
+            update={"usage_id": condenser.llm.usage_id},
+        )
+        return condenser.model_copy(update={"llm": condenser_llm})
+'''
+
+
 class InstallExecutionModeTests(unittest.TestCase):
     @staticmethod
     def prepare_tree(
@@ -49,6 +80,30 @@ class InstallExecutionModeTests(unittest.TestCase):
         ):
             path.mkdir(parents=True, exist_ok=True)
         (site / "agent_server/launch.py").write_text("original launch")
+        (site / "agent_server/event_service.py").write_text(
+            "class EventService:\n"
+            "    async def run(\n"
+            "        self,\n"
+            "    ):\n"
+            "        async with self._run_lock:\n"
+            "            async def _run_and_publish():\n"
+            "                try:\n"
+            "                    pass\n"
+            "                finally:\n"
+            "                    if self._run_task is None:\n"
+            "                        self._run_task = None\n"
+            "            # Create task but don't await it - runs in background\n"
+            "            self._run_task = object()\n\n"
+            "    async def close(self):\n"
+            "        if self._conversation:\n"
+            "            await self.run_state_op(self._conversation.close)\n"
+        )
+        (site / "agent_server/conversation_router.py").write_text(
+            '@conversation_router.patch(\n'
+            '    "/{conversation_id}", responses=error_responses({NotFound: "Item not found"})\n'
+            ')\n'
+            'async def update_conversation():\n    pass\n'
+        )
         (app / "entrypoint.sh").write_text("original entrypoint")
         (site / "tools/file_editor/editor.py").write_text(editor_source)
         (site / "tools/terminal/definition.py").write_text(
@@ -56,6 +111,15 @@ class InstallExecutionModeTests(unittest.TestCase):
             "    command: str = Field(\n"
             "        description='The shell command to execute.'\n"
             "    )\n"
+        )
+        (site / "tools/terminal/impl.py").write_text(
+            "class TerminalExecutor:\n"
+            "    def reset(self):\n"
+            "        return SubprocessTerminal(\n"
+            "            no_change_timeout_seconds=original_no_change_timeout,\n"
+            "            terminal_type=None,\n"
+            "            shell_path=self.shell_path,\n"
+            "        )\n"
         )
         if agent_source is None:
             agent_source = (
@@ -76,12 +140,8 @@ class InstallExecutionModeTests(unittest.TestCase):
         )
         (site / "sdk/conversation/impl/local_conversation.py").write_text(
             "class LocalConversation:\n"
-            "    def _condenser_for_switched_llm(self,\n"
-            "        self, current_llm, new_llm\n"
-            "    ):\n"
-            "        return self.agent.condenser\n\n"
-            "    def _reject_llm_switch_on_acp(self):\n"
-            "        pass\n"
+            + LOCAL_CONVERSATION_METHOD
+            + "\n    def _reject_llm_switch_on_acp(self):\n        pass\n"
         )
         index = app / "frontend/index.html"
         index.write_text("<!doctype html><head></head>")
@@ -111,12 +171,23 @@ class InstallExecutionModeTests(unittest.TestCase):
             self.assertIn("local-execution-mode.css", index.read_text())
             self.assertIn("local-model-selector.js", index.read_text())
             self.assertTrue((site / "agent_server/local_execution.py").is_file())
+            self.assertTrue((site / "agent_server/workspace_switch.py").is_file())
+            self.assertIn(
+                "/{conversation_id}/switch_workspace",
+                (site / "agent_server/conversation_router.py").read_text(),
+            )
+            self.assertTrue((site / "agent_server/prompt_budget.py").is_file())
+            event_service = (site / "agent_server/event_service.py").read_text()
+            self.assertIn("_suspend_mcp_transports_if_idle", event_service)
             condenser_switch = (site / "sdk/conversation/impl/local_conversation.py").read_text()
             self.assertIn('exclude={"usage_id", "stream", "max_input_tokens"}', condenser_switch)
             self.assertIn('"stream": condenser.llm.stream', condenser_switch)
             self.assertTrue((app / "frontend/local-model-selector.js").is_file())
             features = (site / "sdk/llm/utils/model_features.py").read_text()
-            self.assertIn('("*qwen4-35b-a3b-heretic*", {"supports_vision": True})', features)
+            self.assertIn(
+                '("*qwen4-35b-a3b-heretic*", {"supports_vision": True, "supports_sampling_params": True})',
+                features,
+            )
             terminal = (site / "tools/terminal/definition.py").read_text()
             self.assertIn("description: str | None = Field(", terminal)
             self.assertIn("executes only the command field", terminal)

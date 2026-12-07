@@ -71,6 +71,13 @@ def patch_condenser_context_switch(source):
             context=client_context("plaintext"),
             exclude={"usage_id", "stream", "max_input_tokens"},
         )
+        # A resumed conversation can retain a condenser created before a
+        # context switch. In that case it has the same model and endpoint but
+        # may have no API key even though the active LLM has one. Credentials
+        # are refreshed from new_llm below; they must not prevent identifying
+        # the condenser as the same local model.
+        current_config.pop("api_key", None)
+        condenser_config.pop("api_key", None)
         current_model = current_config.get("model", "")
         condenser_model = condenser_config.get("model", "")
 
@@ -181,3 +188,54 @@ def patch_event_service_mcp_lifecycle(source):
         raise ValueError("OpenHands EventService close anchor changed during patch")
     source = source.replace(close_anchor, close_hook, 1)
     return source
+
+
+def patch_conversation_router_workspace_switch(source):
+    """Expose the same-chat workspace switch through the agent-server API."""
+    marker = "# LocalLLM: switch a conversation workspace"
+    anchor = '@conversation_router.patch(\n    "/{conversation_id}", responses=error_responses({NotFound: "Item not found"})\n)'
+    if marker in source:
+        return source
+    if source.count(anchor) != 1:
+        raise ValueError("Unsupported OpenHands conversation-router layout")
+    route = '''# LocalLLM: switch a conversation workspace
+from openhands.agent_server.dependencies import get_workspaces_store
+
+@conversation_router.post(
+    "/{conversation_id}/switch_workspace",
+    responses=error_responses(
+        {Conflict: "Pause the agent before changing its workspace", NotFound: "Conversation not found"}
+    ),
+)
+async def switch_conversation_workspace_route(
+    conversation_id: UUID,
+    working_dir: str = Body(..., embed=True),
+    conversation_service: ConversationService = Depends(get_conversation_service),
+    workspace_store=Depends(get_workspaces_store),
+):
+    """Switch an idle conversation to one of the configured mounted workspaces."""
+    from .workspace_switch import (
+        WorkspaceSwitchBusy,
+        switch_conversation_workspace,
+    )
+    from openhands.agent_server.persistence import run_store
+
+    try:
+        persisted = await run_store(workspace_store.load)
+        registered_workspaces = [
+            item.path for item in persisted.workspaces
+        ] if persisted is not None else []
+        applied = await switch_conversation_workspace(
+            conversation_service, conversation_id, working_dir, registered_workspaces
+        )
+    except WorkspaceSwitchBusy as exc:
+        raise Conflict(str(exc)) from exc
+    except ValueError as exc:
+        raise Invalid(str(exc)) from exc
+    if applied is None:
+        raise NotFound()
+    return {"success": True, "working_dir": applied}
+
+
+'''
+    return source.replace(anchor, route + anchor, 1)

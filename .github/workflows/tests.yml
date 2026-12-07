@@ -98,7 +98,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Validate sanitized Compose configuration
-        run: docker compose --env-file .env.example config --quiet
+        run: LITELLM_MASTER_KEY=ci-config-validation-key docker compose --env-file .env.example config --quiet
       - name: Check shell syntax
         run: find scripts ingress -type f -name '*.sh' -print0 | xargs -0 -n1 bash -n
       - name: Generate router configurations
@@ -135,6 +135,8 @@ jobs:
       - name: Confirm SDK argument modules are installed
         run: |
           docker run --rm --entrypoint python local-ai-openhands-ci:check -c 'from pathlib import Path; p=Path("/usr/local/lib/python3.13/site-packages/openhands/sdk/agent"); assert (p/"terminal_tool_args.py").is_file(); assert (p/"tool_call_args.py").is_file(); print("SDK argument modules installed")'
+      - name: Verify bundled static-server modules load
+        run: docker run --rm --entrypoint node local-ai-openhands-ci:check /opt/agent-canvas/static-server.mjs --help
 
   engineering-agent-bench:
     runs-on: ubuntu-latest
@@ -144,5 +146,7 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: engineering-agent-bench/uv.lock
-      - run: uv sync --project engineering-agent-bench --dev
-      - run: uv run --project engineering-agent-bench pytest -q
+      - run: uv sync --dev
+        working-directory: engineering-agent-bench
+      - run: uv run pytest -q
+        working-directory: engineering-agent-bench

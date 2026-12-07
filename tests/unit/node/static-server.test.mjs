@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { applySessionKeyPolicy, isLoopbackHost } from "../../../services/openhands/bind-host.mjs";
 import { startStaticServer } from "../../../services/openhands/static-server.mjs";
 
 async function listen(server) {
@@ -116,4 +117,26 @@ test("proxies configured prefixes and removes the Referer for editor routes", as
   const editor = await rawGet(port, "/editor/health");
   assert.equal(editor.status, 200);
   assert.equal(editor.headers["referrer-policy"], "no-referrer");
+});
+
+test("session-key policy keeps LAN binds authenticated and does not inject the key", () => {
+  assert.equal(isLoopbackHost("127.0.0.9"), true);
+  assert.equal(isLoopbackHost("[::1]"), true);
+  assert.equal(isLoopbackHost("0.0.0.0"), false);
+
+  assert.deepEqual(applySessionKeyPolicy({
+    host: "0.0.0.0",
+    sessionApiKey: "secret",
+  }), {
+    sessionApiKey: null,
+    authRequired: true,
+  });
+  assert.deepEqual(applySessionKeyPolicy({
+    host: "0.0.0.0",
+    sessionApiKey: "secret",
+    allowLanSessionKey: true,
+  }), {
+    sessionApiKey: "secret",
+    authRequired: false,
+  });
 });

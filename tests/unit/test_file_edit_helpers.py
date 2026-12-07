@@ -48,6 +48,7 @@ class FileEditHelperTests(unittest.TestCase):
             self.assertEqual(target.stat().st_mode & 0o777, 0o640)
             owner = target.stat()
             with patch.object(editor.os, "fstat", return_value=SimpleNamespace(st_uid=1, st_gid=2)), \
+                 patch.object(editor.os, "geteuid", return_value=0), \
                  patch.object(editor.os, "fchown") as fchown:
                 editor.preserve_owner(9, owner)
             fchown.assert_called_once_with(9, owner.st_uid, owner.st_gid)
@@ -318,19 +319,22 @@ class FileEditHelperTests(unittest.TestCase):
             root = Path(tmp)
             target = root / "a.txt"
             target.write_text("old")
-            original_mkstemp = editor.tempfile.mkstemp
+            original_read_at = editor._read_at
+            changed = False
 
-            def change_after_staging(*args, **kwargs):
-                staged = original_mkstemp(*args, **kwargs)
-                target.write_text("external change")
-                return staged
+            def change_after_staging(parent_fd, leaf, **kwargs):
+                nonlocal changed
+                if not changed:
+                    target.write_text("external change")
+                    changed = True
+                return original_read_at(parent_fd, leaf, **kwargs)
 
             edit = editor.FileTextEdit(
                 path=str(target), old_text="old", new_text="new",
                 expected_sha256=hashlib.sha256(b"old").hexdigest(),
             )
             with patch.object(editor, "ALLOWED_ROOTS", (root,)), \
-                 patch.object(editor.tempfile, "mkstemp", change_after_staging):
+                 patch.object(editor, "_read_at", side_effect=change_after_staging):
                 with self.assertRaisesRegex(RuntimeError, "no files were committed"):
                     editor.bulk_edit([edit])
             self.assertEqual(target.read_text(), "external change")

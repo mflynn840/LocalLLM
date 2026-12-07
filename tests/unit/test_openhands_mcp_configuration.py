@@ -253,6 +253,7 @@ class MCPConfigurationTests(unittest.TestCase):
                  "OPENHANDS_WEB_SEARCH_MCP_ENABLED": "false", "OPENHANDS_WORKSPACE_PATH": "/projects",
              }), \
              patch.object(mcp, "save_server") as save, patch.object(mcp, "save_optional_server") as optional, \
+             patch.object(mcp, "persist_server") as persist, \
              patch.object(mcp, "set_enabled") as set_enabled, patch.object(mcp, "configure_stack_addons"), \
              patch.object(mcp, "configure_lazy_tools") as lazy_tools:
             mcp.configure()
@@ -308,6 +309,11 @@ class MCPConfigurationTests(unittest.TestCase):
         self.assertEqual(playwright["timeout"], 120000)
         set_enabled.assert_any_call("local-web-search", False)
         set_enabled.assert_any_call("serena", False)
+        orca_disabled = next(
+            call.args[1] for call in persist.call_args_list
+            if call.args[0] == "local-orcaslicer"
+        )
+        self.assertFalse(orca_disabled["enabled"])
         self.assertFalse(any(call.args[0] == "npm-playwright-mcp" for call in optional.call_args_list))
         self.assertIn(["run"], [call.args[1]["args"] for call in optional.call_args_list])
 
@@ -320,12 +326,18 @@ class MCPConfigurationTests(unittest.TestCase):
                  patch.object(mcp, "PYTHON_BIN_DIR", root), patch.dict(os.environ, {"OPENHANDS_WEB_SEARCH_MCP_ENABLED": "yes"}), \
                  patch.object(mcp, "ensure_serena_python_project") as prepare, \
                  patch.object(mcp, "save_server") as save, patch.object(mcp, "save_optional_server") as optional, \
+                 patch.object(mcp, "persist_server") as persist, \
                  patch.object(mcp, "set_enabled"), patch.object(mcp, "configure_stack_addons"), \
                  patch.object(mcp, "configure_lazy_tools"):
                 mcp.configure()
         prepare.assert_called_once_with(serena)
         self.assertTrue(any(call.args[0] == "serena" for call in save.call_args_list))
         self.assertTrue(any(call.args[0] == "local-web-search" for call in optional.call_args_list))
+        orca_disabled = next(
+            call.args[1] for call in persist.call_args_list
+            if call.args[0] == "local-orcaslicer"
+        )
+        self.assertFalse(orca_disabled["enabled"])
 
     def test_stack_addons_configures_available_local_servers_and_optional_remotes(self):
         with tempfile.TemporaryDirectory() as tmp:

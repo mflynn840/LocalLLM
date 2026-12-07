@@ -17,9 +17,11 @@ class SSHCommandTests(unittest.TestCase):
 
         def fake_ssh(argv, **kwargs):
             self.assertEqual(argv[0], "ssh")
+            self.assertEqual(argv[8], "--")
+            self.assertEqual(argv[9], "test")
             # ssh concatenates command arguments and the remote login shell
             # parses that string before starting bash.
-            return real_run(["sh", "-c", " ".join(argv[9:])], **kwargs)
+            return real_run(["sh", "-c", " ".join(argv[10:])], **kwargs)
 
         left, right = socket.socketpair()
         self.addCleanup(left.close)

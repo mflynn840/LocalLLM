@@ -38,6 +38,8 @@ to any existing project automatically.
 ## OpenHands resource access
 
 OpenHands also registers a local stdio adapter with `list_unity_resources` and
-`read_unity_resource(uri)`. These tools forward read-only MCP resource requests to the vendored
-server, so the Unity skill's resource-first workflow works in agent conversations. Unity tasks
-select both the upstream `unity-mcp` tools and this resource adapter.
+`read_unity_resource(uri)`. It exposes `inspect_unity_test_capabilities` for a compact live test
+tool inventory and `run_unity_tests` for one filtered Unity Test Framework job with a bounded wait
+and compact result summary. The adapter makes Unity's resource-first workflow available without
+changing the vendored server. Unity tasks select both the upstream `unity-mcp` tools and this
+adapter.

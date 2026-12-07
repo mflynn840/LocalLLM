@@ -1,10 +1,10 @@
 import { request } from "node:http";
 import { createConnection } from "node:net";
-import { readFileSync } from "node:fs";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, isAbsolute, relative, resolve, sep } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { handleModelManager } from "./model-manager.mjs";
-import { modelContextSteps } from "./local-model-context.mjs";
+import { modelContextSteps, normalizeModelContextSelection } from "./local-model-context.mjs";
 
 const socketPath = "/run/openhands-host/terminal.sock";
 const cookie = "openhands_terminal";
@@ -47,6 +47,55 @@ function cookieValue(req, name) {
     .find((part) => part.startsWith(`${name}=`))?.slice(name.length + 1);
   if (!value) return "";
   try { return decodeURIComponent(value); } catch { return ""; }
+}
+
+function configuredWorkspaces() {
+  const roots = [
+    ["Workspace", process.env.OPENHANDS_HOST_WORKSPACE_PATH || process.env.OPENHANDS_WORKSPACE_PATH],
+    ["Unity dealership simulator", process.env.OPENHANDS_UNITY_PROJECT_PATH],
+  ];
+  const seen = new Set();
+  return roots.flatMap(([label, rawPath]) => {
+    if (typeof rawPath !== "string" || !isAbsolute(rawPath)) return [];
+    let path;
+    try {
+      path = realpathSync(resolve(rawPath));
+      if (!existsSync(path) || !statSync(path).isDirectory()) return [];
+    } catch { return []; }
+    if (seen.has(path)) return [];
+    seen.add(path);
+    const name = basename(path) || path;
+    return [{ path, label: label === "Workspace" ? name : label }];
+  });
+}
+
+function isWithinWorkspaceRoot(root, candidate) {
+  const pathFromRoot = relative(root, candidate);
+  return pathFromRoot === "" || (!isAbsolute(pathFromRoot) && pathFromRoot !== ".." && !pathFromRoot.startsWith(`..${sep}`));
+}
+
+async function availableWorkspaces(backend, sessionApiKey) {
+  const roots = configuredWorkspaces();
+  if (!sessionApiKey) return roots;
+  let saved;
+  try {
+    saved = await requestBackendJson(backend, "/api/workspaces", "GET", undefined, sessionApiKey);
+  } catch {
+    return roots;
+  }
+  const result = [...roots];
+  const seen = new Set(result.map((workspace) => workspace.path));
+  for (const workspace of Array.isArray(saved?.workspaces) ? saved.workspaces : []) {
+    if (typeof workspace?.path !== "string" || !isAbsolute(workspace.path)) continue;
+    try {
+      const path = realpathSync(resolve(workspace.path));
+      if (seen.has(path) || !roots.some((root) => isWithinWorkspaceRoot(root.path, path)) ||
+          !existsSync(path) || !statSync(path).isDirectory()) continue;
+      seen.add(path);
+      result.push({ path, label: typeof workspace.name === "string" && workspace.name ? workspace.name : basename(path) });
+    } catch { /* Ignore missing, inaccessible, or out-of-mount saved folders. */ }
+  }
+  return result;
 }
 
 function launchSettings(payload) {
@@ -97,6 +146,17 @@ function wslWorkspace(requested) {
 function inferredSshHost(payload) {
   const text = initialMessageText(payload).toLowerCase();
   return /\bjetson\b/.test(text) ? "jetson" : "";
+}
+
+export function capQwenIterations(payload, modelAlias) {
+  if (typeof modelAlias !== "string" || !modelAlias.toLowerCase().includes("qwen")) return;
+  const configured = Number.parseInt(process.env.OPENHANDS_QWEN_MAX_ITERATIONS || "60", 10);
+  const limit = Number.isSafeInteger(configured) && configured > 0 ? configured : 60;
+  const requested = Number(payload.max_iterations);
+  payload.max_iterations = Number.isSafeInteger(requested) && requested > 0
+    ? Math.min(requested, limit)
+    : limit;
+  payload.stuck_detection = true;
 }
 
 function applySshRoute(payload, host) {
@@ -184,9 +244,14 @@ function applyModelSelection(payload, alias, quant, context, effort) {
   if (!entry) throw new Error("The selected model is not in the LocalLLM catalog.");
   quant ||= entry.defaultQuant;
   if (!entry.quants.includes(quant)) throw new Error("The selected quantization is not available for this model.");
-  const contexts = modelContextSteps(alias);
-  const size = Number(context);
-  if (!Number.isInteger(size) || !contexts.includes(size)) throw new Error("The selected context size is not available in this LocalLLM setup.");
+  const size = normalizeModelContextSelection(alias, context);
+  if (size === null) {
+    const maximum = Math.max(...modelContextSteps(alias));
+    throw new Error(
+      `Selected context ${context} is unavailable for ${alias}; supported windows range up to ${maximum}. ` +
+      "Pass the total model context window, not its input-token budget.",
+    );
+  }
   settings.llm.model = `litellm_proxy/openhands-${alias}-q${quant}-ctx${size}`;
   if (process.env.LLM_BASE_URL) settings.llm.base_url = process.env.LLM_BASE_URL.replace(/\/v1\/?$/, "");
   settings.llm.max_input_tokens = size;
@@ -241,6 +306,18 @@ async function launchConversation(req, res, backend) {
     return;
   }
   payload.tags = { ...payload.tags };
+  const selectedWorkspace = cookieValue(req, "openhands_workspace");
+  const sessionApiKey = process.env.LOCAL_BACKEND_API_KEY || process.env.SESSION_API_KEY || "";
+  const savedWorkspace = selectedWorkspace && (
+    configuredWorkspaces().some((workspace) => workspace.path === selectedWorkspace) ||
+    (await availableWorkspaces(backend, sessionApiKey)).some((workspace) => workspace.path === resolve(selectedWorkspace))
+  );
+  if (savedWorkspace) {
+    const workspace = payload.workspace && typeof payload.workspace === "object" && !Array.isArray(payload.workspace)
+      ? payload.workspace
+      : {};
+    payload.workspace = { ...workspace, working_dir: selectedWorkspace };
+  }
   const sshHost = inferredSshHost(payload);
   if (sshHost) payload.tags.sshhost = sshHost;
   if (hostMode) {
@@ -267,6 +344,10 @@ async function launchConversation(req, res, backend) {
   if (/^[a-zA-Z0-9._-]+$/.test(quant)) payload.tags.localquant = quant;
   if (/^\d{1,6}$/.test(context)) payload.tags.localcontext = context;
   if (reasoningEfforts.has(effort)) payload.tags.localeffort = effort;
+  capQwenIterations(
+    payload,
+    payload.tags.localmodel || model || process.env.OPENHANDS_DEFAULT_MODEL_ALIAS || "",
+  );
   try {
     if (hostMode) applyWslTerminal(payload);
     applySshRoute(payload, sshHost);
@@ -386,11 +467,17 @@ async function applyActiveContextUnlocked(req, res, backend) {
     if (!llm || !variant) {
       throw Object.assign(new Error("This conversation is not using a selectable LocalLLM model."), { statusCode: 400 });
     }
-    if (!Number.isInteger(size) || !modelContextSteps(variant.alias).includes(size)) {
-      throw Object.assign(new Error("The selected context size is not available for this LocalLLM model."), { statusCode: 400 });
+    const normalizedSize = normalizeModelContextSelection(variant.alias, size);
+    if (normalizedSize === null) {
+      const maximum = Math.max(...modelContextSteps(variant.alias));
+      throw Object.assign(new Error(
+        `Selected context ${payload.context} is unavailable for ${variant.alias}; supported windows range up to ${maximum}. ` +
+        "Pass the total model context window, not its input-token budget.",
+      ), { statusCode: 400 });
     }
-    llm.model = `litellm_proxy/openhands-${variant.alias}-q${variant.quant}-ctx${size}`;
-    llm.max_input_tokens = size;
+    llm.model = `litellm_proxy/openhands-${variant.alias}-q${variant.quant}-ctx${normalizedSize}`;
+    const outputReserve = Math.max(1, Number.parseInt(process.env.OPENHANDS_OUTPUT_RESERVE_TOKENS || "4096", 10));
+    llm.max_input_tokens = normalizedSize - Math.min(outputReserve, Math.floor(normalizedSize / 2));
     if (process.env.LLM_BASE_URL) llm.base_url = process.env.LLM_BASE_URL;
     if (process.env.LLM_API_KEY) llm.api_key = process.env.LLM_API_KEY;
     llm.timeout = Math.max(500, Number.parseInt(process.env.OPENHANDS_LLM_TIMEOUT || "500", 10));
@@ -402,24 +489,70 @@ async function applyActiveContextUnlocked(req, res, backend) {
       backend, `/api/conversations/${conversationId}/switch_llm`, "POST", { llm }, sessionApiKey,
     );
     let appliedLlm;
+    const expectedInputTokens = normalizedSize - Math.min(
+      outputReserve,
+      Math.floor(normalizedSize / 2),
+    );
     for (const waitMs of [0, 100, 250, 500]) {
       if (waitMs) await delay(waitMs);
       const appliedConversation = await requestBackendJson(
         backend, `/api/conversations/${conversationId}`, "GET", undefined, sessionApiKey,
       );
       appliedLlm = appliedConversation?.agent?.llm;
-      if (appliedLlm?.max_input_tokens === size && appliedLlm?.model === llm.model) break;
+      if (appliedLlm?.max_input_tokens === expectedInputTokens && appliedLlm?.model === llm.model) break;
     }
-    if (appliedLlm?.max_input_tokens !== size || appliedLlm?.model !== llm.model) {
+    if (appliedLlm?.max_input_tokens !== expectedInputTokens || appliedLlm?.model !== llm.model) {
       throw Object.assign(
         new Error("OpenHands accepted the context change but did not report it as active."),
         { statusCode: 502 },
       );
     }
-    json(res, 200, { applied: true, model: llm.model, context: size });
+    json(res, 200, { applied: true, model: llm.model, context: normalizedSize });
   } catch (error) {
     json(res, error.statusCode || 500, { detail: error.message || "Could not update the conversation context." });
   }
+}
+
+async function applyActiveWorkspaceUnlocked(req, res, backend) {
+  const sessionApiKey = process.env.LOCAL_BACKEND_API_KEY || process.env.SESSION_API_KEY || "";
+  if (!sessionApiKey || req.headers["x-session-api-key"] !== sessionApiKey) {
+    json(res, 401, { detail: "A valid local session key is required." });
+    return;
+  }
+  try {
+    const payload = await readJsonRequest(req);
+    const conversationId = payload?.conversation_id;
+    if (typeof conversationId !== "string" ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(conversationId)) {
+      throw Object.assign(new Error("A valid conversation ID is required."), { statusCode: 400 });
+    }
+    const workingDir = payload?.working_dir;
+    const workspaces = await availableWorkspaces(backend, sessionApiKey);
+    if (typeof workingDir !== "string" ||
+        !workspaces.some((workspace) => workspace.path === resolve(workingDir))) {
+      throw Object.assign(new Error("Choose a configured, mounted workspace."), { statusCode: 400 });
+    }
+    const path = `/api/conversations/${conversationId}/switch_workspace`;
+    await requestBackendJson(backend, path, "POST", { working_dir: workingDir }, sessionApiKey);
+    const conversation = await requestBackendJson(
+      backend, `/api/conversations/${conversationId}`, "GET", undefined, sessionApiKey,
+    );
+    const applied = conversation?.workspace?.working_dir;
+    if (applied !== workingDir) {
+      throw Object.assign(new Error("OpenHands did not confirm the selected workspace as active."), { statusCode: 502 });
+    }
+    json(res, 200, { applied: true, working_dir: applied });
+  } catch (error) {
+    json(res, error.statusCode || 500, { detail: error.message || "Could not update the conversation workspace." });
+  }
+}
+
+let workspaceSwitchTail = Promise.resolve();
+
+function applyActiveWorkspace(req, res, backend) {
+  const current = workspaceSwitchTail.then(() => applyActiveWorkspaceUnlocked(req, res, backend));
+  workspaceSwitchTail = current.catch(() => {});
+  return current;
 }
 
 function applyActiveContext(req, res, backend) {
@@ -432,6 +565,17 @@ function applyActiveContext(req, res, backend) {
 
 export function handleExecutionMode(req, res, backend) {
   const path = (req.url ?? "/").split("?", 1)[0].replace(/^\/canvas(?=\/)/, "");
+  if (req.method === "GET" && path === "/local-models/workspaces") {
+    const agentBackend = backend || `http://127.0.0.1:${process.env.AGENT_SERVER_PORT || "18000"}`;
+    const sessionApiKey = process.env.LOCAL_BACKEND_API_KEY || process.env.SESSION_API_KEY || "";
+    availableWorkspaces(agentBackend, sessionApiKey).then((workspaces) => json(res, 200, { workspaces }));
+    return true;
+  }
+  if (req.method === "POST" && path === "/local-models/active-workspace") {
+    const agentBackend = backend || `http://127.0.0.1:${process.env.AGENT_SERVER_PORT || "18000"}`;
+    applyActiveWorkspace(req, res, agentBackend);
+    return true;
+  }
   if (req.method === "POST" && path === "/local-models/active-context") {
     const agentBackend = backend || `http://127.0.0.1:${process.env.AGENT_SERVER_PORT || "18000"}`;
     applyActiveContext(req, res, agentBackend);

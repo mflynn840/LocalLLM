@@ -59,7 +59,10 @@ const test = base.extend({
       executionAvailable: true,
       activeContext: 81920,
       rejectContextUpdate: false,
+      activeWorkspace: "/home/michael/AI/LocalLLM",
+      rejectWorkspaceUpdate: false,
       failConversationRead: false,
+      registeredWorkspaces: [],
       calls: [],
     };
 
@@ -91,6 +94,14 @@ const test = base.extend({
         });
         return;
       }
+      if (path === "/workspaces") {
+        await json(route, 200, { workspaces: [
+          { path: "/home/michael/AI/LocalLLM", label: "LocalLLM" },
+          { path: "/home/michael/Code/Dealership-simulator", label: "Unity dealership simulator" },
+          ...state.registeredWorkspaces.map((workspace) => ({ path: workspace.path, label: workspace.name })),
+        ] });
+        return;
+      }
       if (path === "/properties") {
         const alias = url.searchParams.get("model")?.match(/^openhands-(.+?)-q/)?.[1];
         await json(route, 200, {
@@ -109,6 +120,15 @@ const test = base.extend({
         await json(route, 200, { applied: true, context: state.activeContext });
         return;
       }
+      if (path === "/active-workspace") {
+        if (state.rejectWorkspaceUpdate) {
+          await json(route, 409, { detail: "Pause or finish the agent before changing this conversation’s workspace." });
+          return;
+        }
+        state.activeWorkspace = body?.working_dir;
+        await json(route, 200, { applied: true, working_dir: state.activeWorkspace });
+        return;
+      }
       if (path === "/download") {
         await json(route, 202, { status: "downloading" });
         return;
@@ -124,6 +144,17 @@ const test = base.extend({
       await json(route, 404, { detail: `Unexpected test endpoint: ${path}` });
     });
 
+    await page.route("**/api/workspaces", async (route) => {
+      const request = route.request();
+      let body;
+      try { body = request.postDataJSON(); } catch { body = undefined; }
+      state.calls.push({ path: "/api/workspaces", method: request.method(), body, headers: request.headers() });
+      if (request.method() === "POST") {
+        state.registeredWorkspaces.push(...(body?.workspaces || []));
+      }
+      await json(route, 200, { workspaces: state.registeredWorkspaces });
+    });
+
     await page.route("**/api/conversations/**", async (route) => {
       const request = route.request();
       const url = new URL(request.url());
@@ -133,7 +164,19 @@ const test = base.extend({
         await json(route, 503, { detail: "Conversation service is unavailable." });
         return;
       }
-      await json(route, 200, { agent: { llm: { max_input_tokens: state.activeContext } } });
+      if (request.method() === "POST" && url.pathname.endsWith("/switch_workspace")) {
+        if (state.rejectWorkspaceUpdate) {
+          await json(route, 409, { detail: "Pause or finish the agent before changing this conversation’s workspace." });
+          return;
+        }
+        state.activeWorkspace = body?.working_dir;
+        await json(route, 200, { success: true, working_dir: state.activeWorkspace });
+        return;
+      }
+      await json(route, 200, {
+        agent: { llm: { max_input_tokens: state.activeContext } },
+        workspace: { working_dir: state.activeWorkspace },
+      });
     });
 
     await page.goto("/canvas/");
@@ -141,18 +184,22 @@ const test = base.extend({
   },
 });
 
-test("mounts model, context, effort, and execution controls in the OpenHands composer", async ({ page, openHands }) => {
+test("mounts model controls in the composer and workspace beside execution mode", async ({ page, openHands }) => {
   const modelPicker = page.locator(".local-model-picker");
   const modelSummary = modelPicker.locator(":scope > summary");
   const contextPicker = page.locator(".local-context-picker");
   const effortPicker = page.locator(".local-effort-picker");
   const executionPicker = page.locator(".local-execution-picker");
+  const workspacePicker = page.locator(".local-workspace-picker");
 
   await expect(modelSummary).toHaveText("Model: Qwen4 35B A3B Heretic (Q4_K_M)");
   await expect(contextPicker.locator("select")).toHaveValue("32768");
   await expect(effortPicker).toBeVisible();
   await expect(page.getByRole("button", { name: "Attach a file" })).toBeVisible();
   await expect(executionPicker.locator(":scope > summary")).toHaveText("Execution: My PC (WSL)");
+  await expect(workspacePicker.locator(":scope > summary")).toHaveText("Workspace: LocalLLM");
+  await expect(page.locator(".local-execution-dock .local-workspace-picker")).toHaveCount(1);
+  await expect(page.locator('[data-testid="chat-input-actions"] .local-workspace-picker')).toHaveCount(0);
   await expect(page.locator("link[href='/canvas/local-execution-mode.css']")).toHaveCount(1);
   expect(openHands.calls.some((call) => call.path === "/properties" && call.headers["x-session-api-key"] === sessionKey)).toBe(true);
 
@@ -171,6 +218,68 @@ test("mounts model, context, effort, and execution controls in the OpenHands com
   await expect(effortPicker.locator("output")).toHaveText("Medium");
   await expect(effortPicker.locator(":scope > summary")).toHaveText("Effort: Medium");
   await expect.poll(() => page.evaluate(() => document.cookie)).toContain("openhands_effort=medium");
+});
+
+test("switches the active conversation workspace from the execution dock", async ({ page, openHands }) => {
+  await page.goto(`/canvas/conversations/${conversationId}`);
+  const workspacePicker = page.locator(".local-workspace-picker");
+  const workspaceSelect = workspacePicker.locator("select");
+
+  await expect(workspaceSelect).toHaveValue("/home/michael/AI/LocalLLM");
+  await expect(workspacePicker.locator(":scope > summary")).toHaveText("Workspace: LocalLLM");
+  await workspacePicker.locator(":scope > summary").click();
+  await workspaceSelect.selectOption("/home/michael/Code/Dealership-simulator");
+
+  await expect(workspacePicker).toContainText("This conversation now uses /home/michael/Code/Dealership-simulator.");
+  await expect(workspacePicker.locator(":scope > summary")).toHaveText("Workspace: Unity dealership simulator");
+  const update = openHands.calls.find((call) => call.path === "/active-workspace");
+  expect(update).toMatchObject({
+    method: "POST",
+    body: { conversation_id: conversationId, working_dir: "/home/michael/Code/Dealership-simulator" },
+  });
+  expect(update.headers["x-session-api-key"]).toBe(sessionKey);
+  await expect.poll(() => page.evaluate(() => document.cookie)).toContain("openhands_workspace=%2Fhome%2Fmichael%2FCode%2FDealership-simulator");
+});
+
+test("reports an active workspace switch failure and restores the current selection", async ({ page, openHands }) => {
+  openHands.rejectWorkspaceUpdate = true;
+  await page.goto(`/canvas/conversations/${conversationId}`);
+  const workspacePicker = page.locator(".local-workspace-picker");
+  const workspaceSelect = workspacePicker.locator("select");
+  await expect(workspaceSelect).toHaveValue("/home/michael/AI/LocalLLM");
+  await workspacePicker.locator(":scope > summary").click();
+  await workspaceSelect.selectOption("/home/michael/Code/Dealership-simulator");
+
+  await expect(workspacePicker).toContainText("Workspace was not changed: Pause or finish the agent before changing this conversation’s workspace.");
+  await expect(workspaceSelect).toHaveValue("/home/michael/AI/LocalLLM");
+});
+
+test("opens OpenHands' native folder picker and switches the conversation to the selected folder", async ({ page, openHands }) => {
+  await page.goto(`/canvas/conversations/${conversationId}`);
+  const picker = page.locator(".local-workspace-picker");
+  await picker.locator(":scope > summary").click();
+  await picker.getByRole("button", { name: "Open folder…" }).click();
+
+  const nativePicker = page.locator('[data-testid="folder-browser-modal"]');
+  await expect(nativePicker).toBeVisible();
+  await expect(page.locator('[data-testid="folder-browser-current-path"]')).toHaveText(
+    "/home/michael/AI/LocalLLM/NewProject",
+  );
+  await page.getByRole("button", { name: "Add this directory" }).click();
+
+  await expect(page).toHaveURL(new RegExp(`/canvas/conversations/${conversationId}$`));
+  await expect(picker.locator(":scope > summary")).toHaveText("Workspace: NewProject");
+  await expect(picker).toContainText("This conversation now uses /home/michael/AI/LocalLLM/NewProject.");
+  const addRequest = openHands.calls.find((call) => call.path === "/api/workspaces" && call.method === "POST");
+  expect(addRequest.body.workspaces[0]).toMatchObject({
+    name: "NewProject",
+    path: "/home/michael/AI/LocalLLM/NewProject",
+  });
+  const update = openHands.calls.find((call) => call.path === "/active-workspace");
+  expect(update.body).toMatchObject({
+    conversation_id: conversationId,
+    working_dir: "/home/michael/AI/LocalLLM/NewProject",
+  });
 });
 
 test("switches models, constrains context choices, and preserves routed quantization rules", async ({ page, openHands }) => {

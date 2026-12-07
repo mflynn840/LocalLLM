@@ -14,7 +14,7 @@ The one-command installer targets **Linux with an NVIDIA GPU**, including Ubuntu
 
 `install.sh` does not install Docker Desktop, GPU drivers, or the NVIDIA container runtime. If the Hugging Face `hf` CLI is missing, it installs `huggingface_hub` into this project’s `.venv`.
 
-The default Qwen4-35B-A3B Heretic Q4_K_M GGUF is about 36 GB. Strata needs additional disk space for its native pack and at least 32 GB of system RAM. The model-server context ceiling is 1,000,000 tokens; OpenHands starts new conversations at 32,768 tokens and offers smaller and larger per-conversation windows up to that ceiling. Larger windows need more memory as the prompt grows. Lower `CONTEXT_SIZE` in `.env` or pass `--context` to `start.sh` if memory is tight.
+The default Qwen4-35B-A3B Heretic Q4_K_M GGUF is about 36 GB. Strata needs additional disk space for its native pack and at least 32 GB of system RAM. This 16 GiB GPU profile is configured and runtime-checked at a 250,000-token model-server context; OpenHands starts new parent conversations at 200,000 tokens and delegated Qwen children at up to 100,000. Larger aggregate context windows are separate conversations, not simultaneous GPU allocations: model requests share one generation slot and queue. Raising that slot count requires a fresh memory/throughput benchmark.
 
 ## Install and start
 
@@ -144,7 +144,7 @@ Changing windows can reload the model. Smaller windows leave more GPU memory
 available, but existing chat history must fit the chosen window. Basalt and Strata
 show only their configured window. Refresh the page after upgrading the stack.
 
-The Canvas context picker follows the model server's `CONTEXT_SIZE` by default; set `OPENHANDS_MODEL_CONTEXT_MAX` only when you want a lower ceiling. It offers windows from 16k through 1M, with additional choices every 50k above 250k. Each new conversation's selected context is applied to its model route and input-token limit. OpenHands automatically summarizes conversation history when it reaches 80% of that selected input budget, leaving room for prompt overhead and the next response. The LLM request and stream idle timeouts are at least 500 seconds; `OPENHANDS_LLM_TIMEOUT` can raise them. Start a new conversation after changing these settings.
+The Canvas context picker follows the configured model-server ceiling; the Qwen4 Strata profile defaults to 250k, with new parent conversations starting at 200k. Each conversation's selected total context is applied to its model route and input-token limit, with 4,096 tokens reserved for output. OpenHands summarizes history at 80% of the input budget. Start a new conversation after changing these settings.
 
 In full-control mode, the Canvas execution selector can choose **Docker** or **My PC (WSL)** for each new conversation. My PC mode uses a private Unix-socket PTY bridge to run commands as your normal WSL user, from the same checkout path and with your shell startup files and installed tools. It can access any file your WSL user can access. The host bridge is available only when OpenHands full-control/networked mode is selected. Client mode mounts only `client/workspace`; it has no host filesystem mount or Docker socket. The owner UI binds to localhost.
 
@@ -218,7 +218,7 @@ Backend startup registers `local-repo-context` with a read-only mount of the con
 
 ### Sub-agents
 
-Select the **Delegating-Engineer** profile in OpenHands to give Qwen the `task` tool. It can delegate repository searches to `repo-scout`, long test or build commands to `test-runner`, independent reviews to `diff-reviewer`, and explicitly scoped independent edits to `scoped-implementer`. Child agents run one at a time on the same local model, so delegation helps isolate context and long outputs rather than increasing throughput. Delegation is disabled in My PC (WSL) and SSH-routed conversations because child execution does not yet share those host routing guarantees.
+Select the **Delegating-Engineer** profile in OpenHands to give Qwen the background `task`, `task_poll`, and `task_stop` tools. It can delegate repository searches to `repo-scout`, long test or build commands to `test-runner`, independent reviews to `diff-reviewer`, and explicitly scoped independent edits to `scoped-implementer`. Up to six child conversations can run as background tasks; Qwen child contexts default to 100k. The model queue and Strata use the same bounded slot count (`STRATA_PARALLEL`, set to two for this setup). Requests beyond those slots wait in the FIFO queue, so six child tasks do not mean six simultaneous model generations. The queue health endpoint reports its active and queued request counts; Strata's `/v1/status` reports the effective serving slots. Delegation is disabled in My PC (WSL) and SSH-routed conversations because child execution does not yet share those host routing guarantees.
 
 The default coding profile reserves 4,096 tokens for generated output and keeps optional MCP schemas task-selected. See the [prompt-budget ledger](docs/openhands-prompt-budget.md) for the component budgets and the local measurement command.
 

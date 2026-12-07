@@ -7,6 +7,7 @@ from launch_patches import (
     patch_condenser_context_switch,
     patch_entrypoint,
     patch_event_service_mcp_lifecycle,
+    patch_conversation_router_workspace_switch,
     patch_launch_source,
 )
 
@@ -24,9 +25,15 @@ def main():
     event_service.write_text(
         patch_event_service_mcp_lifecycle(event_service.read_text())
     )
+    conversation_router = SITE / "agent_server/conversation_router.py"
+    conversation_router.write_text(
+        patch_conversation_router_workspace_switch(conversation_router.read_text())
+    )
+    shutil.copy2(HERE / "workspace_switch.py", SITE / "agent_server/workspace_switch.py")
     entrypoint = APP / "entrypoint.sh"
     entrypoint.write_text(patch_entrypoint(entrypoint.read_text()))
     shutil.copy2(HERE / "local_execution.py", SITE / "agent_server/local_execution.py")
+    shutil.copy2(HERE / "async_subagents.py", SITE / "agent_server/async_subagents.py")
     shutil.copy2(HERE / "prompt_budget.py", SITE / "agent_server/prompt_budget.py")
     shutil.copy2(HERE / "skill_selection.py", SITE / "agent_server/skill_selection.py")
     shutil.copy2(HERE / "mcp_lifecycle.py", SITE / "agent_server/mcp_lifecycle.py")
@@ -38,11 +45,15 @@ def main():
     model_features = SITE / "sdk/llm/utils/model_features.py"
     source = model_features.read_text()
     capability_anchor = '_MODEL_CAPABILITIES: tuple[tuple[str, dict[str, bool | str]], ...] = (\n'
-    capability_entry = '    ("*qwen4-35b-a3b-heretic*", {"supports_vision": True}),\n'
+    old_capability_entry = '    ("*qwen4-35b-a3b-heretic*", {"supports_vision": True}),\n'
+    capability_entry = '    ("*qwen4-35b-a3b-heretic*", {"supports_vision": True, "supports_sampling_params": True}),\n'
     if capability_entry not in source:
-        if capability_anchor not in source:
+        if old_capability_entry in source:
+            source = source.replace(old_capability_entry, capability_entry, 1)
+        elif capability_anchor in source:
+            source = source.replace(capability_anchor, capability_anchor + capability_entry, 1)
+        else:
             raise SystemExit("Unsupported OpenHands SDK model capability table layout")
-        source = source.replace(capability_anchor, capability_anchor + capability_entry, 1)
         model_features.write_text(source)
 
     # Some coding agents include a short human-readable label alongside a
@@ -73,6 +84,28 @@ def main():
             1,
         )
         terminal_definition.write_text(source)
+
+    # A reset currently drops a configured terminal_type and lets the SDK
+    # auto-detect a new backend. In My PC (WSL) mode that silently routes the
+    # next command back into the agent container. Keep the selected backend.
+    terminal_impl = SITE / "tools/terminal/impl.py"
+    source = terminal_impl.read_text()
+    reset_default = (
+        "            no_change_timeout_seconds=original_no_change_timeout,\n"
+        "            terminal_type=None,\n"
+        "            shell_path=self.shell_path,\n"
+    )
+    reset_preserved = (
+        "            no_change_timeout_seconds=original_no_change_timeout,\n"
+        "            # LocalLLM: preserve the selected execution mode across reset.\n"
+        "            terminal_type=self._terminal_type,\n"
+        "            shell_path=self.shell_path,\n"
+    )
+    if reset_default in source:
+        source = source.replace(reset_default, reset_preserved, 1)
+        terminal_impl.write_text(source)
+    elif reset_preserved not in source:
+        raise SystemExit("Unsupported OpenHands terminal reset layout")
 
     # Local models may omit outer JSON braces or append completion chatter to
     # otherwise valid tool arguments. Recover only unambiguous object forms for
@@ -218,7 +251,7 @@ def main():
     elif "local-model-selector.js" not in html:
         html = html.replace("</head>", model_js + "</head>", 1)
         index.write_text(html)
-    print("Installed OpenHands Docker/My PC execution switch and shared-file fixes.")
+    print("Installed OpenHands execution/workspace selectors and shared-file fixes.")
 
 
 if __name__ == "__main__":  # pragma: no cover -- importing is the safe, fully tested entry point.

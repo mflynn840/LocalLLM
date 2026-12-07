@@ -22,7 +22,7 @@ run_node_unit() {
   fi
   npm ci --prefix "$ROOT/services/openhands/node-test-deps" --ignore-scripts --no-audit --no-fund
   ln -s "$ROOT/services/openhands/node-test-deps/node_modules" "$module_link"
-  trap 'if [[ -L "$module_link" ]]; then unlink "$module_link"; fi' RETURN
+  trap 'if [[ -L "$ROOT/services/openhands/node_modules" ]]; then unlink "$ROOT/services/openhands/node_modules"; fi' EXIT
   node --test tests/unit/node/*.test.mjs
 }
 

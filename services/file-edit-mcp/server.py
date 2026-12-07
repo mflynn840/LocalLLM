@@ -213,6 +213,12 @@ def _open_parent(target: Path, *, create_missing: bool = False) -> tuple[int, st
 
 
 def _open_regular_file(target: Path) -> int:
+    normalized_target = Path(os.path.abspath(os.fspath(target)))
+    normalized_roots = {
+        Path(os.path.abspath(os.fspath(root))) for root in ALLOWED_ROOTS
+    }
+    if normalized_target in normalized_roots:
+        raise ValueError(f"Not an existing regular file: {target}")
     try:
         parent_fd, name = _open_parent(target)
     except (FileNotFoundError, NotADirectoryError) as error:
@@ -370,7 +376,19 @@ def resolve_allowed_path(raw_path: str) -> Path:
     if not path.is_absolute():
         path = WORKSPACE_ROOT / path
     normalized = Path(os.path.abspath(os.fspath(path)))
-    _root_relative(normalized)
+    root, relative = _root_relative(normalized)
+    cursor = root
+    for component in ("", *relative.parts):
+        if component:
+            cursor = cursor / component
+        try:
+            info = cursor.lstat()
+        except FileNotFoundError:
+            # Missing final paths are valid for create tools. Descriptor-based
+            # operations still refuse to follow a symlink if one appears later.
+            break
+        if stat.S_ISLNK(info.st_mode):
+            raise ValueError("Workspace paths cannot traverse symbolic links.")
     if normalized.name in SENSITIVE_NAMES or normalized.suffix.lower() in SENSITIVE_SUFFIXES:
         raise ValueError("Credential and private-key files are not available through Docker file tools; use My PC mode if you explicitly need host access.")
     return normalized
@@ -416,7 +434,6 @@ def read_file_lines(path: str, start_line: int = 1, max_lines: int = 120) -> str
 
 
 @server.tool()
-@bounded_output
 def view_image(path: str) -> Image:
     """Open a PNG or JPEG image inside the configured workspace for visual review.
 

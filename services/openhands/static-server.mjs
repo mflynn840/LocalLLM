@@ -511,7 +511,23 @@ async function serveInjectedIndexHtml(
 function parseUrlPath(req, res) {
   const rawPath = (req.url ?? "/").split("?")[0];
   try {
-    return decodeURIComponent(rawPath);
+    let decodedPath = rawPath;
+    // Static middleware also decodes paths. Resolve several encoded layers
+    // here so double-encoded dot segments cannot become traversal later.
+    for (let pass = 0; pass < 3; pass += 1) {
+      const next = decodeURIComponent(decodedPath);
+      if (next === decodedPath) break;
+      decodedPath = next;
+    }
+    if (
+      decodedPath.includes("\\") ||
+      decodedPath.split("/").some((segment) => segment === "." || segment === "..")
+    ) {
+      res.writeHead(400);
+      res.end("Bad Request");
+      return null;
+    }
+    return decodedPath;
   } catch {
     res.writeHead(400);
     res.end("Bad Request");
@@ -572,13 +588,12 @@ function stripBasePathFromUrl(rawUrl, basePath) {
 }
 
 function redirectToMountedPath(req, res, urlPath, basePath) {
-  if (basePath === "/" || !isGetOrHead(req) || looksLikeAssetRequest(urlPath)) {
+  if (basePath === "/" || urlPath !== "/" || !isGetOrHead(req)) {
     return false;
   }
 
   const [, query = ""] = (req.url ?? "/").split("?", 2);
-  const path = urlPath === "/" ? "/" : urlPath;
-  const location = `${basePath}${path}${query ? `?${query}` : ""}`;
+  const location = `${basePath}/${query ? `?${query}` : ""}`;
   res.writeHead(308, { Location: location });
   res.end();
   return true;

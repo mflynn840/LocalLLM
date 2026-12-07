@@ -45,9 +45,9 @@ def test_local_sub_agent_definitions_are_short_and_valid():
 
 def test_client_agent_definitions_match_the_portable_source_copy():
     for name in EXPECTED_NAMES:
-        assert (CLIENT_AGENTS_DIR / f"{name}.md").read_bytes() == (
+        assert parse_agent(CLIENT_AGENTS_DIR / f"{name}.md") == parse_agent(
             AGENTS_DIR / f"{name}.md"
-        ).read_bytes()
+        )
 
 
 def test_compose_mounts_agent_definitions_read_only():

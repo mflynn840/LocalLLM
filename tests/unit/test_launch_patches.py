@@ -121,4 +121,19 @@ class LaunchPatchTests(unittest.TestCase):
    m.patch_condenser_context_switch(source)
   with self.assertRaises(ValueError):m.patch_event_service_mcp_lifecycle('class EventService: pass\n')
 
+ def test_workspace_switch_route_is_idempotent_and_rejects_unsupported_layout(self):
+  source = '''@conversation_router.patch(
+    "/{conversation_id}", responses=error_responses({NotFound: "Item not found"})
+)
+async def update_conversation():
+    pass
+'''
+  patched = m.patch_conversation_router_workspace_switch(source)
+  self.assertIn("/{conversation_id}/switch_workspace", patched)
+  self.assertIn("switch_conversation_workspace(", patched)
+  self.assertEqual(m.patch_conversation_router_workspace_switch(patched), patched)
+  compile(patched, "conversation_router.py", "exec")
+  with self.assertRaises(ValueError):
+   m.patch_conversation_router_workspace_switch("class Router: pass\n")
+
 if __name__=='__main__':unittest.main()

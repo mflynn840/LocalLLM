@@ -33,3 +33,18 @@ export function modelContextSteps(alias, options = {}) {
   if (!steps.includes(limit)) steps.push(limit);
   return steps.sort((a, b) => a - b);
 }
+
+export function normalizeModelContextSelection(alias, value, {
+  outputReserveTokens = process.env.OPENHANDS_OUTPUT_RESERVE_TOKENS || "4096",
+} = {}) {
+  const requested = Number(value);
+  if (!Number.isSafeInteger(requested)) return null;
+  const contexts = modelContextSteps(alias);
+  if (contexts.includes(requested)) return requested;
+
+  const outputReserve = Number(outputReserveTokens);
+  if (!Number.isSafeInteger(outputReserve) || outputReserve < 1) return null;
+  return contexts.find((context) => (
+    context - Math.min(outputReserve, Math.floor(context / 2)) === requested
+  )) ?? null;
+}

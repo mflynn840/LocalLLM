@@ -264,6 +264,42 @@ try:
     profiles_url = "http://127.0.0.1:18000/api/agent-profiles"
     profile_list = request_json(profiles_url)
     profile_updates = 0
+    subagent_marker = "<async-subagent-delegation>"
+    subagent_guidance = (
+        f"{subagent_marker}\n"
+        "When the `task` tool is available, you can start up to six independent sub-agents in the background; "
+        "each start returns a task ID immediately. Delegate only when the work splits into self-contained pieces "
+        "that can reduce wall-clock work through independent execution or isolate long results. Start useful "
+        "children first, then use "
+        "`task_poll` with their IDs and a bounded wait to collect statuses and results; use `task_stop` if a child "
+        "is no longer needed, then poll to confirm it stopped. Keep polling until each "
+        "child is completed or has an error, then synthesize and verify the findings. Do not delegate trivial, "
+        "tightly coupled, or already-fast tasks. Children may share a local model or GPU queue, so do not claim a "
+        "speedup when inference is queued. In this Qwen setup the parent defaults to a 200k context and each "
+        "child uses up to 100k. The gateway and Strata share a bounded inference-slot count; requests beyond "
+        "the available slots wait in a FIFO queue, and six child conversations do not mean six simultaneous "
+        "model generations. Check task_poll for the exact result or any context-capacity error. "
+        "If this execution route does not expose the task tools, continue "
+        "without claiming delegation.\n"
+        "</async-subagent-delegation>"
+    )
+    core_profile_tools = [
+        {"name": "terminal"},
+        {"name": "file_editor"},
+        {"name": "task_tracker"},
+        {"name": "switch_llm"},
+    ]
+
+    def enable_async_subagents(profile):
+        tools = profile.get("tools") or list(core_profile_tools)
+        tool_names = {
+            tool.get("name") if isinstance(tool, dict) else str(tool)
+            for tool in tools
+        }
+        if "task_tool_set" not in tool_names:
+            tools.append({"name": "task_tool_set"})
+        profile["tools"] = tools
+
     for profile_info in profile_list.get("profiles", []):
         name = profile_info.get("name")
         if not name:
@@ -272,12 +308,24 @@ try:
         profile = detail.get("profile", {})
         if profile.get("agent_kind") == "acp":
             continue
+        enable_async_subagents(profile)
         current = profile.get("system_message_suffix") or ""
         retained = re.sub(
             re.escape(evidence_start) + r".*?" + re.escape(evidence_end),
             "", current, flags=re.S,
         ).strip()
-        profile["system_message_suffix"] = (retained + "\n\n" + evidence_guidance).strip()
+        retained = re.sub(
+            re.escape(subagent_marker)
+            + r".*?</async-subagent-delegation>",
+            "", retained, flags=re.S,
+        ).strip()
+        retained = re.sub(
+            r"<delegating-engineer-workflow>.*?</delegating-engineer-workflow>",
+            "", retained, flags=re.S,
+        ).strip()
+        profile["system_message_suffix"] = (
+            retained + "\n\n" + evidence_guidance + "\n\n" + subagent_guidance
+        ).strip()
         request_json(f"{profiles_url}/{name}", method="POST", payload=profile)
         profile_updates += 1
     print(f"Configured local tool guidance on {profile_updates} OpenHands agent profile(s).")
@@ -297,22 +345,18 @@ try:
     )
     default_detail = request_json(f"{profiles_url}/default")
     default_agent_profile = default_detail.get("profile", {})
-    if not default_agent_profile.get("tools"):
-        # Pin the ordinary coding profile to the core local tool surface.
-        # Browser, CAD, research, Unity, and printer schemas stay task-selected.
-        default_agent_profile["tools"] = [
-            {"name": "terminal"},
-            {"name": "file_editor"},
-            {"name": "task_tracker"},
-            {"name": "switch_llm"},
-        ]
+    enable_async_subagents(default_agent_profile)
     suffix = default_agent_profile.get("system_message_suffix") or ""
+    suffix = re.sub(
+        re.escape(subagent_marker) + r".*?</async-subagent-delegation>",
+        "", suffix, flags=re.S,
+    ).strip()
     suffix = re.sub(
         re.escape(default_checklist_marker) + r".*?</default-agent-checklist-completion>",
         "", suffix, flags=re.S,
     ).strip()
     default_agent_profile["system_message_suffix"] = (
-        suffix + "\n\n" + default_checklist_guidance
+        suffix + "\n\n" + subagent_guidance + "\n\n" + default_checklist_guidance
     ).strip()
     request_json(
         f"{profiles_url}/default",
@@ -380,19 +424,15 @@ try:
     delegating_marker = "<delegating-engineer-workflow>"
     delegating_guidance = (
         f"{delegating_marker}\n"
-        "You can delegate self-contained sub-tasks with the `task` tool. Sub-agents run one at a time on the "
-        "same local model, so delegate only when it keeps large output out of your context: "
-        "use `repo-scout` for searches spanning many files, `test-runner` for test/build commands with long "
-        "output, `diff-reviewer` for an independent review before you finish, and `scoped-implementer` only for "
-        "a change in files you are not editing yourself. Give each sub-agent a self-contained prompt: goal, "
-        "exact paths, the command to run, and the reply format. Never delegate trivial lookups. Treat the "
-        "sub-agent's reply as evidence to verify, not as ground truth.\n"
+        "For useful delegation, choose a registered specialist such as `repo-scout`, `test-runner`, "
+        "`diff-reviewer`, or `scoped-implementer`. Give each child one bounded independent task with the exact "
+        "paths, command, and expected reply format. Start independent children in the background before calling "
+        "`task_poll`; verify completed results before relying on them. Keep implementation work in files you are "
+        "not editing concurrently.\n"
         "</delegating-engineer-workflow>"
     )
     upsert_selectable_profile(
-        "Delegating-Engineer",
-        delegating_marker,
-        delegating_guidance,
+        "Delegating-Engineer", delegating_marker, delegating_guidance,
         extra_tools=("task_tool_set",),
     )
 
@@ -683,10 +723,11 @@ try:
         "readable contrast and text, non-color cues, remappable or comfortable controls, and adjustable audio where "
         "appropriate. Avoid feature creep: keep only mechanics, story and polish that support the intended experience.\n"
         "Make game design observable. Define what a first-time player should understand and do in the opening minutes. "
-        "Run the game yourself in Play Mode and, when possible, ask another person to try the build without coaching. "
-        "Watch where they hesitate, misunderstand a goal, miss feedback, or stop having interesting choices. Fix the "
-        "highest-impact issue, then play again. Do not call a game engaging solely because it compiles or has many "
-        "features; explain what loop and player decisions the demo actually supports.\n"
+        "For changes to controls, goals, feedback, difficulty, or progression, define a small observable playtest "
+        "check before testing. Use the Unity Test Framework and PlayMode tests for Unity gameplay. When another person "
+        "is available, ask them to try the build without coaching and note where they hesitate or misunderstand. Fix "
+        "the highest-impact issue before any further test. Do not call a game engaging solely because it compiles or "
+        "has many features; explain what loop and player decisions the demo actually supports.\n"
         "</game-design-and-playability>\n\n"
         "<code-and-project-structure>\n"
         "Keep code and content organized into focused, separate files. Put each Unity MonoBehaviour in a matching "
@@ -743,22 +784,33 @@ try:
         "packages, tools, or components are installed.\n"
         "</unity-mcp-workflow>\n\n"
         "<testing-and-verification>\n"
-        "Map the core loop and acceptance criteria to checks. Add focused EditMode tests for pure rules and data "
-        "(damage, scoring, inventory, progression, cooldowns, save/load); add PlayMode tests for interactions that "
-        "depend on GameObjects, physics, scene transitions, spawns, input or UI. When the Editor MCP is connected, "
-        "use Unity Test Framework `run_tests` and poll each asynchronous job with `get_test_job`; otherwise use the "
-        "host Unity CLI for tests and builds. Do not infer success from a submitted job. Run relevant "
-        "existing tests, wait for script compilation, inspect the console, and fix regressions. Then enter Play Mode "
-        "and exercise the actual start-to-goal loop, restart/failure paths, player controls, UI, collisions and timing. "
-        "Capture and inspect a playable screenshot; when practical, record a short capture or make a simple "
-        "reproducible playtest checklist. If a Unity Editor or target platform is unavailable, perform the closest "
-        "available static or build check and say exactly what could not be exercised. Do not claim a test, build or "
-        "playtest that did not complete.\n"
+        "Map the requested feature to at most three observable acceptance checks; do not test the whole game unless "
+        "the user asks for a full playtest. Prefer focused EditMode tests for pure rules and data (damage, scoring, "
+        "inventory, progression, cooldowns, save/load), and PlayMode tests for GameObjects, physics, scene transitions, "
+        "spawns, input, or UI. Use the local `run_unity_tests` tool for one bounded Unity Test Framework run: give it "
+        "a test, group, category, or assembly filter; set `run_all=true` only for an explicitly requested full suite. "
+        "It starts one job and waits once for at most 60 seconds. If it returns a running job, do not start another "
+        "run; inspect that job once or report its ID and progress. Do not retry a failed run until you have inspected "
+        "the failure and made a concrete fix, and retry at most once.\n"
+        "Use a manual Play Mode smoke test only when an acceptance check cannot be covered by the Unity Test "
+        "Framework. Write down the exact input sequence and expected result first, check editor state and console "
+        "once, then run one short scenario, inspect one screenshot or console result, and stop Play Mode. For command "
+        "discovery, use one targeted host CLI query such as `unity command --query \"input\" --project-path "
+        "<project> --limit 10`; do not repeatedly dump or search the entire command catalog. Use `unity test --mode "
+        "PlayMode --timeout 120 <project>` for a bounded CLI PlayMode run when MCP is unavailable. Do not retry a "
+        "timeout or repeat command variants without a changed state or a specific diagnosis. If the scene reports "
+        "missing scripts or other startup errors, inspect and report that blocker before attempting gameplay.\n"
+        "Use Playwright only to verify a browser or WebGL build. For native Unity gameplay, use Unity Test Framework "
+        "PlayMode tests and the Unity CLI/MCP runtime tools; browser automation is not a substitute. Inspect the "
+        "console and relevant visual output once. If an Editor or target platform is unavailable, do the closest "
+        "bounded check and say exactly what could not be exercised. Do not claim a test, build, or playtest that did "
+        "not complete.\n"
         "</testing-and-verification>\n\n"
         "<demo-delivery>\n"
         "When the request is for a game or playable feature, leave a demo the user can readily see and run. First "
-        "verify the intended scene is included in the project's build scenes. Prefer a WebGL demo when the project "
-        "supports it and its module is installed; otherwise build for the user's existing target or host platform. "
+        "verify the intended scene is included in the project's build scenes. For a browser-targeted game, prefer "
+        "a WebGL demo when the project supports it and its module is installed; otherwise build for the user's "
+        "existing target or host platform. "
         "Prefer the host Unity CLI for builds when the host terminal is available. Use Unity MCP `manage_build` only "
         "when the Editor MCP is connected: inspect its schema, choose a workspace output such as `Builds/Demo`, start "
         "the build, poll status until it completes, and report build errors and warnings. "

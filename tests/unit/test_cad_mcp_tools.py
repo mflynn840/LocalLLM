@@ -190,12 +190,12 @@ bpy.ops.wm.save_as_mainfile(filepath={str(blend)!r})'''
         self.assertEqual(scene["objects"][0]["name"], "SmokeCube")
         self.assertEqual(scene["objects"][0]["faces"], 6)
         self.assertEqual(len(images), 1)
-        self.assertEqual(images[0].mime_type, "image/png")
+        self.assertEqual(images[0].mimeType, "image/png")
         self.assertTrue(base64.b64decode(images[0].data).startswith(b"\x89PNG\r\n\x1a\n"))
         self.assertEqual(len(viewed), 1)
-        self.assertEqual(viewed[0].mime_type, "image/png")
+        self.assertEqual(viewed[0].mimeType, "image/png")
         self.assertEqual(len(angled), 2)
-        self.assertTrue(all(item.mime_type == "image/png" for item in angled))
+        self.assertTrue(all(item.mimeType == "image/png" for item in angled))
         self.assertIn("Unknown view names: front_rightish", invalid_angle_text)
 
     def test_workspace_paths_reject_files_outside_the_project(self):

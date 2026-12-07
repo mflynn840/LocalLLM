@@ -144,6 +144,7 @@ class SkillSelectionTests(unittest.TestCase):
             ("What is the weather today", [], {}, set()),
             ("Find available MCP tools", [], {}, {"lazy-tools"}),
             ("Take a browser screenshot", [], {}, {"npm-playwright-mcp"}),
+            ("Run tests against the Unity WebGL game", [], {}, {"npm-playwright-mcp"}),
             ("Connect to the browser extension", [], {}, {"npm-browsermcp-mcp"}),
             ("SSH into the Jetson host", [], {}, {"ssh-hosts"}),
             ("Use Serena", [], {}, {"serena"}),
