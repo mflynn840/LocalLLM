@@ -1,0 +1,5 @@
+- [ ] Environment setup and verification completed.
+- [ ] Signed Q31 requantization and saturation are correct.
+- [ ] NCHW padding, bias, and zero-point arithmetic are correct.
+- [ ] Regression tests include negative and edge-padding cases.
+- [ ] Quantization and overflow report is complete.

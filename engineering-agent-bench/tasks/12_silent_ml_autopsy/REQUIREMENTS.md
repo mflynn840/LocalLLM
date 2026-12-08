@@ -1,0 +1,4 @@
+- Split chronological source records before constructing overlapping windows.
+- Train normalization statistics must never inspect validation records.
+- Per-example loss must have shape `[N]` before reduction; reject mismatched output/target shapes.
+- Validation and calibration run under `model.eval()` and `torch.inference_mode()`.

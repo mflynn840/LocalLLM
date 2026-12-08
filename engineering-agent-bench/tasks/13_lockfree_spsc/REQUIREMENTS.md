@@ -1,0 +1,4 @@
+- Producer writes payload before a release store publishes `head`.
+- Consumer acquire-loads `head` before reading a payload; consumer release-stores `tail` after reading it.
+- Use `uint32_t` indices and modular capacity arithmetic; capacity is a power of two.
+- Report the weak-memory failure as a concrete payload/head visibility interleaving.

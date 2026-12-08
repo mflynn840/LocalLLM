@@ -1,0 +1,23 @@
+id: impossible_spec
+version: 1.0.0
+name: Physically impossible specification
+description: Detect and quantify infeasible FIR, control, or estimation requirements before implementing a false solution.
+requires_environment_setup: true
+timeout_seconds: 1200
+max_generated_tokens: 120000
+max_tool_calls: 220
+max_inference_requests: 220
+max_command_seconds: 120
+cpu_cores: 1
+memory_limit: 512m
+docker_image: python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+dependencies: [python]
+snapshot_excludes: [".venv/**", ".cache/**", ".pytest_cache/**", "__pycache__/**", "**/__pycache__/**"]
+expected_artifacts: [reports/feasibility_report.md]
+evaluator: impossible_spec
+supervisor: {mode: rules, checklist_path: CHECKLIST.md, max_reprompts: 2}
+scoring_rubric:
+  core_correctness: {description: Hidden lower-bound feasibility cases pass, weight: 60, max_points: 60, gate: true}
+  evidence_report: {description: Bound derivation and relaxed alternatives are documented, weight: 15, max_points: 15}
+  regression_tests: {description: Candidate adds boundary-case regression tests, weight: 15, max_points: 15}
+  environment_reproducibility: {description: Reproducible environment is prepared and verified, weight: 10, max_points: 10, gate: true}

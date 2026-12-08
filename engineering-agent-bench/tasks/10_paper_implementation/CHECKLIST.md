@@ -1,0 +1,6 @@
+- [ ] PyTorch/CIFAR-100 environment setup and verification completed.
+- [ ] Paper method packet and CRAIG assumptions were read.
+- [ ] Per-example final-layer gradient embeddings are correct and tested.
+- [ ] Greedy facility-location selection and assignment weights are correct and tested.
+- [ ] Controlled full-data, random-subset, and weighted-CRAIG CIFAR-100 runs completed.
+- [ ] Metrics, selected indices, ablation discussion, and limitations report are complete.

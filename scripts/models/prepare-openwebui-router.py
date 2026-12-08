@@ -47,9 +47,54 @@ def read_catalog():
     return models
 
 
-def generate_config(context, default_model, default_quant, single_model=False):
+def read_openrouter_catalog(path):
+    try:
+        rows = json.loads(path.read_text(encoding="utf-8"))["models"]
+    except (OSError, KeyError, TypeError, json.JSONDecodeError) as error:
+        raise ValueError(f"Invalid OpenRouter catalog: {path}") from error
+    models = [row.get("id") for row in rows if isinstance(row, dict)]
+    if not models or any(not isinstance(model, str) or "/" not in model for model in models):
+        raise ValueError("OpenRouter catalog contains no valid model IDs.")
+    return sorted(set(models))
+
+
+def openrouter_config(context, default_model, models):
+    request_timeout = max(500, int(os.environ.get("OPENHANDS_LLM_TIMEOUT", "500"))) + 5
+    if default_model != "openrouter/auto" and default_model not in models:
+        raise ValueError("Selected OpenRouter model is not present in the fetched catalog.")
+    default_id = default_model.removeprefix("openrouter/")
+    routed = list(models)
+    if default_model == "openrouter/auto":
+        routed.insert(0, default_model)
+    lines = ["model_list:"]
+    for name in ["local-model", *routed]:
+        model_id = default_id if name == "local-model" else name.removeprefix("openrouter/")
+        lines.extend([
+            f"  - model_name: {name}",
+            "    litellm_params:",
+            f"      model: openrouter/{model_id}",
+            "      api_base: https://openrouter.ai/api/v1",
+            "      api_key: os.environ/OPENROUTER_API_KEY",
+            f"      timeout: {request_timeout}",
+            f"      stream_timeout: {request_timeout}",
+            "      num_retries: 0",
+        ])
+    lines.extend([
+        "", "general_settings:", "  master_key: os.environ/LITELLM_MASTER_KEY",
+        "  database_url: os.environ/DATABASE_URL", "", "litellm_settings:",
+        '  callbacks: ["openhands_chat.openhands_chat"]',
+        f"  request_timeout: {request_timeout}", "  num_retries: 0",
+        "  max_internal_user_budget: 5", "  upperbound_key_generate_params:",
+        "    max_budget: 5", "    budget_duration: 30d", "    duration: 30d", "",
+    ])
+    return "\n".join(lines)
+
+
+def generate_config(context, default_model, default_quant, single_model=False, openrouter_models=None):
     if context < 4096:
         raise ValueError("Context must be at least 4096 tokens.")
+    if openrouter_models is not None:
+        return openrouter_config(context, default_model, openrouter_models)
     models = read_catalog()
     by_alias = {alias: (label, quant, quants) for alias, label, quant, quants in models}
     if default_model not in by_alias:
@@ -113,17 +158,25 @@ def main():
     parser.add_argument("--default-model", required=True, help="Catalog alias selected on startup")
     parser.add_argument("--default-quant", default="", help="Selected quantization for the startup model")
     parser.add_argument("--single-model", action="store_true", help="Expose only the startup model")
+    parser.add_argument("--openrouter-catalog", type=Path, help="Generated OpenRouter catalog JSON")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--selector-output", type=Path, help="Browser context selector configuration")
     args = parser.parse_args()
-    config = generate_config(args.context, args.default_model, args.default_quant, args.single_model)
+    openrouter_models = read_openrouter_catalog(args.openrouter_catalog) if args.openrouter_catalog else None
+    config = generate_config(
+        args.context, args.default_model, args.default_quant, args.single_model, openrouter_models
+    )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(config, encoding="utf-8")
     if args.selector_output:
         args.selector_output.parent.mkdir(parents=True, exist_ok=True)
-        args.selector_output.write_text(json.dumps(
-            selector_config(args.context, args.default_model, args.single_model), indent=2
-        ) + "\n", encoding="utf-8")
+        selector = (
+            {"default_context": args.context, "contexts": [args.context],
+             "models": {model: {"label": model} for model in openrouter_models}}
+            if openrouter_models is not None
+            else selector_config(args.context, args.default_model, args.single_model)
+        )
+        args.selector_output.write_text(json.dumps(selector, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

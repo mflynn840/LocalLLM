@@ -1,0 +1,5 @@
+- [ ] Environment setup and verification completed.
+- [ ] Call sites and public APIs were mapped before refactoring.
+- [ ] Chunk boundaries preserve tails and ordering.
+- [ ] Batch merge and bounded retention invariants hold.
+- [ ] Multi-module regression tests and engineering report are complete.

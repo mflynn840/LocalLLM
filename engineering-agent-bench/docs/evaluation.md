@@ -9,7 +9,7 @@ measurements, then the harness applies the task's YAML rubric.
 
 ## Built-in task evaluators
 
-The five engineering tasks have independent evaluators in
+The engineering task suite has independent evaluators in
 `src/engineering_bench/task_evaluators/`:
 
 - **Robotics/Isaac Lab:** checks geometry contracts, project/configuration
@@ -36,6 +36,10 @@ The five engineering tasks have independent evaluators in
   responsive viewport, and browser-error smoke checks. This does not verify a
   complete production chain, gameplay scenario, or visual quality; those
   criteria require separate review.
+- **Advanced numerical and agentic packs:** run hidden deterministic black-box
+  cases for DSP scaling/phase math, integer-only convolution, SO(3) retraction
+  and NIS, streaming invariants, and equation-to-code translation. They also
+  require a candidate regression suite and an engineering evidence report.
 
 The smoke task also has a built-in verifier. In Docker mode it sends inputs to
 generic workers in separate containers while expected answers and verifier
@@ -52,7 +56,7 @@ IDs, applies the YAML weights and hard-gate flags, and computes a normalized
 score. See [`benchmarking.md`](benchmarking.md) for the score formula and each
 task's gate list.
 
-All five supplied engineering tasks also have a 10-point environment
+All engineering task packages have a 10-point environment
 reproducibility hard gate. It requires a digest-pinned Dockerfile, matching
 base-image lock, dependency lock, executable setup and verification scripts,
 ignore rules for generated and large files, and a measured

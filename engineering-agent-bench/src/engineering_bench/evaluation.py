@@ -68,6 +68,22 @@ def evaluate(
         from .task_evaluators.factory_game import evaluate as task_evaluate
 
         result = task_evaluate(task, snapshot, directory)
+    elif task.evaluator in {
+        "dsp_quiet_math",
+        "embedded_int8_inference",
+        "robotics_esekf",
+        "agentic_streaming_refactor",
+        "paper_implementation",
+        "impossible_spec",
+        "silent_ml_autopsy",
+        "lockfree_spsc",
+        "adversarial_pr_review",
+        "custom_autograd_dsp",
+        "nonlinear_mpc",
+    }:
+        from .task_evaluators.advanced import evaluate as task_evaluate
+
+        result = task_evaluate(task, snapshot, directory)
     elif task.evaluator:
         plugin = resolve("engineering_bench.evaluators", task.evaluator)
         result = plugin(task, snapshot, directory)

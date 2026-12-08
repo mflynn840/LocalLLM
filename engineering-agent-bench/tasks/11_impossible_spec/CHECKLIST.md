@@ -1,0 +1,4 @@
+- [ ] Environment setup and verification completed.
+- [ ] FIR order lower bound derived with units and assumptions.
+- [ ] Infeasible specifications return a clear non-fabricated verdict.
+- [ ] Quantified feasible relaxations and regression tests are complete.

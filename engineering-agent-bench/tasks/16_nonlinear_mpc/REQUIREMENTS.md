@@ -1,0 +1,4 @@
+- Keep `step`, `linearize_discrete`, and `project_controls` APIs.
+- `linearize_discrete` is the Jacobian of the discrete update, not the continuous model.
+- `project_controls` applies both absolute and adjacent-input slew limits, beginning from the supplied previous control.
+- Infeasibility returns structured status and bounded fallback controls.

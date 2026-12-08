@@ -46,6 +46,19 @@ class OpenWebUIRouterConfigTests(unittest.TestCase):
         self.assertEqual(list(selector["models"]), [alias])
         self.assertNotIn("model_name: webui-", config)
 
+    def test_openrouter_catalog_exposes_every_provider_model(self):
+        config = ROUTER.generate_config(
+            8192,
+            "anthropic/claude-sonnet-4",
+            "",
+            openrouter_models=["anthropic/claude-sonnet-4", "openai/gpt-4.1-mini"],
+        )
+        self.assertIn("model_name: local-model", config)
+        self.assertIn("model_name: anthropic/claude-sonnet-4", config)
+        self.assertIn("model_name: openai/gpt-4.1-mini", config)
+        self.assertIn("model: openrouter/openai/gpt-4.1-mini", config)
+        self.assertIn("api_key: os.environ/OPENROUTER_API_KEY", config)
+
     def test_custom_ceiling_is_included_without_larger_windows(self):
         self.assertEqual(ROUTER.context_sizes(50000), [4096, 8192, 16384, 32768, 49152, 50000])
 

@@ -1,0 +1,5 @@
+- [ ] Environment setup and verification completed.
+- [ ] Raw-series split precedes all framing.
+- [ ] Normalization is training-only.
+- [ ] Loss shape cannot broadcast to an N×N matrix.
+- [ ] Evaluation mode, tests, and autopsy report are complete.

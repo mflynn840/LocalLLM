@@ -1,0 +1,3 @@
+- Forward recursion must preserve dtype/device and validate a one-dimensional signal.
+- Backward must return analytical gradients for signal and coefficient without `autograd.grad` or `backward` calls.
+- Include `gradcheck` in candidate tests using float64 and nonzero initial/terminal samples.

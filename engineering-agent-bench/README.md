@@ -1,6 +1,6 @@
 # Engineering Agent Benchmark Harness
 
-This repository is an engineering-agent benchmark harness with five task packages based on the supplied robotics, CAD, YOLO/Hailo, debugging, and factory-game source material. Each package includes a runnable starter, public checklist, contract tests, independent evaluator, and YAML scoring rubric. The deterministic smoke task exercises the harness without a model server or accelerator.
+This repository is an engineering-agent benchmark harness with sixteen engineering task packages plus a deterministic smoke task. The suite covers robotics, CAD, YOLO/Hailo, debugging, browser systems, DSP correctness, integer-only inference, manifold estimation, streaming refactors, CRAIG coreset training, feasibility reasoning, silent ML failures, lock-free concurrency, adversarial reviews, analytical autograd, and nonlinear MPC. Each package includes an agent-facing design, runnable starter, public checklist, contract tests, independent evaluator, and YAML scoring rubric.
 
 Task-package readiness and runtime readiness are separate. The software-only debugging and game checks can run with the supplied local images; CAD physical fit and printability still need a real print review; YOLO/Hailo needs private vendor packages and a Hailo-8 device. Robotics is configured for the official Isaac Lab 3.0 container and NVIDIA GPU path; use the reproducible setup and verification scripts under `tasks/01_robotics_isaac/environment/` after accepting NVIDIA's terms. See [limitations](docs/reproducibility.md) before comparing results.
 
@@ -30,8 +30,8 @@ uv run bench evaluate RUN_ID
 
 Every run copies the selected task's tracked `starter/` tree into its own
 `runs/<run-id>/workspace/`. Agents edit only that copy; a later run starts
-from a new copy, and the tracked starter stays unchanged. Each of the five
-engineering task starters includes a mandatory environment guide, Dockerfile, setup and verification
+from a new copy, and the tracked starter stays unchanged. Each engineering
+task starter includes a mandatory environment guide, Dockerfile, setup and verification
 scripts, and dependency/base-image locks. The agent must run its setup scripts
 before the task implementation; the environment is a hard-gated criterion.
 Each task YAML also declares `snapshot_excludes` for disposable caches,

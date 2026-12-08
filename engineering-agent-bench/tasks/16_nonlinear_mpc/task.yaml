@@ -1,0 +1,23 @@
+id: nonlinear_mpc
+version: 1.0.0
+name: Constrained nonlinear receding-horizon MPC
+description: Repair a warm-started nonlinear MPC with hard input and slew limits plus graceful infeasibility handling.
+requires_environment_setup: true
+timeout_seconds: 1800
+max_generated_tokens: 180000
+max_tool_calls: 320
+max_inference_requests: 320
+max_command_seconds: 180
+cpu_cores: 2
+memory_limit: 1g
+docker_image: python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+dependencies: [python]
+snapshot_excludes: [".venv/**", ".cache/**", ".pytest_cache/**", "**/__pycache__/**"]
+expected_artifacts: [reports/mpc_design.md]
+evaluator: nonlinear_mpc
+supervisor: {mode: rules, checklist_path: CHECKLIST.md, max_reprompts: 3}
+scoring_rubric:
+  core_correctness: {description: "Hidden dynamics, slew-limit, and warm-start cases pass", weight: 60, max_points: 60, gate: true}
+  evidence_report: {description: Linearization and infeasibility policy are documented, weight: 15, max_points: 15}
+  regression_tests: {description: Candidate adds constrained-control regressions, weight: 15, max_points: 15}
+  environment_reproducibility: {description: Reproducible environment is prepared and verified, weight: 10, max_points: 10, gate: true}

@@ -233,7 +233,7 @@ def validate(task: Task, *, check_environment: bool = False) -> list[str]:
     errors = []
     if not task.ready:
         errors.append("task is a draft: starter and independent evaluator are not ready")
-    for name in ("PROMPT.md", "REQUIREMENTS.md", "starter", "public_tests"):
+    for name in ("DESIGN.md", "PROMPT.md", "REQUIREMENTS.md", "CHECKLIST.md", "starter", "public_tests"):
         path = task.path / name
         if not path.exists():
             errors.append(f"missing {name}")
@@ -265,6 +265,16 @@ def validate(task: Task, *, check_environment: bool = False) -> list[str]:
             errors.append(f"invalid artifact path: {artifact}")
     if task.evaluator == "smoke" and task.evaluator_config:
         errors.append("the smoke evaluator does not support evaluator_config")
+    if task.requires_environment_setup:
+        for name in ("environment/setup.sh", "environment/base-image.lock"):
+            path = task.path / name
+            if not path.is_file():
+                errors.append(f"missing required environment file: {name}")
+            elif path.is_symlink():
+                errors.append(f"required environment file cannot be a symlink: {name}")
+        setup = task.path / "environment/setup.sh"
+        if setup.is_file() and not setup.stat().st_mode & stat.S_IXUSR:
+            errors.append("environment/setup.sh must be executable")
     built_in_evaluators = {
         "smoke",
         "multifile_debugging",
@@ -272,6 +282,17 @@ def validate(task: Task, *, check_environment: bool = False) -> list[str]:
         "robotics_navigation",
         "yolo26_hailo",
         "factory_game",
+        "dsp_quiet_math",
+        "embedded_int8_inference",
+        "robotics_esekf",
+        "agentic_streaming_refactor",
+        "paper_implementation",
+        "impossible_spec",
+        "silent_ml_autopsy",
+        "lockfree_spsc",
+        "adversarial_pr_review",
+        "custom_autograd_dsp",
+        "nonlinear_mpc",
     }
     if task.evaluator and task.evaluator not in built_in_evaluators:
         from importlib.metadata import entry_points

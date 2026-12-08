@@ -1,0 +1,5 @@
+- [ ] Environment setup and verification completed.
+- [ ] SO(3) exponential and retraction preserve rotations.
+- [ ] Reset Jacobian includes the attitude reset term.
+- [ ] Innovation statistic solves the covariance system correctly.
+- [ ] Delayed-update and NEES/NIS report plus tests are complete.

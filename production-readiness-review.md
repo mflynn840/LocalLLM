@@ -820,12 +820,12 @@ The six scope blocks below were completed by independent read-only reviews. They
 - Loading `data/print_settings_schema.json` (14k lines) at import.
 - How to split `server.py`.
 
-**F. Benchmarks and evaluation.** Scope: `engineering-agent-bench/`, `benchmarks/`, `task-benchmark/`, `scripts/openhands/eval-openhands-*.py`.
+**F. Benchmarks and evaluation.** Scope: `engineering-agent-bench/`, `benchmarks/`, and `scripts/openhands/eval-openhands-*.py`. The duplicate `task-benchmark/` source tree was retired after migration.
 - Whether the package tests pass.
 - **Answer leakage:** can agent sandboxes read `private_evaluation/` reference solutions?
 - Scoring and statistics correctness.
 - Docker container and volume cleanup on failure or Ctrl-C.
-- Duplicate task content: `task-benchmark/*` vs `engineering-agent-bench/{tasks,private_evaluation}`.
+- Historical duplicate task content was consolidated into `engineering-agent-bench/{tasks,private_evaluation}`; maintain the harness as the sole benchmark source.
 - A consolidation plan for the three or four overlapping benchmark systems.
 
 ## Part 6: Definitive execution order and release gates

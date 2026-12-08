@@ -1,0 +1,4 @@
+- [ ] Environment setup and verification completed.
+- [ ] State ownership and cancellation paths traced.
+- [ ] Backpressure, retry state, and herd defects reviewed.
+- [ ] Evidence-rich report and targeted tests are complete.

@@ -1,0 +1,23 @@
+id: lockfree_spsc
+version: 1.0.0
+name: Lock-free real-time SPSC ring buffer
+description: Repair a C11 single-producer/single-consumer queue with correct acquire/release memory ordering and wrap-around behavior.
+requires_environment_setup: true
+timeout_seconds: 1800
+max_generated_tokens: 180000
+max_tool_calls: 320
+max_inference_requests: 320
+max_command_seconds: 180
+cpu_cores: 2
+memory_limit: 1g
+docker_image: local-ai-spsc:1.0
+dependencies: [gcc, python]
+snapshot_excludes: [".cache/**", "build/**", "**/__pycache__/**"]
+expected_artifacts: [reports/memory_ordering.md]
+evaluator: lockfree_spsc
+supervisor: {mode: rules, checklist_path: CHECKLIST.md, max_reprompts: 3}
+scoring_rubric:
+  core_correctness: {description: Hidden SPSC ordering and wrap-around checks pass, weight: 60, max_points: 60, gate: true}
+  evidence_report: {description: ARM reordering failure and ordering proof are documented, weight: 15, max_points: 15}
+  regression_tests: {description: Candidate adds stress and boundary tests, weight: 15, max_points: 15}
+  environment_reproducibility: {description: Reproducible environment is prepared and verified, weight: 10, max_points: 10, gate: true}

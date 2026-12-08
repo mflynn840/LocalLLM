@@ -1,0 +1,5 @@
+- `chunk_records(records, size)` rejects nonpositive sizes, preserves order, and retains a final short chunk.
+- `merge_batches` flattens batches in order, including empty batches, without deduplicating values.
+- `BoundedHistory` retains exactly the newest `capacity` values and validates positive capacity.
+- Preserve the `streaming_pipeline.pipeline` and `streaming_pipeline.history` public imports.
+- The report must name the affected modules and document a streaming-vs-batch equivalence check.

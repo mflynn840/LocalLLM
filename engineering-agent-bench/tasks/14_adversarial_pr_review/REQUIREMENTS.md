@@ -1,0 +1,3 @@
+- Find the decoy null handling issue and every non-crashing state/concurrency defect.
+- Explain cancellation under backpressure, retry state preservation, and retry herd behavior.
+- Findings must include a reproduction and a testable fix direction.

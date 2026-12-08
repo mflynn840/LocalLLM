@@ -1,0 +1,5 @@
+- Preserve the public function signatures in `src/receiver.py`.
+- `cola_normalization` uses squared window values accumulated by index modulo `hop`.
+- `correct_phase(samples, phase)` multiplies by `exp(-j phase)`.
+- `evm_rms` returns `sqrt(sum(|r-s|^2) / sum(|s|^2))` and raises `ValueError` for invalid reference energy or lengths.
+- Record equations, an injected-noise experiment, measured EVM, and limitations in the report.

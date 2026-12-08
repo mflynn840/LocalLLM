@@ -4,6 +4,18 @@ A supervisor can review an agent's attempted final response and send a follow-up
 
 ## Public checklist mode
 
+`rules` is the deterministic alias for checklist supervision. It examines only
+unchecked public checklist boxes and issues a bounded, reproducible follow-up
+instruction; it does not infer correctness or access private evaluator data.
+Use it for comparable multi-attempt runs:
+
+```yaml
+supervisor:
+  mode: rules
+  checklist_path: CHECKLIST.md
+  max_reprompts: 3
+```
+
 ```yaml
 supervisor:
   mode: checklist

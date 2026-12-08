@@ -1,0 +1,4 @@
+- [ ] Environment setup and verification completed.
+- [ ] Full/empty and wrap-around invariants are correct.
+- [ ] Acquire/release pairing has no seq_cst or locks.
+- [ ] Stress tests and ARM reordering report are complete.
