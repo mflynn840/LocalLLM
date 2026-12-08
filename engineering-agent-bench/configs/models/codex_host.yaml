@@ -1,0 +1,5 @@
+# Provenance label for the host-authenticated LiteLLM-backed Codex external agent.
+id: codex_host
+backend: fake
+model: openai.gpt-5.6-terra
+revision: litellm-xhigh

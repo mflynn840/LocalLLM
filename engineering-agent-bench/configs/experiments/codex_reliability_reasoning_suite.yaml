@@ -1,0 +1,14 @@
+name: codex-reliability-reasoning-suite
+agent: codex
+models: [codex_host]
+tasks: [impossible_spec, silent_ml_autopsy, lockfree_spsc, adversarial_pr_review, custom_autograd_dsp, nonlinear_mpc]
+repetitions: 1
+backend: local
+max_concurrent_runs: 1
+max_run_retries: 0
+allow_shared_hardware: false
+supervisor: {mode: rules, checklist_path: CHECKLIST.md, max_reprompts: 3}
+profile:
+  mode: productivity
+  max_wall_time_seconds: 2400
+  max_input_bytes: 250000000

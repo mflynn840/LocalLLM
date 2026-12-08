@@ -229,11 +229,20 @@ def discover() -> dict[str, Task]:
     return tasks
 
 
-def validate(task: Task, *, check_environment: bool = False) -> list[str]:
+def validate(
+    task: Task, *, check_environment: bool = False, skip_local_dependencies: bool = False
+) -> list[str]:
     errors = []
     if not task.ready:
         errors.append("task is a draft: starter and independent evaluator are not ready")
-    for name in ("DESIGN.md", "PROMPT.md", "REQUIREMENTS.md", "CHECKLIST.md", "starter", "public_tests"):
+    for name in (
+        "DESIGN.md",
+        "PROMPT.md",
+        "REQUIREMENTS.md",
+        "CHECKLIST.md",
+        "starter",
+        "public_tests",
+    ):
         path = task.path / name
         if not path.exists():
             errors.append(f"missing {name}")
@@ -386,9 +395,10 @@ def validate(task: Task, *, check_environment: bool = False) -> list[str]:
         # Docker installation.
         pass
     elif task.execution_backend == "local":
-        for dependency in task.dependencies:
-            if not shutil.which(dependency):
-                errors.append(f"dependency unavailable on host: {dependency}")
+        if not skip_local_dependencies:
+            for dependency in task.dependencies:
+                if not shutil.which(dependency):
+                    errors.append(f"dependency unavailable on host: {dependency}")
     else:
         try:
             from .plugins import resolve

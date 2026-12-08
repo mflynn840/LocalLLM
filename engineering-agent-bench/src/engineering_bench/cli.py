@@ -26,6 +26,33 @@ experiment_app = typer.Typer(no_args_is_help=True)
 app.add_typer(experiment_app, name="experiment")
 
 
+@app.command("dashboard")
+def dashboard(
+    output: Path = typer.Option(ROOT / "runs"),
+    host: str = typer.Option("127.0.0.1", help="Bind address"),
+    port: int = typer.Option(8765, min=1, max=65535),
+    allow_lan: bool = typer.Option(False, help="Bind 0.0.0.0 for a trusted LAN"),
+    background: bool = typer.Option(
+        False, "--background", "-b", help="Run as a background process"
+    ),
+) -> None:
+    """Serve a live run and experiment dashboard."""
+    from .dashboard import serve, start_background
+
+    if allow_lan:
+        if host != "127.0.0.1":
+            raise typer.BadParameter("--allow-lan cannot be combined with --host")
+        host = "0.0.0.0"
+    if background:
+        pid = start_background(output, host, port)
+        typer.echo(f"Dashboard started (PID {pid}): http://{host}:{port}/")
+        return
+    try:
+        serve(output, host, port)
+    except ValueError as error:
+        raise typer.BadParameter(str(error)) from error
+
+
 def get_model(name: str) -> Model:
     if not name or any(
         c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" for c in name

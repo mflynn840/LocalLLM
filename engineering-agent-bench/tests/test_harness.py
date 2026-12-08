@@ -191,6 +191,19 @@ def test_container_environment_requires_explicit_nonsecret_acceptance(monkeypatc
     assert any("credentials cannot be forwarded" in error for error in validate(credential_task))
 
 
+def test_external_setup_can_skip_host_dependency_preflight():
+    from engineering_bench.core import validate
+
+    task = trusted_smoke().model_copy(
+        update={"execution_backend": "local", "dependencies": ["definitely-not-installed"]}
+    )
+    assert "dependency unavailable on host: definitely-not-installed" in validate(task)
+    assert not any(
+        "definitely-not-installed" in error
+        for error in validate(task, skip_local_dependencies=True)
+    )
+
+
 def test_process_status_and_cleanup(tmp_path):
     manager = ProcessManager(tmp_path, tmp_path / "logs")
     pid = manager.start("printf hello; sleep 30")
@@ -750,7 +763,9 @@ def test_docker_task_cpu_limit_is_checked_against_daemon(tmp_path, monkeypatch):
         raise AssertionError(f"unexpected command: {args}")
 
     monkeypatch.setattr("engineering_bench.core.subprocess.run", fake_run)
-    assert "task cpu_cores (12) exceeds Docker daemon CPUs (8)" in validate(task, check_environment=True)
+    assert "task cpu_cores (12) exceeds Docker daemon CPUs (8)" in validate(
+        task, check_environment=True
+    )
 
 
 def test_report_generation_and_csv(tmp_path):

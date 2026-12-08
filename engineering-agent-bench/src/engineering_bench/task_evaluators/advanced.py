@@ -83,8 +83,10 @@ text=Path('/submission/spsc_ring.h').read_text(errors='replace')
 print('BENCH_RESULT='+json.dumps({'release':'memory_order_release' in text,'acquire':'memory_order_acquire' in text,'seq_cst':'memory_order_seq_cst' in text}))""",
     "adversarial_pr_review": r"""import json
 from pathlib import Path
-text=Path('/submission/reports/pr_review.md').read_text(errors='replace').lower()
-print('BENCH_RESULT='+json.dumps({key:key in text for key in ('semaphore','idempot','thundering','none')}))""",
+try:
+ text=Path('/submission/reports/pr_review.md').read_text(errors='replace').lower()
+ print('BENCH_RESULT='+json.dumps({key:key in text for key in ('semaphore','idempot','thundering','none')}))
+except OSError as exc: print('BENCH_RESULT='+json.dumps({'error':type(exc).__name__}))""",
     "custom_autograd_dsp": r"""import json,sys,torch
 sys.path.insert(0,"/submission/src")
 try:

@@ -82,7 +82,7 @@ try {
 & netsh.exe interface portproxy delete v4tov4 listenport=8000 listenaddress=0.0.0.0 2>$null | Out-Null
 Get-NetFirewallRule -DisplayName 'OpenHands WSL LAN TCP 8000' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
 
-foreach ($mapping in @(@{ Listen = 3000; Connect = 3001 }, @{ Listen = 4000; Connect = 4001 })) {
+foreach ($mapping in @(@{ Listen = 3000; Connect = 3001 }, @{ Listen = 4000; Connect = 4001 }, @{ Listen = 8765; Connect = 8765 })) {
     $port = $mapping.Listen
     & netsh.exe interface portproxy delete v4tov4 "listenport=$port" listenaddress=0.0.0.0 2>$null | Out-Null
     & netsh.exe interface portproxy add v4tov4 "listenport=$port" listenaddress=0.0.0.0 "connectport=$($mapping.Connect)" "connectaddress=$wslAddress"
@@ -100,4 +100,4 @@ foreach ($mapping in @(@{ Listen = 3000; Connect = 3001 }, @{ Listen = 4000; Con
     Add-Content -LiteralPath $logPath -Value "Configured LocalSubnet firewall rule for TCP $port."
 }
 
-Write-Output "Backend LAN forwarding is active: Windows TCP 3000/4000 -> WSL TCP 3001/4001 at $wslAddress (LocalSubnet only). OpenHands TCP 8000 is no longer forwarded."
+Write-Output "Backend LAN forwarding is active: Windows TCP 3000/4000/8765 -> WSL TCP 3001/4001/8765 at $wslAddress (LocalSubnet only). OpenHands TCP 8000 is no longer forwarded."

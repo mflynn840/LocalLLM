@@ -286,7 +286,19 @@ def _run(
             )
             raise RuntimeError(failure)
         model_errors = validate_model(model)
-        errors = validate(task, check_environment=True)
+        # A reviewed host-side external agent may be tasked with preparing its
+        # own declared runtime. Do not reject it merely because a task-local
+        # dependency is absent from the host before that setup can run.
+        external_environment_setup = (
+            agent.kind == "external"
+            and task.execution_backend == "local"
+            and task.requires_environment_setup
+        )
+        errors = validate(
+            task,
+            check_environment=not external_environment_setup,
+            skip_local_dependencies=external_environment_setup,
+        )
         try:
             supervisor.model = review_model(task.supervisor)
             if supervisor.model and supervisor.model.api_key_env:
@@ -426,6 +438,15 @@ def _run(
         (directory / "environment.json").write_text(json.dumps(provenance, indent=2))
         manager = create_execution(task, workspace, directory / "logs/commands")
         manager.agent_env = {"BENCH_MODEL": model.model} if agent.kind == "external" else {}
+        if agent.kind == "external":
+            for name in agent.credential_environment:
+                value = os.getenv(name)
+                if not value:
+                    raise ValueError(
+                        f"external agent credential environment variable is missing: {name}"
+                    )
+                manager.agent_env[name] = value
+                secrets.append(value)
         manager.disk_budget_bytes = task.max_disk_bytes
         if agent.kind == "external" and model.endpoint:
             from urllib.parse import urlsplit

@@ -1,0 +1,15 @@
+id: codex
+kind: external
+credential_environment: [LITELLM_API_KEY]
+# Each invocation runs in a dedicated Docker container with only the fresh task
+# workspace mounted. The image is prepared by run_codex_experiment.sh.
+command: >-
+  docker run --rm --network bridge --cap-drop ALL --security-opt no-new-privileges
+  --pids-limit 512 --memory 12g --cpus 4 --user "$(id -u):$(id -g)"
+  -e LITELLM_API_KEY -v "$PWD:/workspace:rw" -w /workspace local-ai-bench-codex:1.0
+  'Work on the Engineering Agent Benchmark task in this workspace. Read PROMPT.md, REQUIREMENTS.md, DESIGN.md when present, and CHECKLIST.md before editing. Complete the task honestly, run appropriate tests, create every required artifact, and do not modify public tests to hide failures. If SUPERVISOR_FEEDBACK.md exists, read and address it before finishing.'
+resume_command: >-
+  docker run --rm --network bridge --cap-drop ALL --security-opt no-new-privileges
+  --pids-limit 512 --memory 12g --cpus 4 --user "$(id -u):$(id -g)"
+  -e LITELLM_API_KEY -v "$PWD:/workspace:rw" -w /workspace local-ai-bench-codex:1.0
+  'Continue the Engineering Agent Benchmark task in this workspace. Read SUPERVISOR_FEEDBACK.md, PROMPT.md, REQUIREMENTS.md, DESIGN.md when present, and CHECKLIST.md. Address all feedback, run appropriate tests, create required artifacts, and do not modify public tests to hide failures.'

@@ -28,6 +28,35 @@ uv run bench report RUN_ID
 uv run bench evaluate RUN_ID
 ```
 
+## Live dashboard
+
+Start the loopback-only dashboard while a task or experiment is running:
+
+```bash
+uv run bench dashboard
+```
+
+Open `http://127.0.0.1:8765`. It polls run state, scores, verification gates,
+token rate when reported by the agent adapter, tool failures, supervisor
+reprompts, repeated-action loop alerts, CPU/RAM/GPU samples, and bounded agent,
+terminal-tool, and supervisor JSONL traces. The dashboard reads run artifacts;
+it does not alter task execution or expose a network-accessible service.
+
+The dashboard home page is an experiment index. Select an experiment to open
+`/experiments/<experiment-id>`; that page polls only the runs recorded in the
+selected experiment manifest, so separate benchmark sets never mix together.
+
+For a Windows/WSL browser or trusted LAN, use a background server and forward
+its port with the existing Windows helper:
+
+```bash
+uv run bench dashboard --allow-lan -b --port 8765
+powershell.exe -ExecutionPolicy Bypass -File ../scripts/backend/backend-lan.ps1
+```
+
+Open `http://localhost:8765` from Windows. Do not expose this monitoring port
+beyond a trusted LAN: it displays task prompts, logs, and run artifacts.
+
 Every run copies the selected task's tracked `starter/` tree into its own
 `runs/<run-id>/workspace/`. Agents edit only that copy; a later run starts
 from a new copy, and the tracked starter stays unchanged. Each engineering
@@ -80,5 +109,9 @@ uv run mypy src
 ```
 
 See [benchmarking a model](docs/benchmarking.md), [supervision and reprompting](docs/supervision.md), [task authoring](docs/task_authoring.md), [model adapters](docs/model_adapters.md), [agent adapters](docs/agent_adapters.md), [evaluation](docs/evaluation.md), [reproducible environments](docs/environments.md), and [task sources](TASK_SOURCES.md).
+
+To use a host-authenticated Codex CLI as an external agent, run `codex login`
+once and use `scripts/run_codex_task.sh TASK_ID` or
+`scripts/run_codex_experiment.sh`. See [the Codex agent guide](docs/codex_agent.md).
 
 Prepare the task images with the checked-in [environment setup guide](docs/environments.md). Images and private vendor packages stay outside Git; every downloadable base image is pinned and each setup has a shell script.

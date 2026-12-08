@@ -1,0 +1,4 @@
+# External agents do not expose inference tokens or internal tool calls.
+mode: productivity
+max_wall_time_seconds: 2400
+max_input_bytes: 250000000
