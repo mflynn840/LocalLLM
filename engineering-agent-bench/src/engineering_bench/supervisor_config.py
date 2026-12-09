@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 class SupervisorConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    mode: Literal["none", "checklist", "model", "manual"] = "none"
+    mode: Literal["none", "checklist", "rules", "model", "manual"] = "none"
     max_reprompts: int = Field(default=2, ge=0, le=100)
     checklist_path: str | None = None
     review_model: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_-]+$")
@@ -28,8 +28,8 @@ class SupervisorConfig(BaseModel):
             raise ValueError("checklist_path requires an active supervisor")
         if self.share_tool_output and self.mode != "model":
             raise ValueError("share_tool_output applies only to model review")
-        if self.mode == "checklist" and not self.checklist_path:
-            raise ValueError("checklist mode requires checklist_path")
+        if self.mode in ("checklist", "rules") and not self.checklist_path:
+            raise ValueError(f"{self.mode} mode requires checklist_path")
         if self.mode == "model" and not self.review_model:
             raise ValueError("model mode requires review_model")
         if self.mode != "model" and self.review_model:

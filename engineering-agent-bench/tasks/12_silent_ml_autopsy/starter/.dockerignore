@@ -1,0 +1,17 @@
+.git
+.venv
+__pycache__
+.pytest_cache
+.cache
+node_modules
+datasets
+data
+checkpoints
+artifacts
+logs
+reports
+*.pt
+*.pth
+*.onnx
+*.hef
+*.engine

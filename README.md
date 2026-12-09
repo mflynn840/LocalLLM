@@ -1,8 +1,8 @@
 # Local AI stack
 
-This project serves local models through Basalt, Strata, or llama.cpp, with LiteLLM, Open WebUI, and OpenHands. OpenCode is an optional terminal coding agent. Qdrant provides persistent vector storage, and a local BGE embedding model powers document retrieval and explicit long-term memory.
+This project serves local models through Basalt, Strata, or llama.cpp, and can use OpenRouter through the same LiteLLM, Open WebUI, and OpenHands gateways. OpenCode is an optional terminal coding agent. Qdrant provides persistent vector storage, and a local BGE embedding model powers document retrieval and explicit long-term memory.
 
-Local web search is enabled by default and reaches public search providers through SearXNG. Model inference and embeddings remain local. Use `--no-web-search` for disconnected sessions.
+Local web search is enabled by default and reaches public search providers through SearXNG. Local backend inference and embeddings remain local; an explicit OpenRouter session sends inference requests to that provider. Use `--no-web-search` for disconnected sessions.
 
 ## Requirements
 
@@ -140,7 +140,7 @@ For a worker that needs your WSL user, shell, or files outside the mounted proje
 
 Open WebUI is a chat interface; use OpenHands when you want an agent to inspect or edit files. In Docker mode, the owner agent sees only the project checkout at `/projects` and its original WSL path. The WSL home and filesystem root are not mounted, and the project's `.env` is masked inside the container. OpenHands runs as an unprivileged container user; its persistent settings remain in the state volume. Process count is limited to 512, and memory/CPU default to 16 GiB / 8 CPUs (`OPENHANDS_MEMORY_LIMIT` and `OPENHANDS_CPU_LIMIT` in `.env`).
 
-Open WebUI lists the configured models in its selector. Each request goes through a shared FIFO queue. With CUDA/llama.cpp, the selected model and chat history are sent to llama.cpp, which loads one model at a time; you can switch models during a conversation. Strata serves Qwen4 Heretic Q6_K by default; Basalt uses Qwen4 Heretic IQ4_XS. The selector defaults to `DEFAULT_MODEL` from `.env` (or the `--model` passed to `start.sh`) each time the stack starts. OpenHands also has a LocalLLM picker with per-conversation quantization and context options.
+Open WebUI lists the configured models in its selector. Each request goes through a shared FIFO queue. With CUDA/llama.cpp, the selected model and chat history are sent to llama.cpp, which loads one model at a time; you can switch models during a conversation. Strata serves Qwen4 Heretic Q6_K by default; Basalt uses Qwen4 Heretic IQ4_XS. An OpenRouter session refreshes and exposes the provider's current catalog in both Open WebUI and the OpenHands LiteLLM profile selector. The selector defaults to `DEFAULT_MODEL` from `.env` (or the `--model` passed to `start.sh`) each time the stack starts. OpenHands' separate LocalLLM picker remains for downloaded GGUF quantization and context choices.
 
 Open WebUI has a **Context** dropdown above the message input. With CUDA/llama.cpp,
 it offers 4k, 8k, 16k, 32k, 64k, and the configured ceiling (32k by default).
@@ -315,6 +315,24 @@ cd "$(git rev-parse --show-toplevel)"
 Switch back to OpenHands with `./start.sh --agent openhands`. Selecting OpenCode stops the OpenHands container; switching modes does not delete its saved data.
 
 ## Select an inference backend
+
+`./start.sh` supports local `basalt`, `strata`, and llama.cpp backends
+(`cuda`, `metal`, or the `llama.cpp` alias), plus `openrouter`. Local choices
+serve downloaded GGUF models. The OpenRouter backend prompts for an API key the
+first time it is selected, stores it only in the mode-`0600` ignored `.env`,
+fetches the current provider catalog at startup, and makes that catalog
+selectable in OpenHands and Open WebUI through the local LiteLLM gateways.
+
+```sh
+./start.sh --backend strata --model qwen4-35b-a3b-heretic
+./start.sh --backend llama.cpp --model qwen3-coder-next --quant Q5_K_M
+./start.sh --backend openrouter --model anthropic/claude-sonnet-4
+```
+
+Only the LiteLLM gateway containers receive provider egress for an OpenRouter
+session. The API key is not mounted into OpenHands workspaces or written to
+runtime router files. Set `OPENROUTER_DEFAULT_MODEL` to change the default from
+`openrouter/auto`.
 
 Set `BACKEND` in `.env` or pass `--backend` to `start.sh`:
 

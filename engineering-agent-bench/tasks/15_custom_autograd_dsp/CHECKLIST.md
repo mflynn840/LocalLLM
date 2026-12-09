@@ -1,0 +1,4 @@
+- [ ] Environment setup and verification completed.
+- [ ] Forward recurrence and boundary conditions are correct.
+- [ ] Reverse-time analytical backward is implemented without autograd.
+- [ ] Float64 gradcheck, regression tests, and derivation report are complete.

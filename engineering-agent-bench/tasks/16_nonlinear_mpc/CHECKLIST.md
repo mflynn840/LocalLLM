@@ -1,0 +1,5 @@
+- [ ] Environment setup and verification completed.
+- [ ] Discrete dynamics and Jacobians verified.
+- [ ] Augmented previous input enforces all slew limits.
+- [ ] Warm start and explicit infeasibility softening work.
+- [ ] Regression tests and MPC design report are complete.

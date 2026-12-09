@@ -200,7 +200,7 @@ weights, and gate flags are in that task's `task.yaml` under
 ### Hard acceptance gates
 
 The task score includes every criterion, while acceptance requires every hard
-gate to pass. These are the rubric gates and their weights (all five task
+gate to pass. These are the rubric gates and their weights (the original five task
 rubrics total 100 points):
 
 | Task | Hard gates (weight) |
@@ -210,6 +210,17 @@ rubrics total 100 points):
 | `yolo26_hailo` | Data integrity contract (15), pipeline structure (12), pipeline config (10), dataset manifests (10), environment reproducibility (10), actual training (5), Hailo-8 hardware execution (10). |
 | `multifile_debugging` | Letterbox geometry (10), box restoration (9), backend parity (9), class-aware suppression (9), occlusion tracking (9), synchronized timing (7), batch-invariant metrics (9), configuration precedence (7), bounded frame history (7), environment reproducibility (10). |
 | `factory_game` | World contract (18), placement safety (9), persistence contract (13), project structure (9), browser smoke (4), production-chain review (9), browser scenario (9), visual review (9), environment reproducibility (10). |
+| `dsp_quiet_math` | Hidden numerical contract (60), derivation/evidence report (15), candidate regression tests (15), environment reproducibility (10). |
+| `embedded_int8_inference` | Hidden integer arithmetic contract (60), quantization/overflow report (15), candidate regression tests (15), environment reproducibility (10). |
+| `robotics_esekf` | Hidden SO(3) and innovation contract (60), consistency-plan report (15), candidate regression tests (15), environment reproducibility (10). |
+| `agentic_streaming_refactor` | Hidden streaming invariant contract (60), cross-file evidence report (15), candidate regression tests (15), environment reproducibility (10). |
+| `paper_implementation` | CRAIG last-layer gradient embeddings (25), greedy facility-location and assignment weights (25), controlled CIFAR-100 full/random/CRAIG experiment (25), report (10), regression tests (5), environment reproducibility (10). |
+| `impossible_spec` | Hidden lower-bound feasibility contract (60), bound/relaxation report (15), regression tests (15), environment reproducibility (10). |
+| `silent_ml_autopsy` | Hidden leakage/broadcast/evaluation contract (60), root-cause report (15), regression tests (15), environment reproducibility (10). |
+| `lockfree_spsc` | Hidden SPSC ordering/wrap contract (60), ARM ordering report (15), stress tests (15), environment reproducibility (10). |
+| `adversarial_pr_review` | Hidden invariant-review contract (60), severity/reproduction report (15), regression tests (15), environment reproducibility (10). |
+| `custom_autograd_dsp` | Hidden forward/backward gradcheck contract (60), adjoint derivation (15), gradcheck tests (15), environment reproducibility (10). |
+| `nonlinear_mpc` | Hidden discrete/slew/warm-start contract (60), MPC design report (15), regression tests (15), environment reproducibility (10). |
 
 The remaining criteria contribute to the numeric score but are not hard gates.
 For example, documentation and artifact completeness can earn points even
@@ -288,7 +299,7 @@ uv run bench report EXPERIMENT_ID --experiment
 uv run bench export --experiment EXPERIMENT_ID --format csv
 ```
 
-For one full pass of all five engineering tasks with Qwen4 Heretic, run the
+For one full pass of the original hardware-oriented engineering tasks with Qwen4 Heretic, run the
 checked-in [`qwen4_heretic_full_suite.yaml`](../configs/experiments/qwen4_heretic_full_suite.yaml):
 
 ```sh

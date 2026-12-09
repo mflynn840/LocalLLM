@@ -1,0 +1,6 @@
+- Use PyTorch and torchvision; `environment/requirements.lock` is authoritative.
+- `last_layer_gradient_embeddings(logits, targets)` returns `softmax(logits) - one_hot(targets)` with one row per input and validates shapes/dtypes.
+- Compute pairwise squared distances without materializing per-example parameter gradients; selection uses deterministic greedy marginal facility-location gains with a documented tie break.
+- Assignment weights count every candidate exactly once and are used to weight the selected-arm loss.
+- `experiment.py` downloads CIFAR-100 only when requested, supports a CPU smoke profile, and saves `artifacts/cifar100_metrics.json` with `full_data`, `random_subset`, and `craig` arms.
+- Candidate output must include `reports/craig_cifar100_report.md`, `artifacts/cifar100_metrics.json`, and tests under `tests/`.

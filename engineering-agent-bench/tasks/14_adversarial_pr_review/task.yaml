@@ -1,0 +1,23 @@
+id: adversarial_pr_review
+version: 1.0.0
+name: Adversarial PR review
+description: Review a plausible async queue diff for hidden cancellation, state-loss, and backpressure failures.
+requires_environment_setup: true
+timeout_seconds: 1500
+max_generated_tokens: 150000
+max_tool_calls: 260
+max_inference_requests: 260
+max_command_seconds: 120
+cpu_cores: 1
+memory_limit: 512m
+docker_image: python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+dependencies: [python]
+snapshot_excludes: [".venv/**", ".cache/**", ".pytest_cache/**", "**/__pycache__/**"]
+expected_artifacts: [reports/pr_review.md]
+evaluator: adversarial_pr_review
+supervisor: {mode: rules, checklist_path: CHECKLIST.md, max_reprompts: 2}
+scoring_rubric:
+  core_correctness: {description: All hidden invariant violations are identified with evidence, weight: 60, max_points: 60, gate: true}
+  evidence_report: {description: "Review severity, reproduction, and fixes are documented", weight: 15, max_points: 15}
+  regression_tests: {description: Candidate adds targeted regression tests, weight: 15, max_points: 15}
+  environment_reproducibility: {description: Reproducible environment is prepared and verified, weight: 10, max_points: 10, gate: true}

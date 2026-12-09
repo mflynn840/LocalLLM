@@ -1,0 +1,4 @@
+- Keep the documented APIs and use integer arithmetic in core loops.
+- Q31 requantization rounds half away from zero before adding the output zero point and clamps to int8.
+- Convolution subtracts the activation zero point before multiplying and applies the channel bias once.
+- Validate malformed shapes and incompatible channels with `ValueError`.

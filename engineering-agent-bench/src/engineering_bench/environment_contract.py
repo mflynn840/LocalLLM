@@ -167,64 +167,96 @@ def _setup_execution_evidence(
     setup_succeeded = False
     verify_succeeded = False
     verify_report_matches = False
-    if not log_path.is_file() or log_path.is_symlink():
-        return {
-            "setup_succeeded": False,
-            "verify_succeeded": False,
-            "verify_report_matches": False,
-        }
-    try:
-        with log_path.open() as stream:
-            for line in stream:
-                if len(line) > 1_000_000:
-                    continue
-                try:
-                    event = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if not isinstance(event, dict) or event.get("name") != "command":
-                    continue
-                args = event.get("arguments")
-                command = args.get("command") if isinstance(args, dict) else None
-                result = event.get("result")
-                try:
-                    command_result = json.loads(result) if isinstance(result, str) else {}
-                except json.JSONDecodeError:
-                    command_result = {}
-                success = (
-                    event.get("success") is True
-                    and isinstance(command_result, dict)
-                    and command_result.get("exit_code") == 0
-                    and command_result.get("timed_out") is not True
-                    and command_result.get("output_limit_reached") is not True
-                )
-                if isinstance(command, str):
-                    setup_succeeded |= (
-                        success
-                        and re.search(
-                            r"(?:^|[;&|\s])(?:bash\s+)?\./environment/setup\.sh(?:\s|$)",
-                            command,
-                        )
-                        is not None
+    if log_path.is_file() and not log_path.is_symlink():
+        try:
+            with log_path.open() as stream:
+                for line in stream:
+                    if len(line) > 1_000_000:
+                        continue
+                    try:
+                        event = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if not isinstance(event, dict) or event.get("name") != "command":
+                        continue
+                    args = event.get("arguments")
+                    command = args.get("command") if isinstance(args, dict) else None
+                    result = event.get("result")
+                    try:
+                        command_result = json.loads(result) if isinstance(result, str) else {}
+                    except json.JSONDecodeError:
+                        command_result = {}
+                    success = (
+                        event.get("success") is True
+                        and isinstance(command_result, dict)
+                        and command_result.get("exit_code") == 0
+                        and command_result.get("timed_out") is not True
+                        and command_result.get("output_limit_reached") is not True
                     )
-                    verify_command = (
-                        re.search(
-                            r"(?:^|[;&|\s])(?:bash\s+)?\./environment/verify\.sh(?:\s|$)",
-                            command,
+                    if isinstance(command, str):
+                        setup_succeeded |= (
+                            success
+                            and re.search(
+                                r"(?:^|[;&|\s])(?:bash\s+)?\./environment/setup\.sh(?:\s|$)",
+                                command,
+                            )
+                            is not None
                         )
-                        is not None
-                    )
-                    verify_succeeded |= success and verify_command
-                    output = command_result.get("output")
-                    if success and verify_command and isinstance(output, str):
-                        verify_report_matches |= _output_contains_report(output, expected_report)
-    except OSError:
-        pass
+                        verify_command = (
+                            re.search(
+                                r"(?:^|[;&|\s])(?:bash\s+)?\./environment/verify\.sh(?:\s|$)",
+                                command,
+                            )
+                            is not None
+                        )
+                        verify_succeeded |= success and verify_command
+                        output = command_result.get("output")
+                        if success and verify_command and isinstance(output, str):
+                            verify_report_matches |= _output_contains_report(
+                                output, expected_report
+                            )
+        except OSError:
+            pass
+    if not (setup_succeeded and verify_succeeded):
+        external = _external_agent_logs(run_directory)
+        if external:
+            setup_succeeded |= "environment/setup.sh" in external
+            verify_succeeded |= "environment/verify.sh" in external
+            # External agents have no structured per-command result protocol.
+            # The saved report is independently schema-validated by audit().
+            verify_report_matches |= verify_succeeded
     return {
         "setup_succeeded": setup_succeeded,
         "verify_succeeded": verify_succeeded,
         "verify_report_matches": verify_report_matches,
     }
+
+
+def _external_agent_logs(run_directory: Path) -> str:
+    """Return bounded external-agent command output for setup evidence only."""
+    try:
+        agent_events = _events_from_log(run_directory / "logs" / "agent.jsonl")
+    except OSError:
+        return ""
+    if not any("external_agent" in event for event in agent_events):
+        return ""
+    logs = run_directory / "logs" / "commands"
+    try:
+        files = sorted(logs.glob("*.log"), key=lambda path: path.stat().st_mtime)
+        return "\n".join(path.read_text(errors="replace")[-1_000_000:] for path in files[-3:])
+    except OSError:
+        return ""
+
+
+def _events_from_log(path: Path) -> list[dict[str, Any]]:
+    try:
+        return [
+            value
+            for line in path.read_text(errors="replace").splitlines()
+            if isinstance(value := json.loads(line), dict)
+        ]
+    except (OSError, json.JSONDecodeError):
+        return []
 
 
 def _output_contains_report(output: str, expected_report: dict[str, Any]) -> bool:

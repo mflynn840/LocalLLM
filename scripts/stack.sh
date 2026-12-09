@@ -10,7 +10,7 @@ usage() {
     cat <<'EOF'
 Usage:
   scripts/stack.sh preload
-  scripts/stack.sh up --backend basalt|strata|cuda|metal --agent openhands|opencode --model ALIAS [--quant QUANT] [--context TOKENS] [--gpu-layers N] [--web-search|--no-web-search] [--sandbox-level restricted|read-only|read-write|full-control|project|networked]
+  scripts/stack.sh up --backend basalt|strata|cuda|metal|llama.cpp|openrouter --agent openhands|opencode --model ALIAS [--quant QUANT] [--context TOKENS] [--gpu-layers N] [--web-search|--no-web-search] [--sandbox-level restricted|read-only|read-write|full-control|project|networked]
   scripts/stack.sh status
   scripts/stack.sh down
 
@@ -19,6 +19,7 @@ Examples:
   scripts/stack.sh up --backend strata --agent openhands --model qwen3.8-flash-next --quant IQ3_XXS
   scripts/stack.sh up --backend cuda --agent opencode --model gemma-4-12b
   scripts/stack.sh up --backend cuda --agent openhands --model gemma-4-12b --sandbox-level networked
+  ./start.sh --backend openrouter --model anthropic/claude-sonnet-4
 EOF
 }
 
@@ -264,8 +265,11 @@ up() {
         esac
     done
 
-    [[ "$backend" == "basalt" || "$backend" == "strata" || "$backend" == "metal" || "$backend" == "cuda" ]] || {
-        echo "--backend must be basalt, strata, cuda, or metal." >&2
+    case "$backend" in
+        llama.cpp|llama-cpp|llamacpp) backend="cuda" ;;
+    esac
+    [[ "$backend" == "basalt" || "$backend" == "strata" || "$backend" == "metal" || "$backend" == "cuda" || "$backend" == "openrouter" ]] || {
+        echo "--backend must be basalt, strata, cuda, metal, llama.cpp, or openrouter." >&2
         exit 2
     }
     [[ "$agent" == "openhands" || "$agent" == "opencode" ]] || {
@@ -276,6 +280,10 @@ up() {
         echo "--model is required." >&2
         exit 2
     }
+    if [[ "$backend" == "openrouter" && "$model" != "openrouter/auto" && "$model" != */* ]]; then
+        echo "OpenRouter models must use provider/model syntax, for example anthropic/claude-sonnet-4." >&2
+        exit 2
+    fi
     if [[ "$backend" == "basalt" ]]; then
         if [[ "$model" == "qwen4-35b-a3b-heretic" ]]; then
             quant="${quant:-IQ4_XS}"
@@ -301,6 +309,15 @@ up() {
     # shellcheck disable=SC1090
     . "$ROOT/.env"
     set +a
+    if [[ "$backend" == "openrouter" && -z "${OPENROUTER_API_KEY:-}" ]]; then
+        echo "OPENROUTER_API_KEY is required; launch through ./start.sh to enter and store it securely." >&2
+        exit 2
+    fi
+    if [[ "$backend" == "openrouter" ]]; then
+        export OPENROUTER_EGRESS_ISOLATED=false
+    else
+        export OPENROUTER_EGRESS_ISOLATED=true
+    fi
     context="${context:-${CONTEXT_SIZE:-8192}}"
     sandbox_level="${sandbox_level:-${OPENHANDS_SANDBOX_LEVEL:-full-control}}"
     case "$sandbox_level" in
@@ -360,8 +377,14 @@ up() {
         exit 1
     fi
 
-    local model_path
-    model_path="$("$ROOT/scripts/models.sh" resolve "$model" "$quant")"
+    local model_path="" openrouter_catalog="" openrouter_default_model=""
+    if [[ "$backend" == "openrouter" ]]; then
+        openrouter_catalog="$ROOT/runtime/openrouter-models.json"
+        openrouter_default_model="${model#openrouter/}"
+        python3 "$ROOT/scripts/models/prepare-openrouter-catalog.py" --output "$openrouter_catalog"
+    else
+        model_path="$("$ROOT/scripts/models.sh" resolve "$model" "$quant")"
+    fi
     if [[ "$backend" == "strata" ]] && ! docker image inspect local-ai-strata:qwen4-heretic-q6 >/dev/null 2>&1; then
         # Build the Q6-compatible overlay while the currently serving model is
         # still up; the existing Q4 image remains available as the rollback.
@@ -397,16 +420,23 @@ up() {
     local model_server_url="http://llama-server:8080"
     MODEL_QUEUE_UPSTREAM_MODEL=""
     export MODEL_QUEUE_UPSTREAM_MODEL
-    python3 "$ROOT/scripts/models/prepare-llama-router.py" \
-        --model "$model" --quant "$quant" --context "$context" \
-        --kv-cache-type "${LLAMA_KV_CACHE_TYPE:-q8_0}" \
-        --fit-target-mib "${LLAMA_FIT_TARGET_MIB:-1024}" \
-        --model-root /models --output "$ROOT/runtime/llama-router.ini"
+    if [[ "$backend" != "openrouter" ]]; then
+        python3 "$ROOT/scripts/models/prepare-llama-router.py" \
+            --model "$model" --quant "$quant" --context "$context" \
+            --kv-cache-type "${LLAMA_KV_CACHE_TYPE:-q8_0}" \
+            --fit-target-mib "${LLAMA_FIT_TARGET_MIB:-1024}" \
+            --model-root /models --output "$ROOT/runtime/llama-router.ini"
+    fi
+    local openrouter_litellm_args=() openrouter_webui_args=()
+    if [[ "$backend" == "openrouter" ]]; then
+        openrouter_litellm_args=(--openrouter-catalog "$openrouter_catalog" --openrouter-default-model "$openrouter_default_model")
+        openrouter_webui_args=(--openrouter-catalog "$openrouter_catalog")
+    fi
     python3 "$ROOT/scripts/models/prepare-litellm-router.py" \
-        --context "$context" "${single_model_args[@]}" --output "$ROOT/runtime/litellm-router.yaml"
+        --context "$context" "${single_model_args[@]}" "${openrouter_litellm_args[@]}" --output "$ROOT/runtime/litellm-router.yaml"
     python3 "$ROOT/scripts/models/prepare-openwebui-router.py" \
         --context "$context" --default-model "$model" --default-quant "$quant" \
-        "${webui_model_args[@]}" --output "$ROOT/runtime/openwebui-router.yaml" \
+        "${webui_model_args[@]}" "${openrouter_webui_args[@]}" --output "$ROOT/runtime/openwebui-router.yaml" \
         --selector-output "$ROOT/runtime/openwebui-contexts.json"
 
     if [[ "$backend" == "metal" ]]; then
@@ -474,6 +504,12 @@ up() {
         fi
         LLAMA_API_BASE="$model_server_url/v1"
         export LLAMA_API_BASE MODEL_QUEUE_UPSTREAM_MODEL
+    elif [[ "$backend" == "openrouter" ]]; then
+        stop_local_model
+        stop_container_model_servers
+        LLAMA_API_BASE="https://openrouter.ai/api/v1"
+        model_server_url="$LLAMA_API_BASE"
+        export LLAMA_API_BASE
     else
         stop_local_model
         stop_container_model_servers

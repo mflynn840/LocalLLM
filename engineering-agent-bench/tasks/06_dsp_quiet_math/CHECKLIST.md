@@ -1,0 +1,5 @@
+- [ ] Environment setup and verification completed.
+- [ ] COLA normalization derived and implemented with squared-window gain.
+- [ ] Carrier correction uses the negative phase rotation.
+- [ ] EVM has valid normalization and input checks.
+- [ ] Regression tests and analytical report are complete.

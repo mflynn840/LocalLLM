@@ -51,15 +51,47 @@ sandbox_level=""
 usage() {
     cat <<'EOF'
 Usage:
-  ./start.sh [--mode backend|client] [--backend basalt|strata|cuda|metal] [--agent openhands|opencode]
+  ./start.sh [--mode backend|client] [--backend basalt|strata|cuda|metal|llama.cpp|openrouter] [--agent openhands|opencode]
              [--model ALIAS] [--quant QUANT] [--context TOKENS]
              [--web-search|--no-web-search] [--sandbox-level restricted|read-only|read-write|full-control|project|networked]
 
-Defaults: Strata, OpenHands, and DEFAULT_MODEL/DEFAULT_QUANT from .env. Basalt uses IQ4_XS for Qwen4 unless --quant is set.
+Defaults: Strata, OpenHands, and DEFAULT_MODEL/DEFAULT_QUANT from .env. `cuda` and `metal` are llama.cpp backends. Basalt uses IQ4_XS for Qwen4 unless --quant is set.
+OpenRouter prompts once for its API key when OPENROUTER_API_KEY is not already stored in the mode-0600 .env file.
 Deployment mode defaults to backend. Use --mode client to start the portable local agent.
 Local web search is enabled by default; use --no-web-search to disable it.
 Sandbox defaults to OPENHANDS_SANDBOX_LEVEL from .env (full-control if unset).
 EOF
+}
+
+save_openrouter_secret() {
+    local token="${OPENROUTER_API_KEY:-}"
+    if [[ -z "$token" ]]; then
+        read -r -s -p "OpenRouter API key: " token
+        printf '\n' >&2
+    fi
+    [[ -n "$token" ]] || { echo "An OpenRouter API key is required." >&2; exit 2; }
+    [[ "$token" != *$'\n'* && "$token" != *$'\r'* ]] || { echo "OpenRouter API key is invalid." >&2; exit 2; }
+    [[ -f "$ROOT/.env" ]] || (umask 077 && cp "$ROOT/.env.example" "$ROOT/.env")
+    OPENROUTER_SECRET="$token" python3 - "$ROOT/.env" <<'PY'
+import os
+import shlex
+from pathlib import Path
+
+path = Path(__import__("sys").argv[1])
+token = os.environ["OPENROUTER_SECRET"]
+lines = path.read_text(encoding="utf-8").splitlines()
+prefix = "OPENROUTER_API_KEY="
+updated = False
+for index, line in enumerate(lines):
+    if line.startswith(prefix):
+        lines[index] = prefix + shlex.quote(token)
+        updated = True
+if not updated:
+    lines.append(prefix + shlex.quote(token))
+path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+os.chmod(path, 0o600)
+PY
+    unset token OPENROUTER_SECRET
 }
 
 while [[ $# -gt 0 ]]; do
@@ -118,8 +150,20 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+case "$backend" in
+    llama.cpp|llama-cpp|llamacpp) backend="cuda" ;;
+esac
+
 if [[ "$backend" == "basalt" && "$quant_explicit" == "0" && "$model" == "qwen4-35b-a3b-heretic" ]]; then
     quant="IQ4_XS"
+fi
+
+if [[ "$backend" == "openrouter" ]]; then
+    if [[ -z "${MODEL:-}" && "$model" == "${DEFAULT_MODEL:-qwen4-35b-a3b-heretic}" ]]; then
+        model="${OPENROUTER_DEFAULT_MODEL:-openrouter/auto}"
+    fi
+    quant=""
+    save_openrouter_secret
 fi
 
 if [[ "$agent" == "opencode" ]] && ! command -v opencode >/dev/null 2>&1; then

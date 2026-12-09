@@ -12,6 +12,7 @@ services:
       LLAMA_API_BASE: ${LLAMA_API_BASE:-http://strata-server:8080/v1}
       OPENWEBUI_QUEUE_API_BASE: http://openhands-model-queue:8080/v1
       LLAMA_API_KEY: ${LLAMA_API_KEY:-local-no-auth}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       LOCAL_MODEL_ALIAS: ${LOCAL_MODEL_ALIAS:-${DEFAULT_MODEL:-qwen4-35b-a3b-heretic}}
     volumes:
       - ./runtime/openwebui-router.yaml:/app/config.yaml:ro
@@ -24,6 +25,7 @@ services:
         condition: service_started
     networks:
       - local
+      - provider-egress
     restart: unless-stopped
 
   openhands-model-queue:
@@ -102,6 +104,7 @@ services:
       LLAMA_API_KEY: ${LLAMA_API_KEY:-local-no-auth}
       OPENHANDS_QUEUE_API_BASE: http://openhands-model-queue:8080/v1
       LOCAL_MODEL_ALIAS: ${LOCAL_MODEL_ALIAS:-${DEFAULT_MODEL:-qwen4-35b-a3b-heretic}}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
     volumes:
       - ./runtime/litellm-router.yaml:/app/config.yaml:ro
       - ./config/openhands_chat.py:/app/openhands_chat.py:ro
@@ -113,6 +116,7 @@ services:
         condition: service_started
     networks:
       - local
+      - provider-egress
     restart: unless-stopped
 
   unity-mcp:
@@ -729,6 +733,9 @@ networks:
   openhands-egress:
     driver: bridge
     internal: ${OPENHANDS_EGRESS_ISOLATED:-false}
+  provider-egress:
+    driver: bridge
+    internal: ${OPENROUTER_EGRESS_ISOLATED:-true}
   host-access:
     driver: bridge
     driver_opts:

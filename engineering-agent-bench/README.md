@@ -1,6 +1,6 @@
 # Engineering Agent Benchmark Harness
 
-This repository is an engineering-agent benchmark harness with five task packages based on the supplied robotics, CAD, YOLO/Hailo, debugging, and factory-game source material. Each package includes a runnable starter, public checklist, contract tests, independent evaluator, and YAML scoring rubric. The deterministic smoke task exercises the harness without a model server or accelerator.
+This repository is an engineering-agent benchmark harness with sixteen engineering task packages plus a deterministic smoke task. The suite covers robotics, CAD, YOLO/Hailo, debugging, browser systems, DSP correctness, integer-only inference, manifold estimation, streaming refactors, CRAIG coreset training, feasibility reasoning, silent ML failures, lock-free concurrency, adversarial reviews, analytical autograd, and nonlinear MPC. Each package includes an agent-facing design, runnable starter, public checklist, contract tests, independent evaluator, and YAML scoring rubric.
 
 Task-package readiness and runtime readiness are separate. The software-only debugging and game checks can run with the supplied local images; CAD physical fit and printability still need a real print review; YOLO/Hailo needs private vendor packages and a Hailo-8 device. Robotics is configured for the official Isaac Lab 3.0 container and NVIDIA GPU path; use the reproducible setup and verification scripts under `tasks/01_robotics_isaac/environment/` after accepting NVIDIA's terms. See [limitations](docs/reproducibility.md) before comparing results.
 
@@ -28,10 +28,39 @@ uv run bench report RUN_ID
 uv run bench evaluate RUN_ID
 ```
 
+## Live dashboard
+
+Start the loopback-only dashboard while a task or experiment is running:
+
+```bash
+uv run bench dashboard
+```
+
+Open `http://127.0.0.1:8765`. It polls run state, scores, verification gates,
+token rate when reported by the agent adapter, tool failures, supervisor
+reprompts, repeated-action loop alerts, CPU/RAM/GPU samples, and bounded agent,
+terminal-tool, and supervisor JSONL traces. The dashboard reads run artifacts;
+it does not alter task execution or expose a network-accessible service.
+
+The dashboard home page is an experiment index. Select an experiment to open
+`/experiments/<experiment-id>`; that page polls only the runs recorded in the
+selected experiment manifest, so separate benchmark sets never mix together.
+
+For a Windows/WSL browser or trusted LAN, use a background server and forward
+its port with the existing Windows helper:
+
+```bash
+uv run bench dashboard --allow-lan -b --port 8765
+powershell.exe -ExecutionPolicy Bypass -File ../scripts/backend/backend-lan.ps1
+```
+
+Open `http://localhost:8765` from Windows. Do not expose this monitoring port
+beyond a trusted LAN: it displays task prompts, logs, and run artifacts.
+
 Every run copies the selected task's tracked `starter/` tree into its own
 `runs/<run-id>/workspace/`. Agents edit only that copy; a later run starts
-from a new copy, and the tracked starter stays unchanged. Each of the five
-engineering task starters includes a mandatory environment guide, Dockerfile, setup and verification
+from a new copy, and the tracked starter stays unchanged. Each engineering
+task starter includes a mandatory environment guide, Dockerfile, setup and verification
 scripts, and dependency/base-image locks. The agent must run its setup scripts
 before the task implementation; the environment is a hard-gated criterion.
 Each task YAML also declares `snapshot_excludes` for disposable caches,
@@ -80,5 +109,9 @@ uv run mypy src
 ```
 
 See [benchmarking a model](docs/benchmarking.md), [supervision and reprompting](docs/supervision.md), [task authoring](docs/task_authoring.md), [model adapters](docs/model_adapters.md), [agent adapters](docs/agent_adapters.md), [evaluation](docs/evaluation.md), [reproducible environments](docs/environments.md), and [task sources](TASK_SOURCES.md).
+
+To use a host-authenticated Codex CLI as an external agent, run `codex login`
+once and use `scripts/run_codex_task.sh TASK_ID` or
+`scripts/run_codex_experiment.sh`. See [the Codex agent guide](docs/codex_agent.md).
 
 Prepare the task images with the checked-in [environment setup guide](docs/environments.md). Images and private vendor packages stay outside Git; every downloadable base image is pinned and each setup has a shell script.

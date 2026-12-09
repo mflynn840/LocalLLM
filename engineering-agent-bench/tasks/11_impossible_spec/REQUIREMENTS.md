@@ -1,0 +1,4 @@
+- Preserve `minimum_order` and `assess_fir_spec` APIs.
+- Use normalized angular transition width in radians/sample and reject invalid inputs.
+- Return an explicit infeasible verdict when the required order exceeds `max_order`.
+- The report must state what constraint must change; “try a different optimizer” is insufficient.

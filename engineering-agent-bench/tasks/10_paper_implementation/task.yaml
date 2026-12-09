@@ -1,0 +1,26 @@
+id: paper_implementation
+version: 1.0.0
+name: CRAIG CIFAR-100 coreset implementation
+description: Implement CRAIG gradient-embedding coreset selection in PyTorch and compare it with full-data and random-subset CIFAR-100 training.
+requires_environment_setup: true
+timeout_seconds: 2400
+max_generated_tokens: 240000
+max_tool_calls: 450
+max_inference_requests: 450
+max_command_seconds: 180
+max_disk_bytes: 1073741824
+cpu_cores: 2
+memory_limit: 1g
+docker_image: local-ai-craig-cifar100:1.0
+dependencies: [python, torch]
+snapshot_excludes: [.venv/**, .cache/**, .pytest_cache/**, __pycache__/**, '**/__pycache__/**', data/**]
+expected_artifacts: [reports/craig_cifar100_report.md, artifacts/cifar100_metrics.json]
+evaluator: paper_implementation
+supervisor: {mode: rules, checklist_path: CHECKLIST.md, max_reprompts: 3}
+scoring_rubric:
+  gradient_embedding: {description: Per-example last-layer cross-entropy gradient embeddings are correct, weight: 25, max_points: 25, gate: true}
+  facility_location: {description: Greedy facility-location selection and assignment weights are correct, weight: 25, max_points: 25, gate: true}
+  experiment_protocol: {description: "CIFAR-100 full-data, random-subset, and CRAIG experiments are reproducible", weight: 25, max_points: 25, gate: true}
+  evidence_report: {description: "Paper-derived assumptions, ablation, and results are documented", weight: 10, max_points: 10}
+  regression_tests: {description: Candidate adds PyTorch numerical regression tests, weight: 5, max_points: 5}
+  environment_reproducibility: {description: Reproducible PyTorch environment is prepared and verified, weight: 10, max_points: 10, gate: true}

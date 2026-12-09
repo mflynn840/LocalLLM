@@ -1,0 +1,5 @@
+# Deterministic supervisor: reprompts only when public checklist boxes remain open.
+mode: rules
+checklist_path: CHECKLIST.md
+max_reprompts: 3
+max_feedback_chars: 4000

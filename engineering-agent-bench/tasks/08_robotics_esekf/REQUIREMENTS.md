@@ -1,0 +1,4 @@
+- `exp_so3` implements Rodrigues' formula with a stable small-angle branch.
+- `boxplus(R, delta)` applies a rotation increment by matrix multiplication, not elementwise addition.
+- `reset_jacobian(delta)` is first-order `I - 0.5 * skew(delta)` for right injection.
+- `nis(innovation, covariance)` computes `vᵀ S⁻¹ v` and rejects non-square/singular inputs.

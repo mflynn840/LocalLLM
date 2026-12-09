@@ -99,7 +99,7 @@ class Supervisor:
     ) -> tuple[Decision, dict[str, Any]]:
         config = self.config
         self.reviews += 1
-        if config.mode == "checklist":
+        if config.mode in ("checklist", "rules"):
             if checklist is None or not has_checkboxes(checklist):
                 raise ValueError("public checklist is missing or contains no checkboxes")
             incomplete = unchecked_items(checklist)
@@ -107,7 +107,8 @@ class Supervisor:
                 return Decision(
                     action="finish", reason="No unchecked public checklist items remain."
                 ), {"unchecked_count": 0}
-            prefix = "Continue the task. The public checklist still has unchecked items:\n"
+            mode_name = "rule-based supervisor" if config.mode == "rules" else "checklist supervisor"
+            prefix = f"Continue the task. The {mode_name} found unchecked public items:\n"
             suffix = f"\nSee {config.checklist_path} for the full list. Run appropriate checks and update items only when complete."
             content = "\n".join(incomplete)[
                 : max(0, config.max_feedback_chars - len(prefix) - len(suffix))

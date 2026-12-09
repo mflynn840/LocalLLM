@@ -1,0 +1,17 @@
+name: reliability-reasoning-suite
+agent: native
+models: [fake]
+tasks: [impossible_spec, silent_ml_autopsy, lockfree_spsc, adversarial_pr_review, custom_autograd_dsp, nonlinear_mpc]
+repetitions: 3
+backend: docker
+max_concurrent_runs: 1
+max_run_retries: 1
+allow_shared_hardware: false
+supervisor: {mode: rules, checklist_path: CHECKLIST.md, max_reprompts: 3}
+profile:
+  mode: capability
+  max_generated_tokens: 180000
+  max_input_bytes: 250000000
+  max_wall_time_seconds: 1800
+  max_tool_calls: 320
+  max_inference_requests: 320
