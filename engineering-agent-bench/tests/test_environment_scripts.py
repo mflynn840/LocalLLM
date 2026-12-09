@@ -145,10 +145,19 @@ def test_qwen4_heretic_full_suite_configs_are_well_formed():
     assert model.model == "qwen4-35b-a3b-heretic"
     assert model.endpoint == "http://127.0.0.1:4001/v1"
     assert model.api_key_env == "LITELLM_MASTER_KEY"
-    assert model.context_window_tokens == 200000
-    assert model.context_window_bytes == 600000
+    assert model.context_window_tokens == 250000
+    assert model.context_window_bytes is None
+    assert model.output_reserve_bytes is None
+    assert model.output_reserve_tokens == 8192
+    assert model.prompt_safety_margin_tokens == 0
+    assert model.tokenizer_endpoint == "http://127.0.0.1:18102/v1/chat/completions/count_tokens"
+    assert model.tokenizer_api_key_env == "LLAMA_API_KEY"
     assert model.max_tokens == 8192
-    assert model.quantization == "Q4_K_M"
+    assert model.quantization == "Q6_K"
+    assert model.temperature == 0.4
+    assert model.top_p == 0.95
+    assert model.top_k == 20
+    assert model.presence_penalty == 0.3
 
     experiment_data = yaml.safe_load(
         (ROOT / "configs/experiments/qwen4_heretic_full_suite.yaml").read_text()

@@ -17,6 +17,7 @@ from .context import estimate
 from .core import ROOT, Model, validate_model
 from .inference import InferenceCancelled, request
 from .metrics import InferenceUsage
+from .qwen_tokenizer import configured_counter
 from .supervisor_config import SupervisorConfig
 
 
@@ -84,6 +85,7 @@ class Supervisor:
         self.generated_tokens = 0
         self.token_counts_complete = True
         self.usage_sources: set[str] = set()
+        self.token_counter = configured_counter(model) if model is not None else None
 
     def review(
         self,
@@ -140,7 +142,7 @@ class Supervisor:
                         ],
                     },
                     indent=2,
-                )
+                ),
             )
             deadline = time.monotonic() + min(remaining, config.manual_wait_seconds)
             response_path = folder / "response.json"
@@ -185,9 +187,22 @@ class Supervisor:
                     {"role": "system", "content": system},
                     {"role": "user", "content": evidence},
                 ]
+                input_size_bytes = estimate(messages)
+                if self.token_counter is not None:
+                    context_limit = (
+                        self.model.context_window_tokens
+                        - (self.model.output_reserve_tokens or self.model.max_tokens)
+                        - self.model.prompt_safety_margin_tokens
+                    )
+                    context_size = self.token_counter.count(messages)
+                else:
+                    context_limit = (
+                        self.model.context_window_bytes - self.model.output_reserve_bytes
+                    )
+                    context_size = input_size_bytes
                 if (
-                    estimate(messages) <= self.model.context_window_bytes - self.model.output_reserve_bytes
-                    and self.input_bytes + estimate(messages) <= config.max_review_input_bytes
+                    context_size <= context_limit
+                    and self.input_bytes + input_size_bytes <= config.max_review_input_bytes
                 ):
                     break
                 if not visible_trace:

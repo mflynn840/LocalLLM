@@ -38,6 +38,7 @@ from .execution import create as create_execution
 from .inference import InferenceCancelled, InferenceError, request
 from .metrics import InferenceUsage
 from .monitor import ResourceSampler
+from .qwen_tokenizer import configured_counter
 from .scheduler import DeviceLocks, ExclusiveScheduler
 from .supervisor import Supervisor, SupervisorError, review_model
 from .tool_registry import ToolRegistry
@@ -214,6 +215,7 @@ def _run(
     tool_count = 0
     failed_tool_calls = 0
     max_context_bytes = 0
+    max_context_tokens: int | None = None
     input_tokens = 0
     input_bytes = 0
     usage_sources: set[str] = {"estimate"} if model.backend == "fake" else set()
@@ -228,13 +230,20 @@ def _run(
     tool_seconds = 0.0
     ttft_samples: list[float] = []
     compactions = 0
-    context_removed = 0
+    context_removed_bytes = 0
+    context_removed_tokens = 0
     state = State.FAILED
     failure = None
     failure_category: str | None = None
     manager: ProcessManager | None = None
     secret = os.getenv(model.api_key_env, "") if model.api_key_env else ""
     secrets = [secret] if secret else []
+    tokenizer_secret = (
+        os.getenv(model.tokenizer_api_key_env, "") if model.tokenizer_api_key_env else ""
+    )
+    if tokenizer_secret and tokenizer_secret not in secrets:
+        secrets.append(tokenizer_secret)
+    token_counter = configured_counter(model)
     supervisor = Supervisor(task.supervisor)
     supervisor_seconds = 0.0
     supervisor_decision: str | None = None
@@ -289,12 +298,25 @@ def _run(
         errors = validate(task, check_environment=True)
         try:
             supervisor.model = review_model(task.supervisor)
+            supervisor.token_counter = configured_counter(supervisor.model)
             if supervisor.model and supervisor.model.api_key_env:
                 review_secret = os.getenv(supervisor.model.api_key_env, "")
                 if review_secret:
                     secrets.append(review_secret)
                     if supervisor.model.endpoint and review_secret in supervisor.model.endpoint:
                         errors.append("supervisor credential must not be embedded in its endpoint")
+            if supervisor.model and supervisor.model.tokenizer_api_key_env:
+                review_tokenizer_secret = os.getenv(supervisor.model.tokenizer_api_key_env, "")
+                if review_tokenizer_secret and review_tokenizer_secret not in secrets:
+                    secrets.append(review_tokenizer_secret)
+                if (
+                    review_tokenizer_secret
+                    and supervisor.model.tokenizer_endpoint
+                    and review_tokenizer_secret in supervisor.model.tokenizer_endpoint
+                ):
+                    errors.append(
+                        "supervisor tokenizer credential must not be embedded in its endpoint"
+                    )
         except (OSError, ValueError) as exc:
             errors.append(f"supervisor configuration invalid: {exc}")
         if any(
@@ -630,26 +652,51 @@ def _run(
                         break
                     calls = [action]
                 elif model.backend != "fake":
-                    context_ceiling_bytes = (
-                        min(model.context_window_bytes, task.context_window_bytes)
-                        if task.context_window_bytes is not None
-                        else model.context_window_bytes
-                    )
-                    context_limit_bytes = context_ceiling_bytes - model.output_reserve_bytes
                     tool_definitions = registry.definitions()
-                    messages, removed = compact(messages, context_limit_bytes, tool_definitions)
+                    if token_counter is not None:
+                        context_ceiling_tokens = (
+                            min(model.context_window_tokens, task.context_window_tokens)
+                            if task.context_window_tokens is not None
+                            else model.context_window_tokens
+                        )
+                        reserve_tokens = model.output_reserve_tokens or model.max_tokens
+                        context_limit = (
+                            context_ceiling_tokens
+                            - reserve_tokens
+                            - model.prompt_safety_margin_tokens
+                        )
+                        messages, removed = compact(
+                            messages,
+                            context_limit,
+                            tool_definitions,
+                            counter=token_counter.count,
+                        )
+                        context_size = token_counter.count(messages, tool_definitions)
+                        max_context_tokens = max(max_context_tokens or 0, context_size)
+                        context_removed_tokens += removed
+                        context_estimate_method = "strata_exact_tokens"
+                    else:
+                        context_ceiling_bytes = (
+                            min(model.context_window_bytes, task.context_window_bytes)
+                            if task.context_window_bytes is not None
+                            else model.context_window_bytes
+                        )
+                        context_limit = context_ceiling_bytes - model.output_reserve_bytes
+                        messages, removed = compact(messages, context_limit, tool_definitions)
+                        context_size = estimate(messages, tool_definitions)
+                        context_removed_bytes += removed
+                        context_estimate_method = "utf8_bytes"
+                    context_size_bytes = estimate(messages, tool_definitions)
                     if removed:
                         compactions += 1
-                        context_removed += removed
-                    context_size = estimate(messages, tool_definitions)
-                    max_context_bytes = max(max_context_bytes, context_size)
-                    if input_bytes + context_size > task.max_input_bytes:
+                    max_context_bytes = max(max_context_bytes, context_size_bytes)
+                    if input_bytes + context_size_bytes > task.max_input_bytes:
                         state, failure = (
                             State.TOKEN_BUDGET_EXHAUSTED,
                             "estimated UTF-8 input-byte budget exhausted before request",
                         )
                         break
-                    input_bytes += context_size
+                    input_bytes += context_size_bytes
                     before = time.monotonic()
                     data = model_request(
                         model,
@@ -712,7 +759,11 @@ def _run(
                             "ttft_seconds": data.get("_bench_ttft_seconds"),
                             "finish_reason": finish_reason,
                             "context_size_estimate": context_size,
-                            "context_estimate_method": "utf8_bytes",
+                            "context_size_tokens": context_size
+                            if token_counter is not None
+                            else None,
+                            "context_size_bytes": context_size_bytes,
+                            "context_estimate_method": context_estimate_method,
                         },
                     )
                     safe_log(directory / "logs/agent.jsonl", {"model_message": msg})
@@ -1040,7 +1091,15 @@ def _run(
             "max_context_bytes": max_context_bytes
             if agent.kind == "native" and model.backend != "fake"
             else None,
-            "context_estimated_bytes_removed": context_removed if agent.kind == "native" else None,
+            "max_context_tokens": max_context_tokens
+            if agent.kind == "native" and token_counter is not None
+            else None,
+            "context_estimated_bytes_removed": context_removed_bytes
+            if agent.kind == "native"
+            else None,
+            "context_tokens_removed": context_removed_tokens
+            if agent.kind == "native" and token_counter is not None
+            else None,
             "agent_wall_seconds": agent_wall_seconds,
             "inference_seconds": inference_seconds
             if agent.kind == "native" and model.backend != "fake"

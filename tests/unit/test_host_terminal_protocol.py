@@ -123,6 +123,7 @@ class HostTerminalProtocolTests(unittest.TestCase):
         select_results = [([connection], [], []), ([77], [], []), ([connection], [], [])]
         waits = [(0, None), (0, None), (23, 0)]
         with patch.object(bridge.pty, "fork", return_value=(23, 77)), \
+             patch.object(bridge.fcntl, "ioctl"), \
              patch.object(bridge.select, "select", side_effect=select_results), \
              patch.object(bridge.os, "write") as write, \
              patch.object(bridge.os, "read", return_value=b"terminal output"), \
@@ -137,6 +138,7 @@ class HostTerminalProtocolTests(unittest.TestCase):
     def test_pty_eio_after_shell_exit_is_treated_as_normal_eof(self):
         connection = FakeConnection((json.dumps({"cwd": str(REPO_ROOT)}) + "\n").encode())
         with patch.object(bridge.pty, "fork", return_value=(23, 77)), \
+             patch.object(bridge.fcntl, "ioctl"), \
              patch.object(bridge.os, "chdir"), \
              patch.object(bridge.os, "execvpe"), \
              patch.object(bridge.select, "select", return_value=([77], [], [])), \
@@ -266,6 +268,7 @@ class HostTerminalProtocolTests(unittest.TestCase):
         connection = FakeConnection((json.dumps({"cwd": str(REPO_ROOT)}) + "\n").encode())
         wait_results = [(0, None)] * 20 + [(23, 0)]
         with patch.object(bridge.pty, "fork", return_value=(23, 77)), \
+             patch.object(bridge.fcntl, "ioctl"), \
              patch.object(bridge.select, "select", side_effect=OSError("select failed")), \
              patch.object(bridge.os, "waitpid", side_effect=wait_results), \
              patch.object(bridge.os, "killpg") as killpg, \

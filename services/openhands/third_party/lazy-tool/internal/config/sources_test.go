@@ -26,6 +26,41 @@ func TestNormalizeSources_gatewayHTTP(t *testing.T) {
 	}
 }
 
+func TestNormalizeSources_httpHeadersResolveFromEnvironment(t *testing.T) {
+	t.Setenv("LAZY_TOOL_TEST_API_KEY", "test-secret")
+	got, err := NormalizeSources([]SourceYAML{{
+		ID: "memory", Type: "gateway", Transport: "http", URL: "http://localhost/mcp",
+		HeadersEnv: map[string]string{"X-API-Key": "LAZY_TOOL_TEST_API_KEY"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].Headers["X-Api-Key"] != "test-secret" {
+		t.Fatalf("resolved headers: %#v", got[0].Headers)
+	}
+}
+
+func TestNormalizeSources_httpHeadersRequireEnvironment(t *testing.T) {
+	t.Setenv("LAZY_TOOL_TEST_API_KEY", "")
+	_, err := NormalizeSources([]SourceYAML{{
+		ID: "memory", Type: "gateway", Transport: "http", URL: "http://localhost/mcp",
+		HeadersEnv: map[string]string{"X-API-Key": "LAZY_TOOL_TEST_API_KEY"},
+	}})
+	if err == nil {
+		t.Fatal("expected missing credential error")
+	}
+}
+
+func TestNormalizeSources_httpHeadersRejectStdio(t *testing.T) {
+	_, err := NormalizeSources([]SourceYAML{{
+		ID: "server", Type: "server", Transport: "stdio", Command: "echo",
+		HeadersEnv: map[string]string{"X-API-Key": "LAZY_TOOL_TEST_API_KEY"},
+	}})
+	if err == nil {
+		t.Fatal("expected transport validation error")
+	}
+}
+
 func TestNormalizeSources_serverStdio(t *testing.T) {
 	got, err := NormalizeSources([]SourceYAML{
 		{ID: "s", Type: "server", Transport: "stdio", Command: "npx", Args: []string{"-y", "pkg"}},

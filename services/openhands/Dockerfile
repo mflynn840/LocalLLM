@@ -7,7 +7,8 @@ COPY third_party/context7-build/tsconfig.json ./tsconfig.json
 COPY third_party/context7-mcp/ ./packages/mcp/
 RUN npm install --global pnpm@10.34.9 && \
     pnpm install --filter @upstash/context7-mcp --frozen-lockfile && \
-    pnpm --filter @upstash/context7-mcp run build:mcpb
+    pnpm --filter @upstash/context7-mcp run build && \
+    pnpm --filter @upstash/context7-mcp exec esbuild dist/index.js --bundle --platform=node --target=node20 --format=esm --outfile=mcpb/stage/server/dist/index.mjs --banner:js="import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);"
 
 FROM node:24-bookworm-slim AS filesystem-builder
 WORKDIR /filesystem
@@ -43,6 +44,10 @@ RUN mkdir -p /out && \
 
 FROM ghcr.io/openhands/agent-canvas:1.43.0@sha256:bcdbb3fb9610f14eda67f39fc609f162ad8c3c28697d6ff3f4adae55c15c3f1d
 USER root
+ARG OPENHANDS_UID=1000
+ENV NO_COLOR=1 FORCE_COLOR=0 PAGER=cat GIT_PAGER=cat TERM=dumb COLUMNS=120 LINES=40 CLICOLOR=0 CLICOLOR_FORCE=0 LS_COLORS=
+RUN usermod --non-unique --uid "${OPENHANDS_UID}" openhands && \
+    chown -R openhands:openhands /home/openhands
 RUN apt-get update && apt-get install -y --no-install-recommends ripgrep libegl1 libgl1 xvfb xauth && rm -r /var/lib/apt/lists/*
 RUN mkdir -p /home/openhands/.cache && chown openhands:openhands /home/openhands/.cache
 RUN mkdir -p /tmp/conversation-worktrees && chown openhands:openhands /tmp/conversation-worktrees
@@ -94,6 +99,7 @@ COPY third_party/playwright-mcp/upstream/LICENSE /usr/share/licenses/playwright-
 COPY install-execution-mode.py /tmp/install-execution-mode.py
 COPY launch_patches.py /tmp/launch_patches.py
 COPY fuzzy_stuck.py /tmp/fuzzy_stuck.py
+COPY qwen_token_count.py /tmp/qwen_token_count.py
 COPY local_execution.py /tmp/local_execution.py
 COPY async_subagents.py /tmp/async_subagents.py
 COPY prompt_budget.py /tmp/prompt_budget.py
@@ -109,6 +115,6 @@ RUN python /tmp/install-execution-mode.py && \
     printf '%s\n' '#!/bin/sh' 'exec python /opt/agent-canvas/host-terminal.py client "$@"' > /usr/local/bin/openhands-host-terminal && \
     printf '%s\n' '#!/bin/sh' 'exec python /opt/agent-canvas/openhands_capabilities.py "$@"' > /usr/local/bin/openhands-cap && \
     chmod 0755 /usr/local/bin/openhands-host-terminal /usr/local/bin/openhands-cap /opt/agent-canvas/host-terminal.py && \
-    rm -r /tmp/install-execution-mode.py /tmp/launch_patches.py /tmp/fuzzy_stuck.py /tmp/local_execution.py /tmp/async_subagents.py /tmp/prompt_budget.py /tmp/mcp_lifecycle.py /tmp/terminal_tool_args.py /tmp/tool_call_args.py /tmp/skill_selection.py /tmp/workspace_switch.py /tmp/frontend /tmp/requirements-canvas-extra.txt && \
+    rm -r /tmp/install-execution-mode.py /tmp/launch_patches.py /tmp/fuzzy_stuck.py /tmp/qwen_token_count.py /tmp/local_execution.py /tmp/async_subagents.py /tmp/prompt_budget.py /tmp/mcp_lifecycle.py /tmp/terminal_tool_args.py /tmp/tool_call_args.py /tmp/skill_selection.py /tmp/workspace_switch.py /tmp/frontend /tmp/requirements-canvas-extra.txt && \
     mkdir -p /home/openhands/.agents/skills/unity-mcp-orchestrator && \
     chown openhands:openhands /home/openhands/.agents/skills/unity-mcp-orchestrator

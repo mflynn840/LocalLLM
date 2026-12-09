@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"strings"
@@ -11,17 +12,18 @@ import (
 
 // SourceYAML is one entry under `sources:` in the config file.
 type SourceYAML struct {
-	ID        string            `yaml:"id"`
-	Type      string            `yaml:"type"`
-	Transport string            `yaml:"transport"`
-	URL       string            `yaml:"url"`
-	Command   string            `yaml:"command"`
-	Args      []string          `yaml:"args"`
-	Cwd       string            `yaml:"cwd"`
-	Adapter   string            `yaml:"adapter"`
-	Disabled  bool              `yaml:"disabled"`
-	Fallback  string            `yaml:"fallback"`
-	Env       map[string]string `yaml:"env"`
+	ID         string            `yaml:"id"`
+	Type       string            `yaml:"type"`
+	Transport  string            `yaml:"transport"`
+	URL        string            `yaml:"url"`
+	Command    string            `yaml:"command"`
+	Args       []string          `yaml:"args"`
+	Cwd        string            `yaml:"cwd"`
+	Adapter    string            `yaml:"adapter"`
+	Disabled   bool              `yaml:"disabled"`
+	Fallback   string            `yaml:"fallback"`
+	Env        map[string]string `yaml:"env"`
+	HeadersEnv map[string]string `yaml:"headers_env"`
 }
 
 // NormalizeSources validates YAML entries and returns model sources.
@@ -127,6 +129,28 @@ func normalizeOneSource(index int, e SourceYAML, seen map[string]struct{}) (mode
 			envMap[k] = v
 		}
 	}
+	var headers map[string]string
+	if len(e.HeadersEnv) > 0 {
+		if tr != "http" {
+			return models.Source{}, fmt.Errorf("%s (%q): headers_env is only valid for transport http", prefix, id)
+		}
+		headers = make(map[string]string, len(e.HeadersEnv))
+		for name, envName := range e.HeadersEnv {
+			canonicalName := http.CanonicalHeaderKey(strings.TrimSpace(name))
+			if canonicalName == "" {
+				return models.Source{}, fmt.Errorf("%s (%q): invalid HTTP header name %q", prefix, id, name)
+			}
+			envName = strings.TrimSpace(envName)
+			if envName == "" {
+				return models.Source{}, fmt.Errorf("%s (%q): environment variable is required for HTTP header %q", prefix, id, canonicalName)
+			}
+			value, ok := os.LookupEnv(envName)
+			if !ok || value == "" {
+				return models.Source{}, fmt.Errorf("%s (%q): environment variable %s required for HTTP header %q is not set", prefix, id, envName, canonicalName)
+			}
+			headers[canonicalName] = value
+		}
+	}
 
 	return models.Source{
 		ID:        id,
@@ -140,5 +164,6 @@ func normalizeOneSource(index int, e SourceYAML, seen map[string]struct{}) (mode
 		Disabled:  e.Disabled,
 		Fallback:  fb,
 		Env:       envMap,
+		Headers:   headers,
 	}, nil
 }

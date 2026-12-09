@@ -1,9 +1,3 @@
----
-noteId: "c657ab60f1cd11f1a8dbef37b03ca7dd"
-tags: []
-
----
-
 # LocalLLM production-readiness review and refactoring plan
 
 _Review date: 2026-12-06 · Commit reviewed: `cb704f3` (main; this review document is an uncommitted working-tree addition)_

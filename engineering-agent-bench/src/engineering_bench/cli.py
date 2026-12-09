@@ -94,6 +94,18 @@ def validate_model(
             raise typer.BadParameter(
                 f"server connectivity check failed: {type(exc).__name__}"
             ) from None
+        if model.tokenizer_endpoint:
+            from .qwen_tokenizer import configured_counter
+
+            try:
+                count = configured_counter(model).count(
+                    [{"role": "user", "content": "Tokenizer connectivity check."}]
+                )
+            except Exception as exc:  # noqa: BLE001 - keep tokenizer failures free of endpoint/key data
+                raise typer.BadParameter(
+                    f"exact tokenizer connectivity check failed: {type(exc).__name__}"
+                ) from None
+            typer.echo(f"Exact tokenizer ready ({count} prompt tokens)")
         typer.echo("Model configuration valid; models endpoint is reachable")
         return
     typer.echo("Model configuration valid (server availability not checked)")

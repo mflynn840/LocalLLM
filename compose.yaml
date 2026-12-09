@@ -36,11 +36,13 @@ services:
       CONTEXT_SIZE: ${CONTEXT_SIZE:-250000}
       OPENHANDS_LLM_TIMEOUT: ${OPENHANDS_LLM_TIMEOUT:-500}
       MODEL_QUEUE_MAX_QUEUE_DEPTH: ${MODEL_QUEUE_MAX_QUEUE_DEPTH:-16}
+      MODEL_QUEUE_PRIORITY_QUEUE_RESERVE: ${MODEL_QUEUE_PRIORITY_QUEUE_RESERVE:-2}
       MODEL_QUEUE_CONCURRENCY: ${STRATA_PARALLEL:-1}
       MODEL_QUEUE_WAIT_TIMEOUT_MS: ${MODEL_QUEUE_WAIT_TIMEOUT_MS:-3300000}
       MODEL_QUEUE_BODY_TIMEOUT_MS: ${MODEL_QUEUE_BODY_TIMEOUT_MS:-30000}
       MODEL_QUEUE_STREAM_IDLE_TIMEOUT_MS: ${MODEL_QUEUE_STREAM_IDLE_TIMEOUT_MS:-90000}
       MODEL_QUEUE_MAX_BODY_BYTES: ${MODEL_QUEUE_MAX_BODY_BYTES:-104857600}
+      MODEL_QUEUE_MAX_BUFFERED_BODY_BYTES: ${MODEL_QUEUE_MAX_BUFFERED_BODY_BYTES:-268435456}
       LLAMA_API_KEY: ${LLAMA_API_KEY:-}
     volumes:
       - ./services/openhands/model-queue.mjs:/app/model-queue.mjs:ro
@@ -254,10 +256,13 @@ services:
     restart: unless-stopped
 
   openhands:
-    build: ./services/openhands
+    build:
+      context: ./services/openhands
+      args:
+        OPENHANDS_UID: ${OPENHANDS_UID:-1000}
     image: local-ai-openhands:1.43.0
     profiles: ["openhands"]
-    user: "10001:${OPENHANDS_WORKSPACE_GID:-1000}"
+    user: "${OPENHANDS_UID:-1000}:${OPENHANDS_WORKSPACE_GID:-1000}"
     ports:
       - "127.0.0.1:9010-9012:9010-9012"
     extra_hosts:
@@ -268,12 +273,21 @@ services:
       - ALL
     cap_add:
       - SYS_RESOURCE
-      - CHOWN
     security_opt:
       - no-new-privileges:true
     environment:
       HOME: /home/openhands
       PORT: "8000"
+      NO_COLOR: "1"
+      FORCE_COLOR: "0"
+      PAGER: cat
+      GIT_PAGER: cat
+      TERM: dumb
+      COLUMNS: "120"
+      LINES: "40"
+      CLICOLOR: "0"
+      CLICOLOR_FORCE: "0"
+      LS_COLORS: ""
       GIT_CONFIG_COUNT: "3"
       GIT_CONFIG_KEY_0: safe.directory
       GIT_CONFIG_VALUE_0: ${OPENHANDS_WORKSPACE_PATH:-/projects}
@@ -295,28 +309,31 @@ services:
       OPENHANDS_MODEL_SERVER_URL: ${OPENHANDS_MODEL_SERVER_URL:-http://strata-server:8080}
       OPENHANDS_MODEL_SERVER_API_KEY: ${LLAMA_API_KEY:?Set LLAMA_API_KEY in .env}
       OPENHANDS_MODEL_CATALOG_PATH: /opt/local-models/models.tsv
+      OPENHANDS_MEMORY_MCP_API_KEY: ${LOCAL_BACKEND_API_KEY:?Set LOCAL_BACKEND_API_KEY in .env}
       CONTEXT_SIZE: ${CONTEXT_SIZE:-250000}
       # The model server's configured context is the default OpenHands ceiling;
       # users can still select a smaller per-conversation window in Canvas.
       OPENHANDS_MODEL_CONTEXT_MAX: ${OPENHANDS_MODEL_CONTEXT_MAX:-${CONTEXT_SIZE:-250000}}
       OPENHANDS_QWEN4_CONTEXT_MAX: ${OPENHANDS_QWEN4_CONTEXT_MAX:-250000}
-      OPENHANDS_QWEN_MAX_ITERATIONS: ${OPENHANDS_QWEN_MAX_ITERATIONS:-60}
-      OPENHANDS_QWEN_TEMPERATURE: ${OPENHANDS_QWEN_TEMPERATURE:-1.0}
+      OPENHANDS_QWEN_TEMPERATURE: ${OPENHANDS_QWEN_TEMPERATURE:-0.4}
       OPENHANDS_QWEN_TOP_P: ${OPENHANDS_QWEN_TOP_P:-0.95}
       OPENHANDS_QWEN_TOP_K: ${OPENHANDS_QWEN_TOP_K:-20}
       OPENHANDS_QWEN_PRESENCE_PENALTY: ${OPENHANDS_QWEN_PRESENCE_PENALTY:-0.3}
+      OPENHANDS_QWEN_REASONING_EFFORT: ${OPENHANDS_QWEN_REASONING_EFFORT:-medium}
       OPENHANDS_QWEN_THINKING_BUDGET: ${OPENHANDS_QWEN_THINKING_BUDGET:-16384}
       OPENHANDS_DEFAULT_CONTEXT: ${OPENHANDS_DEFAULT_CONTEXT:-200000}
-      OPENHANDS_SUBAGENT_CONTEXT: ${OPENHANDS_SUBAGENT_CONTEXT:-49152}
-      OPENHANDS_SUBAGENT_MAX_ACTIVE: ${OPENHANDS_SUBAGENT_MAX_ACTIVE:-${STRATA_PARALLEL:-2}}
-      OPENHANDS_ASYNC_SUBAGENTS: ${OPENHANDS_ASYNC_SUBAGENTS:-false}
+      OPENHANDS_SUBAGENT_CONTEXT: ${OPENHANDS_SUBAGENT_CONTEXT:-100000}
+      # Task slots are independent of inference slots. Child generations still
+      # serialize through MODEL_QUEUE_CONCURRENCY when Strata has one slot.
+      OPENHANDS_SUBAGENT_MAX_ACTIVE: ${OPENHANDS_SUBAGENT_MAX_ACTIVE:-6}
+      OPENHANDS_ASYNC_SUBAGENTS: ${OPENHANDS_ASYNC_SUBAGENTS:-true}
       MODEL_QUEUE_CONCURRENCY: ${STRATA_PARALLEL:-1}
       OPENHANDS_LLM_TIMEOUT: ${OPENHANDS_LLM_TIMEOUT:-500}
       OPENHANDS_OUTPUT_RESERVE_TOKENS: ${OPENHANDS_OUTPUT_RESERVE_TOKENS:-4096}
       OPENHANDS_DEFAULT_MODEL_ALIAS: ${OPENHANDS_DEFAULT_MODEL_ALIAS:-qwen4-35b-a3b-heretic}
       OPENHANDS_MODEL_QUEUE_SINGLE_MODEL: ${OPENHANDS_MODEL_QUEUE_SINGLE_MODEL:-true}
       MODEL_QUEUE_BACKEND_ALIAS: ${MODEL_QUEUE_BACKEND_ALIAS:-${DEFAULT_MODEL:-qwen4-35b-a3b-heretic}}
-      MODEL_QUEUE_BACKEND_QUANT: ${MODEL_QUEUE_BACKEND_QUANT:-${DEFAULT_QUANT:-Q4_K_M}}
+      MODEL_QUEUE_BACKEND_QUANT: ${MODEL_QUEUE_BACKEND_QUANT:-${DEFAULT_QUANT:-Q6_K}}
       OPENHANDS_MODEL_DOWNLOADS_SUPPORTED: ${OPENHANDS_MODEL_DOWNLOADS_SUPPORTED:-}
       LOCAL_BACKEND_API_KEY: ${LOCAL_BACKEND_API_KEY:?Set LOCAL_BACKEND_API_KEY in .env}
       SESSION_API_KEY: ${LOCAL_BACKEND_API_KEY:?Set LOCAL_BACKEND_API_KEY in .env}
@@ -426,7 +443,7 @@ services:
     command: ["memory", "server", "--streamable-http", "--sse-host", "0.0.0.0", "--sse-port", "8000"]
     environment:
       DOCKER_CONTAINER: "1"
-      MCP_ALLOW_ANONYMOUS_ACCESS: "true"
+      MCP_API_KEY: ${LOCAL_BACKEND_API_KEY:?Set LOCAL_BACKEND_API_KEY in .env}
       MCP_MDNS_ENABLED: "false"
       MCP_MEMORY_STORAGE_BACKEND: sqlite_vec
       MCP_MEMORY_BASE_DIR: /data
@@ -473,7 +490,7 @@ services:
     build:
       context: ./services/file-edit-mcp
     profiles: ["openhands"]
-    user: "10001:${OPENHANDS_WORKSPACE_GID:-1000}"
+    user: "${OPENHANDS_UID:-1000}:${OPENHANDS_WORKSPACE_GID:-1000}"
     group_add:
       - "${OPENHANDS_WORKSPACE_GID:-1000}"
     environment:
@@ -569,7 +586,7 @@ services:
     image: node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
     profiles: ["mcp-install"]
     command: ["npm"]
-    user: "10001:${OPENHANDS_WORKSPACE_GID:-1000}"
+    user: "${OPENHANDS_UID:-1000}:${OPENHANDS_WORKSPACE_GID:-1000}"
     working_dir: /tmp
     environment:
       NPM_CONFIG_CACHE: /mcp-cache
@@ -652,7 +669,9 @@ services:
       KV: int8
       DRAFTING: ${STRATA_DRAFTING:-off}
       TUNE: ${STRATA_TUNE:-skip}
-      STRATA_SET: ${STRATA_SET:-}
+      # Keep Qwen4's PLE/n-gram lookups on direct SSD reads; the default is
+      # direct, but the explicit setting protects against inherited profiles.
+      STRATA_SET: ${STRATA_SET:-ple-io=direct}
       RETUNE: "0"
       # Qwen4's image projector runs on the CPU by default to preserve the
       # RTX 5080's limited VRAM. Set STRATA_VISION=off to disable image input,
@@ -673,11 +692,24 @@ services:
     shm_size: 2gb
     stop_grace_period: 2m
     healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      test: ["CMD", "/opt/strata/terminal/python/bin/python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
       interval: 15s
       timeout: 5s
       retries: 20
       start_period: 30m
+    restart: unless-stopped
+
+  strata-tokenizer-proxy:
+    image: nginx:1.31.10-alpine3.24@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
+    profiles: ["strata"]
+    volumes:
+      - ./services/strata/tokenizer-proxy.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "127.0.0.1:${STRATA_TOKENIZER_PORT:-18102}:80"
+    networks: [local, host-access]
+    depends_on:
+      strata-server:
+        condition: service_started
     restart: unless-stopped
 
 volumes:

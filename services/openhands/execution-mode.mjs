@@ -148,16 +148,19 @@ function inferredSshHost(payload) {
   return /\bjetson\b/.test(text) ? "jetson" : "";
 }
 
-export function capQwenIterations(payload, modelAlias) {
-  if (typeof modelAlias !== "string" || !modelAlias.toLowerCase().includes("qwen")) return;
-  const configured = Number.parseInt(process.env.OPENHANDS_QWEN_MAX_ITERATIONS || "60", 10);
-  const limit = Number.isSafeInteger(configured) && configured > 0 ? configured : 60;
-  const requested = Number(payload.max_iterations);
-  payload.max_iterations = Number.isSafeInteger(requested) && requested > 0
-    ? Math.min(requested, limit)
-    : limit;
-  payload.stuck_detection = true;
+export function applyUnlimitedIterations(payload, modelAlias) {
+  // The API requires a positive integer, so use JavaScript's largest exact
+  // integer as an effectively unlimited run budget. The server-side SDK
+  // applies the same value when resuming older conversations created with a
+  // lower max_iterations setting.
+  payload.max_iterations = Number.MAX_SAFE_INTEGER;
+  if (typeof modelAlias === "string" && modelAlias.toLowerCase().includes("qwen")) {
+    payload.stuck_detection = true;
+  }
 }
+
+// Keep the old export for integrations that imported it before the cap was removed.
+export const capQwenIterations = applyUnlimitedIterations;
 
 function applySshRoute(payload, host) {
   if (!host) return;
@@ -202,6 +205,19 @@ function applyWslTerminal(payload) {
     terminal_type: "subprocess",
     shell_path: "/usr/local/bin/openhands-host-terminal",
     max_observation_wait_seconds: 45,
+    env: {
+      ...(terminal.params?.env || {}),
+      NO_COLOR: "1",
+      FORCE_COLOR: "0",
+      PAGER: "cat",
+      GIT_PAGER: "cat",
+      TERM: "dumb",
+      COLUMNS: "120",
+      LINES: "40",
+      CLICOLOR: "0",
+      CLICOLOR_FORCE: "0",
+      LS_COLORS: "",
+    },
   };
   // WSL conversations execute on the owner host, while delegated children
   // inherit the container workspace. Remove the task tool from this schema.
@@ -247,6 +263,24 @@ function applyModelSelection(payload, alias, quant, context, effort) {
   if (!entry) throw new Error("The selected model is not in the LocalLLM catalog.");
   quant ||= entry.defaultQuant;
   if (!entry.quants.includes(quant)) throw new Error("The selected quantization is not available for this model.");
+  const childAlias = payload.tags.localchildmodel || "";
+  const childQuant = payload.tags.localchildquant || "";
+  if (childAlias || childQuant) {
+    const childEntry = catalog.get(childAlias);
+    if (!childEntry || !childEntry.quants.includes(childQuant)) {
+      throw new Error("The selected child model or quantization is not available in the LocalLLM catalog.");
+    }
+    const singleModelQueue = (process.env.OPENHANDS_MODEL_QUEUE_SINGLE_MODEL || "true").toLowerCase() !== "false";
+    const activeAlias = process.env.MODEL_QUEUE_BACKEND_ALIAS || process.env.OPENHANDS_DEFAULT_MODEL_ALIAS || alias;
+    const activeQuant = process.env.MODEL_QUEUE_BACKEND_QUANT || quant;
+    if (singleModelQueue && (childAlias !== activeAlias || childQuant !== activeQuant)) {
+      throw new Error("The active backend serves one model. Select the same child model or use a multi-model backend.");
+    }
+    settings.llm.extra_headers = {
+      ...(settings.llm.extra_headers || {}),
+      "X-OpenHands-Subagent-Model": `${childAlias}|${childQuant}`,
+    };
+  }
   const size = normalizeModelContextSelection(alias, context);
   if (size === null) {
     const maximum = Math.max(...modelContextSteps(alias));
@@ -343,11 +377,22 @@ async function launchConversation(req, res, backend) {
   const quant = cookieValue(req, "openhands_quant");
   const context = cookieValue(req, "openhands_context");
   const effort = cookieValue(req, "openhands_effort");
+  const childModel = cookieValue(req, "openhands_child_model");
+  const childQuant = cookieValue(req, "openhands_child_quant");
   if (/^[a-zA-Z0-9._-]+$/.test(model)) payload.tags.localmodel = model;
   if (/^[a-zA-Z0-9._-]+$/.test(quant)) payload.tags.localquant = quant;
   if (/^\d{1,6}$/.test(context)) payload.tags.localcontext = context;
   if (reasoningEfforts.has(effort)) payload.tags.localeffort = effort;
-  capQwenIterations(
+  delete payload.tags.localchildmodel;
+  delete payload.tags.localchildquant;
+  const selectedChildModel = childModel || model;
+  const selectedChildQuant = childModel ? childQuant : quant;
+  if (/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(selectedChildModel)
+      && /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(selectedChildQuant)) {
+    payload.tags.localchildmodel = selectedChildModel;
+    payload.tags.localchildquant = selectedChildQuant;
+  }
+  applyUnlimitedIterations(
     payload,
     payload.tags.localmodel || model || process.env.OPENHANDS_DEFAULT_MODEL_ALIAS || "",
   );

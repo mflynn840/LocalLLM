@@ -5,16 +5,14 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import os
 import re
 import struct
-import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Any
 from xml.etree import ElementTree as ET
 
-from cad_mcp_common import workspace_output_path, workspace_path
+from cad_mcp_common import WorkspaceOutput, workspace_output_path, workspace_path
 
 try:
     from mcp.server.mcpserver import MCPServer
@@ -503,7 +501,7 @@ def _package_3mf(
     title: str,
     description: str,
     overwrite: bool,
-) -> None:
+) -> dict[str, Any]:
     if output.exists() and not overwrite:
         raise ValueError("Output already exists. Set overwrite=true only after confirming it may be replaced.")
     if any(source["path"] == output for source in sources):
@@ -560,23 +558,14 @@ def _package_3mf(
     rels = ET.Element(f"{{{PACKAGE_NS}}}Relationships")
     ET.SubElement(rels, f"{{{PACKAGE_NS}}}Relationship", {
         "Target": "/3D/3dmodel.model", "Id": "rel-1", "Type": MODEL_REL})
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=output.parent, prefix=f".{output.name}.", suffix=".tmp", delete=False) as stream:
-        temporary = Path(stream.name)
-    try:
-        with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+    with WorkspaceOutput(output, suffix=".3mf", overwrite=overwrite) as staged:
+        with zipfile.ZipFile(staged.path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
             archive.writestr("[Content_Types].xml", ET.tostring(content_types, encoding="utf-8", xml_declaration=True))
             archive.writestr("_rels/.rels", ET.tostring(rels, encoding="utf-8", xml_declaration=True))
             archive.writestr("3D/3dmodel.model", model_data)
-        _parse_3mf(temporary)
-        if overwrite:
-            os.replace(temporary, output)
-        else:
-            os.link(temporary, output)
-            temporary.unlink()
-        os.chmod(output, 0o664)
-    finally:
-        temporary.unlink(missing_ok=True)
+        summary = _parse_3mf(staged.path)
+        staged.commit()
+    return summary
 
 
 def _repair_resource_id_collisions(source: Path, output: Path, *, overwrite: bool) -> dict[str, Any]:
@@ -637,24 +626,14 @@ def _repair_resource_id_collisions(source: Path, output: Path, *, overwrite: boo
             if pid is not None and pid in id_map:
                 element.set("pid", str(id_map[pid]))
         repaired_model = ET.tostring(root, encoding="utf-8", xml_declaration=True)
-        output.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=output.parent, prefix=f".{output.name}.", suffix=".tmp", delete=False) as stream:
-            temporary = Path(stream.name)
-        try:
-            with zipfile.ZipFile(temporary, "w") as repaired:
+        with WorkspaceOutput(output, suffix=".3mf", overwrite=overwrite) as staged:
+            with zipfile.ZipFile(staged.path, "w") as repaired:
                 repaired.comment = original.comment
                 for info in infos:
                     data = repaired_model if info.filename == model_part else original.read(info.filename)
                     repaired.writestr(info, data)
-            summary = _parse_3mf(temporary)
-            if overwrite:
-                os.replace(temporary, output)
-            else:
-                os.link(temporary, output)
-                temporary.unlink()
-            os.chmod(output, 0o664)
-        finally:
-            temporary.unlink(missing_ok=True)
+            summary = _parse_3mf(staged.path)
+            staged.commit()
     return {"repaired": True, "source": str(source), "output": str(output),
             "resource_id_map": id_map, "summary": _parse_3mf(output)}
 
@@ -672,8 +651,7 @@ def create_3mf_from_meshes(
         raise ValueError("title and description must be 2048 characters or fewer.")
     parsed_sources = _parse_sources(sources)
     output = workspace_output_path(output_path, suffix=".3mf")
-    _package_3mf(output, parsed_sources, title=title, description=description, overwrite=overwrite)
-    result = _parse_3mf(output)
+    result = _package_3mf(output, parsed_sources, title=title, description=description, overwrite=overwrite)
     return json.dumps({"created": str(output), "source_meshes": len(parsed_sources), **result}, ensure_ascii=False, indent=2)
 
 

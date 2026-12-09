@@ -67,6 +67,10 @@ def test_normalizes_numbered_variants_and_matches_high_similarity():
         "a long command that repeats the same structure with a changed field 10",
         "a long command that repeats the same structure with a changed field 17",
     )
+    assert fuzzy_repetition(
+        "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo sierra",
+        "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo tango",
+    )
     assert not fuzzy_repetition("git status --short", "unity editor playmode start")
 
 

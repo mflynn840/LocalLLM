@@ -41,6 +41,13 @@ func (f *factoryImpl) New(ctx context.Context, src models.Source) (Connector, er
 		return nil, fmt.Errorf("unsupported source adapter %q", src.Adapter)
 	}
 	hc := &http.Client{Timeout: f.opts.Timeout}
+	if len(src.Headers) > 0 {
+		hc.Transport = sourceHeaderTransport{base: http.DefaultTransport, headers: src.Headers}
+		// Do not forward custom credential headers through redirects.
+		hc.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		}
+	}
 	var reuse httpSessionRunner
 	if f.opts.HTTPReuseUpstreamSession && src.Transport == models.TransportHTTP {
 		reuse = f.runnerFor(src, hc)
@@ -52,6 +59,24 @@ func (f *factoryImpl) New(ctx context.Context, src models.Source) (Connector, er
 	default:
 		return nil, fmt.Errorf("unknown source type %q", src.Type)
 	}
+}
+
+type sourceHeaderTransport struct {
+	base    http.RoundTripper
+	headers map[string]string
+}
+
+func (t sourceHeaderTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	cloned := request.Clone(request.Context())
+	cloned.Header = request.Header.Clone()
+	for name, value := range t.headers {
+		cloned.Header.Set(name, value)
+	}
+	base := t.base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	return base.RoundTrip(cloned)
 }
 
 func (f *factoryImpl) runnerFor(src models.Source, hc *http.Client) httpSessionRunner {

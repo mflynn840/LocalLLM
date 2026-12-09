@@ -1,9 +1,8 @@
-"""Background sub-agent tools with explicit task polling.
+"""Bounded background sub-agent fan-out for OpenHands.
 
-OpenHands SDK 1.63.1's built-in ``task`` executor blocks until a child finishes.
-This adapter keeps the SDK's child-conversation construction and adds a
-background worker pool plus a poll tool, so a parent can start independent
-children before collecting their results.
+Children run as pollable background tasks. Their model generations still pass
+through the separately bounded inference queue, so task concurrency does not
+implicitly increase KV-cache or GPU concurrency.
 """
 
 from __future__ import annotations
@@ -14,8 +13,9 @@ import os
 import re
 import threading
 import shlex
+import time
 from contextlib import nullcontext
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from typing import ClassVar
 
 from pydantic import BaseModel, Field
@@ -68,33 +68,41 @@ def _inference_slot_count() -> int:
     )
 
 
+def _task_description_key(description: str) -> str:
+    """Normalize retry labels so a failed tool call cannot silently duplicate work."""
+    value = re.sub(r"\s+(?:retry|again|attempt)(?:\s*#?\s*\d+)?\s*$", "", description, flags=re.I)
+    return re.sub(r"\s+", " ", value.casefold()).strip()
+
+
+MAX_SUPPORTED_SUBAGENTS = 6
 MAX_ACTIVE_SUBAGENTS = min(
-    4,
-    _positive_int_env(
-        "OPENHANDS_SUBAGENT_MAX_ACTIVE",
-        min(4, _inference_slot_count()),
-    ),
+    MAX_SUPPORTED_SUBAGENTS,
+    _positive_int_env("OPENHANDS_SUBAGENT_MAX_ACTIVE", MAX_SUPPORTED_SUBAGENTS),
 )
 MAX_POLL_WAIT_SECONDS = 30
 DEFAULT_SUBAGENT_TIMEOUT_SECONDS = 1200
 MAX_SUBAGENT_TIMEOUT_SECONDS = 3600
 READ_ONLY_SUBAGENTS = frozenset({"repo-scout", "diff-reviewer"})
+SUBAGENT_MODEL_HEADER = "X-OpenHands-Subagent-Model"
 NON_RETRYABLE_DELEGATION_ERROR = re.compile(
     r"\b4\d\d\b|no supported .*context window|unsupported model|invalid model|"
-    r"not configured|configuration error|invalid configuration|missing required",
+    r"not configured|configuration error|invalid configuration|missing required|"
+    r"not found|unknown sub-agent|not registered|invalid setting|must be positive|"
+    r"invalid literal for int|context settings|token count",
     re.IGNORECASE,
 )
 SHELL_META = re.compile(r"[;&|<>`$\\\n\r]")
 READ_ONLY_COMMANDS = frozenset({
-    "cat", "diff", "file", "find", "git", "grep", "head", "ls", "pwd",
+    "cat", "diff", "file", "git", "grep", "head", "ls", "pwd",
     "rg", "sed", "stat", "tail", "wc",
 })
 READ_ONLY_GIT_COMMANDS = frozenset({
-    "branch", "diff", "grep", "log", "ls-files", "rev-parse", "show", "status",
+    "diff", "grep", "log", "ls-files", "rev-parse", "show", "status",
 })
 FORBIDDEN_READ_ONLY_ARGS = frozenset({
-    "--delete", "--exec", "--execdir", "--output", "--output-indicator-new",
-    "--pre", "--pre-glob", "--textconv", "-delete", "-exec", "-execdir",
+    "--delete", "--exec", "--execdir", "--ext-diff", "--output",
+    "--output-indicator-new", "--pre", "--pre-glob", "--textconv",
+    "-delete", "-exec", "-execdir",
     "-i", "-ok", "-okdir",
 })
 
@@ -119,11 +127,17 @@ def _policy_observation(
     delegation_disabled: bool = False,
     reason: str | None = None,
 ) -> DelegationTaskObservation:
-    return DelegationTaskObservation.model_validate({
+    data = {
         **observation.model_dump(),
         "delegation_disabled": delegation_disabled,
         "reason": reason,
-    })
+    }
+    if delegation_disabled and reason:
+        data["content"] = [TextContent(text=(
+            f"{json.dumps({'delegation_disabled': True, 'reason': reason})}\n"
+            f"{observation.text}"
+        ))]
+    return DelegationTaskObservation.model_validate(data)
 QWEN_CONTEXT_WINDOWS = (
     16384, 32768, 49152, 65536, 81920, 98304, 100000, 131072,
     163840, 196608, 200000, 229376, 245760, 250000,
@@ -161,34 +175,110 @@ def qwen_subagent_context(parent_llm, requested_context: int | None = None):
     return child_context, desired_context, ceiling
 
 
+def bounded_condenser_max_tokens(configured_max_tokens, child_max_input_tokens: int) -> int:
+    """Bound a child condenser to its child context, including unset defaults."""
+    child_limit = int(child_max_input_tokens) * 80 // 100
+    if configured_max_tokens is None:
+        return child_limit
+    return min(int(configured_max_tokens), child_limit)
+
+
+def _selected_subagent_model(parent_llm) -> tuple[str, str] | None:
+    headers = getattr(parent_llm, "extra_headers", None) or {}
+    selection = next(
+        (value for key, value in headers.items() if key.lower() == SUBAGENT_MODEL_HEADER.lower()),
+        None,
+    )
+    if not selection:
+        return None
+    try:
+        alias, quant = str(selection).split("|", 1)
+    except ValueError as exc:
+        raise ValueError("The selected child model route is malformed.") from exc
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", alias) or not re.fullmatch(
+        r"[a-zA-Z0-9][a-zA-Z0-9._-]*", quant
+    ):
+        raise ValueError("The selected child model route is invalid.")
+    return alias, quant
+
+
+def _selected_subagent_context(alias: str, requested_context: int | None = None):
+    desired_context = requested_context or _positive_int_env(
+        "OPENHANDS_SUBAGENT_CONTEXT", 49152
+    )
+    server_context = int(os.environ.get("CONTEXT_SIZE", "1000000"))
+    model_limit = int(os.environ.get("OPENHANDS_MODEL_CONTEXT_MAX", str(server_context)))
+    ceiling = min(server_context, model_limit)
+    if alias == "qwen4-35b-a3b-heretic":
+        qwen_limit = int(os.environ.get("OPENHANDS_QWEN4_CONTEXT_MAX", "250000"))
+        ceiling = min(ceiling, qwen_limit)
+    if min(desired_context, server_context, model_limit, ceiling) < 1:
+        raise ValueError("Selected child model context limits must be positive token counts.")
+    child_context = max(
+        (size for size in QWEN_CONTEXT_WINDOWS if size <= min(desired_context, ceiling)),
+        default=None,
+    )
+    return child_context, desired_context, ceiling
+
+
 def qwen_subagent_llm(parent_llm, requested_context: int | None = None):
-    """Return a per-child Qwen route sized for delegated work, if applicable."""
-    selection = qwen_subagent_context(parent_llm, requested_context)
-    if selection is None:
-        child_llm = parent_llm
-    else:
-        child_context, _desired_context, _ceiling = selection
+    """Return a specialist-sized child route, honoring an optional UI selection."""
+    selected_model = _selected_subagent_model(parent_llm)
+    if selected_model is not None:
+        alias, quant = selected_model
+        child_context, _desired_context, ceiling = _selected_subagent_context(
+            alias, requested_context
+        )
         if child_context is None:
             raise ValueError(
-                f"No supported Qwen child context window fits the configured limit of "
-                f"{_ceiling:,} tokens; the minimum supported child window is "
+                f"No supported child context window fits the configured limit of "
+                f"{ceiling:,} tokens; the minimum supported child window is "
                 f"{min(QWEN_CONTEXT_WINDOWS):,} tokens."
             )
-        match = QWEN_SUBAGENT_MODEL.fullmatch(str(parent_llm.model))
-        if match is None or child_context == int(match.group("context")):
+        reserve = _positive_int_env("OPENHANDS_OUTPUT_RESERVE_TOKENS", 4096)
+        budget = resolve_context_budget(child_context, reserve)
+        child_llm = parent_llm.model_copy(update={
+            "model": f"litellm_proxy/openhands-{alias}-q{quant}-ctx{child_context}",
+            "max_input_tokens": budget["input_tokens"],
+            "max_output_tokens": budget["output_reserve_tokens"],
+        })
+        if alias == "qwen4-35b-a3b-heretic":
+            child_llm = child_llm.model_copy(update={
+                "capability_overrides": {
+                    **(child_llm.capability_overrides or {}),
+                    "supports_vision": True,
+                },
+            })
+    else:
+        selection = qwen_subagent_context(parent_llm, requested_context)
+        if selection is None:
             child_llm = parent_llm
         else:
-            reserve = _positive_int_env("OPENHANDS_OUTPUT_RESERVE_TOKENS", 4096)
-            budget = resolve_context_budget(child_context, reserve)
-            child_llm = parent_llm.model_copy(update={
-                "model": f"{match.group('prefix')}{child_context}",
-                "max_input_tokens": budget["input_tokens"],
-                "max_output_tokens": budget["output_reserve_tokens"],
-            })
+            child_context, _desired_context, ceiling = selection
+            if child_context is None:
+                raise ValueError(
+                    f"No supported Qwen child context window fits the configured limit of "
+                    f"{ceiling:,} tokens; the minimum supported child window is "
+                    f"{min(QWEN_CONTEXT_WINDOWS):,} tokens."
+                )
+            match = QWEN_SUBAGENT_MODEL.fullmatch(str(parent_llm.model))
+            if match is None or child_context == int(match.group("context")):
+                child_llm = parent_llm
+            else:
+                reserve = _positive_int_env("OPENHANDS_OUTPUT_RESERVE_TOKENS", 4096)
+                budget = resolve_context_budget(child_context, reserve)
+                child_llm = parent_llm.model_copy(update={
+                    "model": f"{match.group('prefix')}{child_context}",
+                    "max_input_tokens": budget["input_tokens"],
+                    "max_output_tokens": budget["output_reserve_tokens"],
+                })
 
     # The queue treats these requests as background work so interactive parent
     # turns can move ahead of children waiting for a serving slot.
     extra_headers = dict(getattr(child_llm, "extra_headers", None) or {})
+    for key in list(extra_headers):
+        if key.lower() == SUBAGENT_MODEL_HEADER.lower():
+            extra_headers.pop(key)
     extra_headers["X-OpenHands-Priority"] = "background"
     return child_llm.model_copy(update={"extra_headers": extra_headers})
 
@@ -280,7 +370,22 @@ class ReadOnlyTerminalTool(TerminalTool):
         terminal_options.setdefault("env", {})
         terminal_options["env"] = {
             **terminal_options["env"],
+            "NO_COLOR": "1",
+            "FORCE_COLOR": "0",
+            "TERM": "dumb",
+            "COLUMNS": "120",
+            "LINES": "40",
+            "CLICOLOR": "0",
+            "CLICOLOR_FORCE": "0",
+            "LS_COLORS": "",
             "GIT_OPTIONAL_LOCKS": "0",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "diff.external",
+            "GIT_CONFIG_VALUE_0": "",
+            "GIT_PAGER": "cat",
+            "PAGER": "cat",
         }
         terminal = TerminalExecutor(working_dir=working_dir, **terminal_options)
         return [
@@ -354,6 +459,7 @@ class ContextAwareTaskManager(TaskManager):
     def _run_task(self, task: Task, prompt: str) -> Task:
         subagent_type = self.task_subagent(task.id)
         timeout_seconds = self._specialist_timeout(subagent_type)
+        deadline = time.monotonic() + timeout_seconds
         # Only the two explicitly read-only profiles can overlap with a writer.
         # Unknown and write-capable specialists serialize for this workspace.
         workspace_guard = (
@@ -361,34 +467,84 @@ class ContextAwareTaskManager(TaskManager):
             if subagent_type in READ_ONLY_SUBAGENTS
             else self._workspace_write_lock
         )
-        with workspace_guard:
-            timed_out = threading.Event()
+        timed_out = threading.Event()
 
-            def interrupt_on_timeout() -> None:
-                if task.status != TaskStatus.RUNNING or task.conversation is None:
-                    return
-                timed_out.set()
-                with self._task_state_lock:
-                    self._timed_out_tasks.add(task.id)
+        def record_timeout() -> None:
+            timed_out.set()
+            with self._task_state_lock:
+                self._timed_out_tasks.add(task.id)
+
+        def interrupt_on_timeout() -> None:
+            if task.status != TaskStatus.RUNNING:
+                return
+            record_timeout()
+            # The manager may still be constructing the child conversation when
+            # the deadline expires. Keep watching so it is interrupted as soon
+            # as it becomes available instead of allowing an unbounded run.
+            while task.status == TaskStatus.RUNNING and task.conversation is None:
+                time.sleep(0.05)
+            child = task.conversation
+            if child is not None and task.status == TaskStatus.RUNNING:
                 try:
-                    task.conversation.interrupt()
+                    child.interrupt()
                 except Exception:
                     logger.debug("Could not interrupt timed-out sub-agent %s", task.id, exc_info=True)
 
-            timer = threading.Timer(timeout_seconds, interrupt_on_timeout)
-            timer.daemon = True
-            timer.start()
-            try:
-                result = super()._run_task(task, prompt)
-            finally:
-                timer.cancel()
+        timer = threading.Timer(timeout_seconds, interrupt_on_timeout)
+        timer.daemon = True
+        timer.start()
+        acquired_workspace_lock = False
+        try:
+            if workspace_guard is self._workspace_write_lock:
+                acquired_workspace_lock = workspace_guard.acquire(
+                    timeout=max(0.0, deadline - time.monotonic())
+                )
+                if not acquired_workspace_lock:
+                    record_timeout()
+                    task.set_error(
+                        f"TIMED_OUT after {timeout_seconds} seconds waiting for the "
+                        "shared-workspace write lock. No partial response was available."
+                    )
+                    return task
+            if timed_out.is_set():
+                task.set_error(
+                    f"TIMED_OUT after {timeout_seconds} seconds before child execution "
+                    "could begin. No partial response was available."
+                )
+                return task
+            result = super()._run_task(task, prompt)
+        finally:
+            timer.cancel()
+            if acquired_workspace_lock:
+                workspace_guard.release()
 
         if timed_out.is_set():
-            partial = result.error or result.result or "No partial response was available."
+            partial = None
+            if result.conversation is not None:
+                try:
+                    partial = get_agent_final_response(
+                        list(result.conversation.state.events)
+                    ) or None
+                except Exception:
+                    logger.debug("Could not collect partial output for child %s", task.id, exc_info=True)
+            partial = partial or result.result or result.error or "No partial response was available."
             result.set_error(
                 f"TIMED_OUT after {timeout_seconds} seconds. Partial progress:\n{partial}"
             )
         return result
+
+    def close(self) -> None:
+        with self._tasks_lock:
+            active = [
+                task for task in self._tasks.values()
+                if task.status == TaskStatus.RUNNING and task.conversation is not None
+            ]
+        for task in active:
+            try:
+                task.conversation.interrupt()
+            except Exception:
+                logger.debug("Could not interrupt child %s during manager close", task.id, exc_info=True)
+        super().close()
 
     def _get_sub_agent_from_factory(self, factory):
         sub_agent = super()._get_sub_agent_from_factory(factory)
@@ -404,15 +560,13 @@ class ContextAwareTaskManager(TaskManager):
         if factory.definition.name in READ_ONLY_SUBAGENTS:
             updates["tools"] = [
                 tool.model_copy(update={"name": ReadOnlyTerminalTool.name})
-                if tool.name in {TerminalTool.name, "TerminalTool"}
-                else tool
                 for tool in sub_agent.tools
+                if tool.name in {TerminalTool.name, "TerminalTool"}
             ]
-            updates["mcp_config"] = {
-                name: server
-                for name, server in sub_agent.mcp_config.items()
-                if name == "local-repo-context"
-            }
+            # The repository MCP duplicates terminal search tools and caused
+            # read-only scouts to fan out into repeated alternative searches.
+            # Keep these specialists on one bounded terminal surface.
+            updates["mcp_config"] = {}
         condenser = getattr(sub_agent, "condenser", None)
         condenser_llm = getattr(condenser, "llm", None)
         if condenser is not None and condenser_llm is not None and condenser_llm.model == parent_llm.model:
@@ -420,9 +574,9 @@ class ContextAwareTaskManager(TaskManager):
                 "llm": child_llm.model_copy(update={"usage_id": "condenser", "stream": False}),
             }
             if hasattr(condenser, "max_tokens"):
-                condenser_updates["max_tokens"] = min(
-                    int(condenser.max_tokens),
-                    child_llm.max_input_tokens * 80 // 100,
+                condenser_updates["max_tokens"] = bounded_condenser_max_tokens(
+                    condenser.max_tokens,
+                    child_llm.max_input_tokens,
                 )
             updates["condenser"] = condenser.model_copy(update=condenser_updates)
         return sub_agent.model_copy(update=updates)
@@ -433,7 +587,7 @@ class TaskPollAction(Action):
 
     task_ids: list[str] = Field(
         min_length=1,
-        max_length=MAX_ACTIVE_SUBAGENTS,
+        max_length=MAX_SUPPORTED_SUBAGENTS,
         description="IDs returned by task when background sub-agents were started.",
     )
     wait_seconds: int = Field(
@@ -481,6 +635,10 @@ class AsyncTaskExecutor(ToolExecutor):
         self._closed = False
         self._manager_closed = False
         self._subagent_names: dict[str, str] = {}
+        self._task_description_keys: dict[str, str] = {}
+        self._task_stop_events: dict[str, threading.Event] = {}
+        self._task_futures: dict[str, Future] = {}
+        self._stopped_before_start: set[str] = set()
         self._delegation_disabled_reason: str | None = None
 
     def _disabled_observation(self, subagent_type: str) -> DelegationTaskObservation:
@@ -539,14 +697,20 @@ class AsyncTaskExecutor(ToolExecutor):
             definition = get_agent_factory(action.subagent_type).definition
             requested_context = definition.metadata.get("context_tokens")
             requested_context = int(requested_context) if requested_context is not None else None
-            selection = (
-                qwen_subagent_context(parent_llm, requested_context)
+            selected_model = (
+                _selected_subagent_model(parent_llm)
                 if parent_llm is not None
                 else None
             )
+            if selected_model is not None:
+                selection = _selected_subagent_context(selected_model[0], requested_context)
+            elif parent_llm is not None:
+                selection = qwen_subagent_context(parent_llm, requested_context)
+            else:
+                selection = None
             if selection is not None and selection[0] is None:
                 raise ValueError(
-                    f"No supported Qwen child context window fits the configured limit of "
+                    f"No supported child context window fits the configured limit of "
                     f"{selection[2]:,} tokens; the minimum supported child window is "
                     f"{min(QWEN_CONTEXT_WINDOWS):,} tokens. No child was started."
                 )
@@ -554,7 +718,11 @@ class AsyncTaskExecutor(ToolExecutor):
         except (TypeError, ValueError) as exc:
             reason = self._latch_non_retryable_error(exc)
             return DelegationTaskObservation.from_text(
-                text=f"Could not start sub-agent: {exc}",
+                text=(
+                    f"{json.dumps({'delegation_disabled': True, 'reason': reason})}\n"
+                    if reason is not None
+                    else ""
+                ) + f"Could not start sub-agent: {exc}",
                 task_id="unknown",
                 subagent=action.subagent_type,
                 status="error",
@@ -604,17 +772,60 @@ class AsyncTaskExecutor(ToolExecutor):
                         subagent_type=action.subagent_type,
                     )
                 else:
+                    description_key = _task_description_key(action.description)
+                    if description_key:
+                        duplicate = next(
+                            (
+                                task_id
+                                for task_id, existing_key in self._task_description_keys.items()
+                                if existing_key == description_key
+                                and self._subagent_names.get(task_id) == action.subagent_type
+                            ),
+                            None,
+                        )
+                        if duplicate is not None:
+                            existing = self._get_task(duplicate)
+                            existing_status = existing.status.value if existing is not None else "unknown"
+                            return DelegationTaskObservation.from_text(
+                                text=(
+                                    f"An equivalent {action.subagent_type} task was already started as "
+                                    f"{duplicate} and is {existing_status}. Do not start it again; "
+                                    "poll or use that task's existing result. If the task failed, "
+                                    "report the failure instead of repeating the same work."
+                                ),
+                                task_id=duplicate,
+                                subagent=action.subagent_type,
+                                status=existing_status,
+                                is_error=existing_status in {"error", "unknown"},
+                            )
                     task = self._manager._create_task(
                         subagent_type=action.subagent_type,
                         description=action.description,
                     )
+                    if description_key:
+                        self._task_description_keys[task.id] = description_key
                 self._subagent_names[task.id] = action.subagent_type
-                self._pool.submit(self._run_task, task, action.prompt)
+                stop_event = threading.Event()
+                self._task_stop_events[task.id] = stop_event
+                self._task_futures[task.id] = self._pool.submit(
+                    self._run_task, task, action.prompt, stop_event,
+                )
             except Exception as exc:
                 logger.warning("Could not start sub-agent task: %s", exc, exc_info=True)
                 reason = self._latch_non_retryable_error(exc)
                 if reason is not None:
-                    return self._disabled_observation(action.subagent_type)
+                    return DelegationTaskObservation.from_text(
+                        text=(
+                            f"{json.dumps({'delegation_disabled': True, 'reason': reason})}\n"
+                            f"Could not start sub-agent: {exc}"
+                        ),
+                        task_id=action.resume or "unknown",
+                        subagent=action.subagent_type,
+                        status="error",
+                        is_error=True,
+                        delegation_disabled=True,
+                        reason=reason,
+                    )
                 return DelegationTaskObservation.from_text(
                     text=f"Could not start sub-agent: {exc}",
                     task_id=action.resume or "unknown",
@@ -688,6 +899,7 @@ class AsyncTaskExecutor(ToolExecutor):
         )
 
     def stop(self, action: TaskStopAction) -> TaskObservation:
+        finish_before_start = False
         with self._condition:
             task = self._get_task(action.task_id)
             if task is None:
@@ -699,15 +911,41 @@ class AsyncTaskExecutor(ToolExecutor):
                     is_error=True,
                 )
             subagent = self._subagent_names.get(action.task_id, "sub-agent")
+            if action.task_id in self._stopped_before_start:
+                return TaskObservation.from_text(
+                    text="Stopped before child execution started.",
+                    task_id=task.id,
+                    subagent=subagent,
+                    status="stopped",
+                )
             if task.status != TaskStatus.RUNNING:
+                timed_out = (
+                    isinstance(self._manager, ContextAwareTaskManager)
+                    and self._manager.task_timed_out(action.task_id)
+                )
                 return TaskObservation.from_text(
                     text=task.result or task.error or "The task has already stopped.",
                     task_id=task.id,
                     subagent=subagent,
-                    status=task.status.value,
+                    status="timed_out" if timed_out else task.status.value,
                     is_error=task.status == TaskStatus.ERROR,
                 )
+            stop_event = self._task_stop_events.get(task.id)
+            if stop_event is not None:
+                stop_event.set()
+            future = self._task_futures.get(task.id)
+            finish_before_start = future is not None and future.cancel()
             child = task.conversation
+            self._condition.notify_all()
+
+        if finish_before_start:
+            self._finish_stopped_before_start(task)
+            return TaskObservation.from_text(
+                text="Stopped before child execution started.",
+                task_id=task.id,
+                subagent=subagent,
+                status="stopped",
+            )
 
         if child is not None:
             try:
@@ -722,11 +960,36 @@ class AsyncTaskExecutor(ToolExecutor):
                     is_error=True,
                 )
         return TaskObservation.from_text(
-            text="Stop requested. Poll this task again to confirm its final status.",
+            text=(
+                "Stop requested before the child conversation was ready; it will not start. "
+                "Poll this task again to confirm its final status."
+                if child is None
+                else "Stop requested. Poll this task again to confirm its final status."
+            ),
             task_id=task.id,
             subagent=subagent,
             status="running",
         )
+
+    def _finish_stopped_before_start(self, task: Task) -> None:
+        """Mark a canceled queued child terminal and release its conversation."""
+        with self._condition:
+            if task.status == TaskStatus.RUNNING:
+                task.set_error("Stopped before child execution started.")
+            self._stopped_before_start.add(task.id)
+            self._task_stop_events.pop(task.id, None)
+            self._task_futures.pop(task.id, None)
+            self._condition.notify_all()
+
+        try:
+            self._manager._evict_task(task)
+        except Exception:
+            logger.debug("Could not release stopped child %s", task.id, exc_info=True)
+
+        with self._condition:
+            should_close_manager = self._closed and not self._active_tasks()
+        if should_close_manager:
+            self._close_manager_once()
 
     def _active_tasks(self) -> list[Task]:
         with self._manager._tasks_lock:
@@ -740,6 +1003,8 @@ class AsyncTaskExecutor(ToolExecutor):
             return self._manager._tasks.get(task_id)
 
     def _task_status(self, task_id: str) -> str:
+        if task_id in self._stopped_before_start:
+            return "stopped"
         task = self._get_task(task_id)
         return task.status.value if task is not None else "unknown"
 
@@ -751,6 +1016,14 @@ class AsyncTaskExecutor(ToolExecutor):
                 subagent="unknown",
                 status="unknown",
                 error="No task with this ID exists in the current conversation.",
+            )
+
+        if task_id in self._stopped_before_start:
+            return TaskPollEntry(
+                task_id=task_id,
+                subagent=self._subagent_names.get(task_id, "sub-agent"),
+                status="stopped",
+                result="Stopped before child execution started.",
             )
 
         timed_out = (
@@ -776,7 +1049,34 @@ class AsyncTaskExecutor(ToolExecutor):
             error=task.error,
         )
 
-    def _run_task(self, task: Task, prompt: str) -> None:
+    def _run_task(
+        self,
+        task: Task,
+        prompt: str,
+        stop_event: threading.Event,
+    ) -> None:
+        with self._condition:
+            while (
+                task.conversation is None
+                and task.status == TaskStatus.RUNNING
+                and not stop_event.is_set()
+                and not self._closed
+            ):
+                # TaskManager currently attaches the child before submission.
+                # Keep this guard safe if a future manager constructs it later.
+                self._condition.wait(timeout=0.05)
+            child = task.conversation
+            stopped_before_start = stop_event.is_set() or self._closed
+
+        if stopped_before_start:
+            if child is not None:
+                try:
+                    child.interrupt()
+                except Exception:
+                    logger.debug("Could not interrupt stopped child %s", task.id, exc_info=True)
+            self._finish_stopped_before_start(task)
+            return
+
         try:
             self._manager._run_task(task=task, prompt=prompt)
             if task.error:
@@ -787,6 +1087,8 @@ class AsyncTaskExecutor(ToolExecutor):
             self._latch_non_retryable_error(exc)
         finally:
             with self._condition:
+                self._task_stop_events.pop(task.id, None)
+                self._task_futures.pop(task.id, None)
                 self._condition.notify_all()
                 should_close_manager = self._closed and not self._active_tasks()
             if should_close_manager:
@@ -795,18 +1097,14 @@ class AsyncTaskExecutor(ToolExecutor):
     def interrupt(self) -> None:
         """Signal running children when their parent conversation is interrupted."""
         for task in self._active_tasks():
-            child = task.conversation
-            if child is not None:
-                try:
-                    child.interrupt()
-                except Exception:
-                    logger.debug("Could not interrupt sub-agent %s", task.id, exc_info=True)
+            self.stop(TaskStopAction(task_id=task.id))
 
     def close(self) -> None:
         with self._condition:
             if self._closed:
                 return
             self._closed = True
+            self._condition.notify_all()
         self.interrupt()
         self._pool.shutdown(wait=False, cancel_futures=True)
         if not self._active_tasks():
@@ -821,7 +1119,7 @@ class AsyncTaskExecutor(ToolExecutor):
 
 
 class AsyncTaskTool(TaskTool):
-    """``task`` now starts work and returns immediately with a pollable ID."""
+    """Background-mode ``task`` starts work and returns a pollable ID."""
 
     name = TaskTool.name
 
@@ -852,6 +1150,25 @@ class PolicyTaskExecutor(ToolExecutor):
         self._executor = TaskExecutor(manager)
         self._state_lock = threading.RLock()
         self._delegation_disabled_reason: str | None = None
+        self._child_slots = threading.BoundedSemaphore(MAX_ACTIVE_SUBAGENTS)
+
+    @staticmethod
+    def _disabled_observation(
+        action: TaskAction,
+        reason: str,
+    ) -> DelegationTaskObservation:
+        return DelegationTaskObservation.from_text(
+            text=(
+                f"{json.dumps({'delegation_disabled': True, 'reason': reason})} "
+                "No further child tasks will be started in this conversation."
+            ),
+            task_id="unknown",
+            subagent=action.subagent_type,
+            status="error",
+            is_error=True,
+            delegation_disabled=True,
+            reason=reason,
+        )
 
     def __call__(
         self,
@@ -861,23 +1178,43 @@ class PolicyTaskExecutor(ToolExecutor):
         with self._state_lock:
             reason = self._delegation_disabled_reason
         if reason is not None:
-            return DelegationTaskObservation.from_text(
-                text=(
-                    f"{json.dumps({'delegation_disabled': True, 'reason': reason})} "
-                    "No further child tasks will be started in this conversation."
-                ),
-                task_id="unknown",
-                subagent=action.subagent_type,
-                status="error",
-                is_error=True,
-                delegation_disabled=True,
-                reason=reason,
-            )
-        if conversation is not None:
-            self._manager.attach_parent(conversation)
+            return self._disabled_observation(action, reason)
 
-        observation = self._executor(action, conversation)
-        reason = _non_retryable_delegation_reason(observation.text) if observation.is_error else None
+        with self._child_slots:
+            # A prior task in this batch may have failed while this call waited
+            # for a child slot. Recheck the breaker before creating its child.
+            with self._state_lock:
+                reason = self._delegation_disabled_reason
+            if reason is not None:
+                return self._disabled_observation(action, reason)
+            caught_error = None
+            try:
+                if conversation is not None:
+                    self._manager.attach_parent(conversation)
+                observation = self._executor(action, conversation)
+            except Exception as exc:
+                caught_error = exc
+                observation = DelegationTaskObservation.from_text(
+                    text=f"Could not run sub-agent task: {exc}",
+                    task_id="unknown",
+                    subagent=action.subagent_type,
+                    status="error",
+                    is_error=True,
+                )
+        failure_text = "\n".join(
+            str(value)
+            for value in (observation.text, getattr(observation, "error", None))
+            if value
+        )
+        if "TIMED_OUT after " in failure_text:
+            observation = observation.model_copy(update={"status": "timed_out"})
+        reason = (
+            _non_retryable_delegation_reason(caught_error)
+            if caught_error is not None
+            else None
+        )
+        if reason is None and observation.is_error:
+            reason = _non_retryable_delegation_reason(failure_text)
         if reason is not None:
             with self._state_lock:
                 if self._delegation_disabled_reason is None:
@@ -969,7 +1306,7 @@ class TaskStopTool(ToolDefinition[TaskStopAction, TaskObservation]):
 
 
 class AsyncTaskToolSet(TaskToolSet):
-    """Resolve fan-out to blocking SDK tasks or the legacy background tools."""
+    """Resolve fan-out to background tasks with bounded polling."""
 
     name = TaskToolSet.name
 
@@ -998,11 +1335,11 @@ class AsyncTaskToolSet(TaskToolSet):
         else:
             agent_types = get_factory_info()
 
-        tool_concurrency = max(
-            1,
-            int(getattr(conv_state.agent, "tool_concurrency_limit", 1) or 1),
+        tool_concurrency = min(
+            MAX_ACTIVE_SUBAGENTS,
+            max(1, int(getattr(conv_state.agent, "tool_concurrency_limit", 1) or 1)),
         )
-        if os.environ.get("OPENHANDS_ASYNC_SUBAGENTS", "false").lower() not in {
+        if os.environ.get("OPENHANDS_ASYNC_SUBAGENTS", "true").lower() not in {
             "1", "true", "yes", "on",
         }:
             executor = PolicyTaskExecutor(manager)
@@ -1010,8 +1347,9 @@ class AsyncTaskToolSet(TaskToolSet):
                 "Run a sub-agent task and return its completed result. For independent "
                 "work, issue multiple task calls in the same assistant turn; the SDK "
                 f"runs up to {tool_concurrency} calls at once and returns the results "
-                "together in the next turn. Do not poll. Each child has a specialist-specific "
-                "iteration, context, timeout, and workspace policy. A non-retryable "
+                "together in the next turn. Do not poll. Each child uses the child model "
+                "selected in OpenHands plus its specialist-specific iteration, context, "
+                "timeout, and workspace policies. A non-retryable "
                 "4xx or configuration failure disables further delegation in this "
                 "conversation.\n\nAvailable sub-agents:\n"
                 f"{agent_types}"
@@ -1024,15 +1362,20 @@ class AsyncTaskToolSet(TaskToolSet):
             "Start independent tasks before waiting. There can be at most "
             f"{MAX_ACTIVE_SUBAGENTS} active children per conversation. Use task_stop if a "
             "child is no longer needed, then wait once with task_poll and all task IDs. "
-            "Children use specialist-specific context and time limits; polling returns "
+            "Do not start the same described task twice; after a task ID is returned, poll that ID. "
+            "If a task call is malformed or a child fails, inspect the error and report it instead "
+            "of retrying the same task. "
+            "Children use the OpenHands-selected child model and specialist-specific "
+            "context and time limits; polling returns "
             "partial progress and marks timed-out tasks. A non-retryable 4xx or configuration "
             "failure disables further delegation in this conversation.\n\nAvailable sub-agents:\n"
             f"{agent_types}"
         )
         poll_description = (
             "Poll one or more background sub-agent task IDs. Optionally wait up to "
-            "30 seconds for any requested task to change state. Returns each task's "
-            "status and completed result; repeat until each task is completed or errored."
+            "30 seconds for a requested task to change state. Returns status and partial "
+            "progress for every ID. A timed_out result is terminal; use its partial "
+            "progress and move on, or call task_stop for a task still running."
         )
         stop_description = (
             "Request interruption of an active background sub-agent by task ID. "

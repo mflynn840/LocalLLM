@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import json
 import re
-from difflib import SequenceMatcher
+from collections import Counter
 from typing import Any
 
 
 ANSI_ESCAPE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))")
 COMMAND_SENTINEL = re.compile(r"__OH_COMMAND_FINISHED_[A-Za-z0-9_-]+__?")
+NUMBER = re.compile(r"\d+")
 WHITESPACE = re.compile(r"\s+")
+TOKEN = re.compile(r"[\w]+|[^\w\s]", re.UNICODE)
 TASK_POLL_TOOL_NAMES = frozenset({"task_poll"})
 FUZZY_SIMILARITY_THRESHOLD = 0.90
+FUZZY_ORDER_SIMILARITY_THRESHOLD = 0.80
 MAX_COMPARISON_CHARS = 50_000
 
 
@@ -36,6 +39,7 @@ def _plain(value: Any) -> Any:
     if isinstance(value, str):
         text = ANSI_ESCAPE.sub("", value)
         text = COMMAND_SENTINEL.sub("<command-finished>", text)
+        text = NUMBER.sub("<number>", text)
         text = WHITESPACE.sub(" ", text).strip()
         return text[:MAX_COMPARISON_CHARS]
     if isinstance(value, bool) or value is None:
@@ -50,14 +54,32 @@ def _canonical(value: Any) -> str:
 
 
 def fuzzy_repetition(left: Any, right: Any, threshold: float = FUZZY_SIMILARITY_THRESHOLD) -> bool:
-    """Match exact, number-shifted, or highly similar tool content."""
+    """Match exact, number-shifted, or highly similar, similarly ordered content."""
     left_text = _canonical(left)
     right_text = _canonical(right)
     if left_text == right_text:
         return True
     if not left_text or not right_text:
         return False
-    return SequenceMatcher(None, left_text, right_text, autojunk=False).ratio() >= threshold
+    left_sequence = TOKEN.findall(left_text.casefold())
+    right_sequence = TOKEN.findall(right_text.casefold())
+    left_tokens = Counter(left_sequence)
+    right_tokens = Counter(right_sequence)
+    shared = sum((left_tokens & right_tokens).values())
+    total = sum(left_tokens.values()) + sum(right_tokens.values())
+    if total == 0 or (2 * shared / total) < threshold:
+        return False
+
+    # A bag-of-words score can confuse reordered commands with the same words.
+    # Adjacent-token shingles retain ordering while staying linear-time on long,
+    # repetitive terminal output where edit-distance comparison is expensive.
+    left_bigrams = Counter(zip(left_sequence, left_sequence[1:]))
+    right_bigrams = Counter(zip(right_sequence, right_sequence[1:]))
+    ordered_total = sum(left_bigrams.values()) + sum(right_bigrams.values())
+    if ordered_total == 0:
+        return False
+    ordered_shared = sum((left_bigrams & right_bigrams).values())
+    return (2 * ordered_shared / ordered_total) >= FUZZY_ORDER_SIMILARITY_THRESHOLD
 
 
 def _event_source(event: Any) -> Any:

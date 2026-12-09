@@ -35,4 +35,7 @@ type Source struct {
 	Fallback string `json:"fallback,omitempty"`
 	// Env is extra environment variables passed to stdio command processes.
 	Env map[string]string `json:"env,omitempty"`
+	// Headers are source-specific HTTP headers resolved from the process environment.
+	// Values must never be logged; they may contain credentials.
+	Headers map[string]string `json:"-"`
 }

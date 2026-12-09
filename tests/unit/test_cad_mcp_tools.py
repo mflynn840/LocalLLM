@@ -207,5 +207,72 @@ bpy.ops.wm.save_as_mainfile(filepath={str(blend)!r})'''
         finally:
             outside.unlink(missing_ok=True)
 
+    def test_workspace_output_creates_missing_parents_without_following_symlinks(self):
+        output = common.workspace_output_path("generated/previews/scene.png", suffix=".png")
+        self.assertEqual(output, self.root / "generated" / "previews" / "scene.png")
+        self.assertTrue(output.parent.is_dir())
+
+        with tempfile.TemporaryDirectory() as outside_dir:
+            outside = Path(outside_dir)
+            link = self.root / "linked"
+            link.symlink_to(outside, target_is_directory=True)
+            with self.assertRaisesRegex(ValueError, "symlink|unsafe"):
+                common.workspace_output_path(str(link / "escaped.png"), suffix=".png")
+            self.assertFalse((outside / "escaped.png").exists())
+
+    def test_workspace_output_rejects_parent_swapped_to_symlink_during_creation(self):
+        original_parent = self.root / "parent"
+        original_parent.mkdir()
+        saved_parent = self.root / "saved-parent"
+        with tempfile.TemporaryDirectory() as outside_dir:
+            outside = Path(outside_dir)
+            real_mkdir = common.os.mkdir
+            swapped = False
+
+            def swap_then_mkdir(name, mode=0o777, *, dir_fd=None):
+                nonlocal swapped
+                if name == "nested" and not swapped:
+                    os.rename(original_parent, saved_parent)
+                    original_parent.symlink_to(outside, target_is_directory=True)
+                    swapped = True
+                return real_mkdir(name, mode, dir_fd=dir_fd)
+
+            with patch.object(common.os, "mkdir", side_effect=swap_then_mkdir):
+                with self.assertRaisesRegex(ValueError, "symlink|unsafe"):
+                    common.workspace_output_path(
+                        str(original_parent / "nested" / "escaped.png"), suffix=".png"
+                    )
+
+            self.assertTrue(swapped)
+            self.assertTrue((saved_parent / "nested").is_dir())
+            self.assertFalse((outside / "nested").exists())
+
+    def test_secure_workspace_output_commits_through_pinned_parent_after_path_swap(self):
+        parent = self.root / "pinned"
+        parent.mkdir()
+        saved_parent = self.root / "saved-pinned"
+        with tempfile.TemporaryDirectory() as outside_dir:
+            outside = Path(outside_dir)
+            staged = common.WorkspaceOutput(parent / "render.png", suffix=".png")
+            try:
+                parent.rename(saved_parent)
+                parent.symlink_to(outside, target_is_directory=True)
+                staged.path.write_bytes(b"safe staged image")
+                staged.commit()
+            finally:
+                staged.close()
+
+            self.assertEqual((saved_parent / "render.png").read_bytes(), b"safe staged image")
+            self.assertFalse((outside / "render.png").exists())
+
+    def test_secure_workspace_output_no_overwrite_is_atomic(self):
+        output = self.root / "existing.3mf"
+        with common.WorkspaceOutput(output, suffix=".3mf", overwrite=False) as staged:
+            staged.path.write_bytes(b"replacement")
+            output.write_bytes(b"keep this file")
+            with self.assertRaises(FileExistsError):
+                staged.commit()
+        self.assertEqual(output.read_bytes(), b"keep this file")
+
 if __name__ == "__main__":
     unittest.main()

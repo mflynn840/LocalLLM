@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any
 
 
@@ -16,8 +17,10 @@ def compact(
     messages: list[dict[str, Any]],
     limit: int,
     tools: list[dict[str, Any]] | None = None,
+    counter: Callable[[list[dict[str, Any]], list[dict[str, Any]] | None], int] | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
-    before = estimate(messages, tools)
+    measure = counter or estimate
+    before = measure(messages, tools)
     if before <= limit:
         return messages, 0
     retained = list(messages[:2])
@@ -26,9 +29,13 @@ def compact(
         if message.get("role") == "assistant" or not groups:
             groups.append([])
         groups[-1].append(message)
-    while len(groups) > 1 and estimate(retained + [m for group in groups for m in group], tools) > limit:
+    while (
+        len(groups) > 1
+        and measure(retained + [m for group in groups for m in group], tools) > limit
+    ):
         groups.pop(0)
     result = retained + [m for group in groups for m in group]
-    if estimate(result, tools) > limit:
+    final_size = measure(result, tools)
+    if final_size > limit:
         raise ValueError("context exceeds configured limit even after compaction")
-    return result, before - estimate(result, tools)
+    return result, before - final_size

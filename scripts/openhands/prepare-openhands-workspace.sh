@@ -34,6 +34,8 @@ case "$workspace/" in
         ;;
 esac
 
+host_uid="$(id -u)"
+host_gid="$(id -g)"
 python3 - "$ENV_FILE" "$host_home" "$workspace" <<'PY'
 import os
 import sys
@@ -43,6 +45,7 @@ env_file = Path(sys.argv[1])
 values = {
     "OPENHANDS_HOST_HOME": sys.argv[2],
     "OPENHANDS_WORKSPACE_PATH": sys.argv[3],
+    "OPENHANDS_UID": str(os.getuid()),
 }
 lines = env_file.read_text(encoding="utf-8").splitlines()
 for key, value in values.items():
@@ -56,8 +59,11 @@ env_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
 os.chmod(env_file, 0o600)
 PY
 
-host_uid="$(id -u)"
-host_gid="$(id -g)"
+OPENHANDS_UID="$host_uid"
+if [[ "${OPENHANDS_UID:-$host_uid}" != "$host_uid" ]]; then
+    echo "OPENHANDS_UID must match this user's UID ($host_uid) so host and container file ownership agree." >&2
+    exit 1
+fi
 if [[ "${OPENHANDS_WORKSPACE_GID:-$host_gid}" != "$host_gid" ]]; then
     echo "OPENHANDS_WORKSPACE_GID must match this user's primary group ID ($host_gid)." >&2
     exit 1

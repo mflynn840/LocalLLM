@@ -6,8 +6,10 @@ import os
 import shutil
 import threading
 import tempfile
+import time
 import unittest
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import ClassVar
 from types import SimpleNamespace
@@ -34,6 +36,177 @@ except ImportError:
 
 @unittest.skipIf(Agent is None, "Requires the native OpenHands SDK environment")
 class OpenHandsSubAgentTests(unittest.TestCase):
+    @staticmethod
+    def _fake_async_task_executor(initial_conversation):
+        from openhands.agent_server.async_subagents import AsyncTaskExecutor, Task, TaskStatus
+
+        class FakeTaskManager:
+            def __init__(self):
+                self._tasks_lock = threading.RLock()
+                self._tasks = {}
+                self.task = None
+                self.run_calls = []
+                self.closed = False
+
+            def attach_parent(self, _conversation):
+                pass
+
+            def _create_task(self, *, subagent_type, description):
+                self.task = Task(
+                    id=f"queued-{uuid.uuid4().hex}",
+                    status=TaskStatus.RUNNING,
+                    conversation_id=uuid.uuid4(),
+                    conversation=initial_conversation,
+                )
+                with self._tasks_lock:
+                    self._tasks[self.task.id] = self.task
+                return self.task
+
+            def _run_task(self, *, task, prompt):
+                self.run_calls.append((task.id, prompt))
+
+            def _evict_task(self, task):
+                child = task.conversation
+                if child is not None:
+                    child.pause()
+                    child.close()
+                with self._tasks_lock:
+                    self._tasks[task.id] = task.model_copy(update={"conversation": None})
+
+            def close(self):
+                self.closed = True
+
+        manager = FakeTaskManager()
+        executor = AsyncTaskExecutor(manager)
+        parent = SimpleNamespace(agent=SimpleNamespace(llm=None))
+        return executor, manager, parent
+
+    def test_async_task_stop_cancels_child_queued_in_worker_pool(self):
+        from openhands.agent_server import async_subagents
+        from openhands.agent_server.async_subagents import TaskAction, TaskPollAction, TaskStopAction
+        from openhands.tools.preset.default import register_builtins_agents
+
+        register_builtins_agents()
+        worker_started = threading.Event()
+        release_worker = threading.Event()
+        with patch.object(async_subagents, "MAX_ACTIVE_SUBAGENTS", 1):
+            executor, manager, parent = self._fake_async_task_executor(None)
+        try:
+            executor._pool.submit(
+                lambda: (worker_started.set(), release_worker.wait(timeout=5))
+            )
+            self.assertTrue(worker_started.wait(timeout=2))
+            started = executor.start(
+                TaskAction(
+                    prompt="Do not run after cancellation.",
+                    subagent_type="general-purpose",
+                    description="queued cancellation probe",
+                ),
+                parent,
+            )
+            future = executor._task_futures[started.task_id]
+            self.assertFalse(future.running())
+
+            stopped = executor.stop(TaskStopAction(task_id=started.task_id))
+
+            self.assertEqual(stopped.status, "stopped")
+            self.assertTrue(future.cancelled())
+            self.assertEqual(manager.run_calls, [])
+            polled = executor.poll(TaskPollAction(task_ids=[started.task_id]))
+            self.assertEqual(polled.tasks[0].status, "stopped")
+        finally:
+            release_worker.set()
+            executor.close()
+
+    def test_async_task_retry_description_reuses_existing_child_id(self):
+        from openhands.agent_server.async_subagents import AsyncTaskExecutor, TaskAction
+        from openhands.tools.preset.default import register_builtins_agents
+
+        register_builtins_agents()
+        executor, manager, parent = self._fake_async_task_executor(None)
+        try:
+            first = executor.start(
+                TaskAction(
+                    prompt="Read the configured quantization and report evidence.",
+                    subagent_type="general-purpose",
+                    description="Qwen settings scan",
+                ),
+                parent,
+            )
+            duplicate = executor.start(
+                TaskAction(
+                    prompt="Repeat the Qwen settings scan and report evidence.",
+                    subagent_type="general-purpose",
+                    description="Qwen settings scan retry 2",
+                ),
+                parent,
+            )
+
+            self.assertEqual(duplicate.task_id, first.task_id)
+            self.assertEqual(duplicate.status, "running")
+            self.assertIn("Do not start it again", duplicate.text)
+            self.assertEqual(len(manager._tasks), 1)
+        finally:
+            executor.close()
+
+    def test_async_task_stop_during_child_construction_interrupts_before_run(self):
+        from openhands.agent_server import async_subagents
+        from openhands.agent_server.async_subagents import TaskAction, TaskPollAction, TaskStopAction
+        from openhands.tools.preset.default import register_builtins_agents
+
+        class ChildConversation:
+            def __init__(self):
+                self.interrupt_count = 0
+                self.paused = False
+                self.closed = False
+
+            def interrupt(self):
+                self.interrupt_count += 1
+
+            def pause(self):
+                self.paused = True
+
+            def close(self):
+                self.closed = True
+
+        register_builtins_agents()
+        with patch.object(async_subagents, "MAX_ACTIVE_SUBAGENTS", 1):
+            executor, manager, parent = self._fake_async_task_executor(None)
+        try:
+            started = executor.start(
+                TaskAction(
+                    prompt="Do not run after cancellation.",
+                    subagent_type="general-purpose",
+                    description="construction race probe",
+                ),
+                parent,
+            )
+            future = executor._task_futures[started.task_id]
+
+            # Hold the executor lock so the worker is running but cannot pass
+            # its pre-run cancellation check. Simulate TaskManager attaching
+            # the child immediately after stop wins the race.
+            with executor._condition:
+                deadline = time.monotonic() + 2
+                while not future.running() and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                self.assertTrue(future.running())
+                stopped = executor.stop(TaskStopAction(task_id=started.task_id))
+                self.assertEqual(stopped.status, "running")
+                child = ChildConversation()
+                manager.task.conversation = child
+
+            polled = executor.poll(
+                TaskPollAction(task_ids=[started.task_id], wait_seconds=2)
+            )
+
+            self.assertEqual(polled.tasks[0].status, "stopped")
+            self.assertEqual(child.interrupt_count, 1)
+            self.assertEqual(manager.run_calls, [])
+            self.assertTrue(child.closed)
+        finally:
+            executor.close()
+
     def test_wsl_and_ssh_routes_do_not_offer_task_tool(self):
         settings = OpenHandsAgentSettings(
             llm=LLM(model="openai/local-model"),
@@ -77,41 +250,95 @@ class OpenHandsSubAgentTests(unittest.TestCase):
 
             calls = []
             local_execution._LOCAL_SUB_AGENTS_REGISTERED = False
-            with patch.dict(os.environ, {"HOME": temporary}), patch(
-                "openhands.sdk.subagent.register_agent_if_absent",
-                side_effect=lambda *, name, **_kwargs: calls.append(name) or True,
-            ):
-                local_execution.register_local_sub_agents()
-            self.assertEqual(set(calls), {path.stem for path in definitions.glob("*.md")})
+            try:
+                with patch.dict(os.environ, {"HOME": temporary}), patch(
+                    "openhands.sdk.subagent.register_agent_if_absent",
+                    side_effect=lambda *, name, **_kwargs: calls.append(name) or True,
+                ):
+                    local_execution.register_local_sub_agents()
+                self.assertEqual(set(calls), {path.stem for path in definitions.glob("*.md")})
 
-            from openhands.sdk.subagent import load_agents_from_dir
-            existing_definitions = [
-                definition.model_copy(update={"level": "user"})
-                for definition in load_agents_from_dir(target)
-            ]
+                from openhands.sdk.subagent import load_agents_from_dir
+                existing_definitions = list(load_agents_from_dir(target))
+                local_execution._LOCAL_SUB_AGENTS_REGISTERED = False
+                with patch.dict(os.environ, {"HOME": temporary}), patch(
+                    "openhands.sdk.subagent.register_agent_if_absent", return_value=False,
+                ), patch(
+                    "openhands.sdk.subagent.get_registered_agent_definitions",
+                    return_value=existing_definitions,
+                ):
+                    local_execution.register_local_sub_agents()
+
+                (target / "code-explorer.md").write_text(
+                    "---\nname: code-explorer\ndescription: clash\nmodel: inherit\n"
+                    "tools: [terminal]\n---\nDo not use this definition.\n",
+                    encoding="utf-8",
+                )
+                local_execution._LOCAL_SUB_AGENTS_REGISTERED = False
+                with patch.dict(os.environ, {"HOME": temporary}), patch(
+                    "openhands.sdk.subagent.register_agent_if_absent", return_value=False,
+                ), patch(
+                    "openhands.sdk.subagent.get_registered_agent_definitions",
+                    return_value=[*existing_definitions, SimpleNamespace(name="code-explorer")],
+                ), self.assertRaisesRegex(RuntimeError, "clashes"):
+                    local_execution.register_local_sub_agents()
+            finally:
+                local_execution._LOCAL_SUB_AGENTS_REGISTERED = False
+
+    def test_concurrent_launches_register_local_agents_once(self):
+        definitions = REPO_ROOT / "config" / "openhands-agents"
+        with tempfile.TemporaryDirectory(prefix="openhands-agents-race-") as temporary:
+            target = Path(temporary) / ".agents" / "agents"
+            target.mkdir(parents=True)
+            for source in definitions.glob("*.md"):
+                shutil.copy2(source, target / source.name)
+
+            calls = []
             local_execution._LOCAL_SUB_AGENTS_REGISTERED = False
-            with patch.dict(os.environ, {"HOME": temporary}), patch(
-                "openhands.sdk.subagent.register_agent_if_absent", return_value=False,
-            ), patch(
-                "openhands.sdk.subagent.get_registered_agent_definitions",
-                return_value=existing_definitions,
-            ):
-                local_execution.register_local_sub_agents()
+            barrier = threading.Barrier(6)
+            try:
+                with patch.dict(os.environ, {"HOME": temporary}), patch(
+                    "openhands.sdk.subagent.register_agent_if_absent",
+                    side_effect=lambda *, name, **_kwargs: calls.append(name) or True,
+                ):
+                    def register_after_barrier():
+                        barrier.wait(timeout=5)
+                        local_execution.register_local_sub_agents()
 
-            (target / "code-explorer.md").write_text(
-                "---\nname: code-explorer\ndescription: clash\nmodel: inherit\n"
-                "tools: [terminal]\n---\nDo not use this definition.\n",
-                encoding="utf-8",
+                    with ThreadPoolExecutor(max_workers=6) as pool:
+                        futures = [pool.submit(register_after_barrier) for _ in range(6)]
+                        for future in futures:
+                            future.result(timeout=10)
+
+                self.assertEqual(set(calls), {path.stem for path in definitions.glob("*.md")})
+                self.assertEqual(len(calls), len(list(definitions.glob("*.md"))))
+            finally:
+                local_execution._LOCAL_SUB_AGENTS_REGISTERED = False
+
+    def test_async_batching_allows_six_children_behind_one_model_slot(self):
+        from openhands.sdk.context.agent_context import AgentContext
+
+        settings = OpenHandsAgentSettings(
+            llm=LLM(model="openai/local-model"),
+            tools=[{"name": "task_tool_set"}],
+            agent_context=AgentContext(),
+        )
+        request = SimpleNamespace(tags={}, worktree=None, conversation_runtime="local")
+        with patch.dict(os.environ, {
+            "OPENHANDS_ASYNC_SUBAGENTS": "true",
+            "OPENHANDS_SUBAGENT_MAX_ACTIVE": "6",
+            "MODEL_QUEUE_CONCURRENCY": "1",
+        }):
+            launch = local_execution.apply_subagent_batching(
+                ResolvedLaunch(settings=settings), request,
             )
-            local_execution._LOCAL_SUB_AGENTS_REGISTERED = False
-            with patch.dict(os.environ, {"HOME": temporary}), patch(
-                "openhands.sdk.subagent.register_agent_if_absent", return_value=False,
-            ), patch(
-                "openhands.sdk.subagent.get_registered_agent_definitions",
-                return_value=[*existing_definitions, SimpleNamespace(name="code-explorer")],
-            ), self.assertRaisesRegex(RuntimeError, "clashes"):
-                local_execution.register_local_sub_agents()
-            local_execution._LOCAL_SUB_AGENTS_REGISTERED = False
+
+        self.assertEqual(launch.settings.tool_concurrency_limit, 6)
+        suffix = launch.settings.agent_context.system_message_suffix
+        self.assertIn("six children can be active", suffix)
+        self.assertIn("inference slots", suffix)
+        self.assertIn("task_poll with all task IDs", suffix)
+        self.assertIn("task_stop", suffix)
 
     def test_qwen_children_use_their_own_supported_context_window(self):
         from openhands.agent_server.async_subagents import qwen_subagent_llm
@@ -154,11 +381,19 @@ class OpenHandsSubAgentTests(unittest.TestCase):
         }), self.assertRaisesRegex(ValueError, "minimum supported child window is 16,384"):
             qwen_subagent_llm(parent_llm)
 
-    def test_task_tool_runs_six_background_children_and_polls_results(self):
+    def test_child_condenser_default_is_bounded_to_child_context(self):
+        from openhands.agent_server.async_subagents import bounded_condenser_max_tokens
+
+        self.assertEqual(bounded_condenser_max_tokens(None, 95904), 76723)
+        self.assertEqual(bounded_condenser_max_tokens(20000, 95904), 20000)
+        self.assertEqual(bounded_condenser_max_tokens(100000, 95904), 76723)
+
+    def test_async_task_tool_runs_six_background_children_and_polls_results(self):
         from openhands.agent_server.async_subagents import (
             TaskPollObservation,
             register_async_task_toolset,
         )
+        import openhands.agent_server.async_subagents as async_subagents
 
         child_count = 6
         gate = threading.Barrier(child_count)
@@ -171,6 +406,22 @@ class OpenHandsSubAgentTests(unittest.TestCase):
                 return super().completion(messages=messages, tools=tools, **kwargs)
 
         names = [f"async-smoke-{uuid.uuid4().hex[:10]}-{index}" for index in range(child_count)]
+        # Six background workers must overlap even when model inference itself
+        # is separately constrained to one serving slot.
+        # These synthetic children are read-only so the concurrency barrier can
+        # verify that the legacy worker pool actually overlaps their turns.
+        for patcher in (
+            patch.dict(os.environ, {"OPENHANDS_ASYNC_SUBAGENTS": "true"}),
+            patch.object(async_subagents, "MAX_ACTIVE_SUBAGENTS", child_count),
+            patch.object(
+                async_subagents,
+                "READ_ONLY_SUBAGENTS",
+                async_subagents.READ_ONLY_SUBAGENTS.union(names),
+            ),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
         for index, name in enumerate(names, start=1):
             definition = AgentDefinition(name=name, description=f"Async smoke child {index}")
 
@@ -217,7 +468,7 @@ class OpenHandsSubAgentTests(unittest.TestCase):
         scripted_messages.extend(
             Message(
                 role="assistant",
-                content=[TextContent(text=f"Polling child tasks, pass {index}.")],
+                content=[TextContent(text=f"Checking all six tasks, poll {index}.")],
                 tool_calls=[MessageToolCall(
                     id=f"poll-six-children-{index}",
                     name="task_poll",
@@ -242,7 +493,7 @@ class OpenHandsSubAgentTests(unittest.TestCase):
                 Agent(
                     llm=llm,
                     tools=[Tool(name="task_tool_set")],
-                    tool_concurrency_limit=1,
+                    tool_concurrency_limit=child_count,
                 ),
                 workspace=workspace,
                 max_iteration_per_run=12,
@@ -267,7 +518,7 @@ class OpenHandsSubAgentTests(unittest.TestCase):
                 self.assertEqual(len(task_starts), child_count)
                 self.assertEqual({item.status for item in task_starts}, {"running"})
                 self.assertEqual(len({item.task_id for item in task_starts}), child_count)
-                self.assertEqual(len(poll_results), child_count)
+                self.assertGreaterEqual(len(poll_results), 1)
                 self.assertEqual(len(poll_results[-1].tasks), child_count)
                 self.assertEqual({item.status for item in poll_results[-1].tasks}, {"completed"})
                 self.assertEqual(

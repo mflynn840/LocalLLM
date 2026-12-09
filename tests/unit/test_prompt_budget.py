@@ -30,16 +30,17 @@ def test_small_context_clamps_the_response_reserve_to_half():
     assert resolved["condenser_trigger_tokens"] == 3_276
 
 
-def test_default_profile_pins_core_tools_without_task_or_browser_tools():
+def test_default_profile_pins_core_tools_and_keeps_subagents_opt_in():
     from pathlib import Path
 
     script = (Path(__file__).resolve().parents[2] /
               "scripts/openhands/configure-openhands-defaults.sh").read_text(encoding="utf-8")
-    block = script.split("if not default_agent_profile.get(\"tools\"):", 1)[1].split(
-        "suffix = default_agent_profile.get", 1,
-    )[0]
-    assert all(f'{{"name": "{name}"}}' in block for name in (
+    core_tools = script.split("core_profile_tools = [", 1)[1].split("]", 1)[0]
+    assert all(f'{{"name": "{name}"}}' in core_tools for name in (
         "terminal", "file_editor", "task_tracker", "switch_llm",
     ))
-    assert "task_tool_set" not in block
-    assert "browser_tool_set" not in block
+    assert 'extra_tools=("task_tool_set",)' in script
+    assert "remove_task_tool(default_agent_profile)" in script
+    assert "opt-in Delegating-Engineer profile exposes that tool" in script
+    assert "task_tool_set" not in core_tools
+    assert "browser_tool_set" not in core_tools

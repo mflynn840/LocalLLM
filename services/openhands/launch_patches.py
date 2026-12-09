@@ -235,6 +235,26 @@ def patch_event_service_mcp_lifecycle(source):
     return source
 
 
+def patch_unlimited_conversation_iterations(source):
+    """Remove the per-run iteration ceiling for new and resumed conversations.
+
+    The public API requires a positive integer, so the largest integer exactly
+    representable by the JavaScript launcher is used as an effectively
+    unlimited value. This also overrides limits persisted by older sessions.
+    """
+    marker = "# LocalLLM: disable the per-run iteration ceiling"
+    if marker in source:
+        return source
+    anchor = "            max_iteration_per_run=self.stored.max_iterations,\n"
+    if source.count(anchor) != 1:
+        raise ValueError("Unsupported OpenHands EventService iteration-limit layout")
+    replacement = (
+        "            # LocalLLM: disable the per-run iteration ceiling\n"
+        "            max_iteration_per_run=9_007_199_254_740_991,\n"
+    )
+    return source.replace(anchor, replacement, 1)
+
+
 def patch_conversation_router_workspace_switch(source):
     """Expose the same-chat workspace switch through the agent-server API."""
     marker = "# LocalLLM: switch a conversation workspace"

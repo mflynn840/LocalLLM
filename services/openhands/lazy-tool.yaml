@@ -26,6 +26,8 @@ sources:
     type: gateway
     transport: http
     url: http://memory-mcp:8000/mcp
+    headers_env:
+      X-API-Key: OPENHANDS_MEMORY_MCP_API_KEY
   - id: local-file-edit
     type: gateway
     transport: http

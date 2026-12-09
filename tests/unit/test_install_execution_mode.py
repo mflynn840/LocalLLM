@@ -75,7 +75,7 @@ class InstallExecutionModeTests(unittest.TestCase):
         for path in (
             site / "agent_server", site / "tools/file_editor", site / "tools/terminal",
             site / "sdk/agent", site / "sdk/utils", site / "sdk/llm/utils",
-            site / "sdk/conversation/impl",
+            site / "sdk/conversation/impl", site / "sdk/conversation",
             app / "frontend",
         ):
             path.mkdir(parents=True, exist_ok=True)
@@ -140,8 +140,22 @@ class InstallExecutionModeTests(unittest.TestCase):
         )
         (site / "sdk/conversation/impl/local_conversation.py").write_text(
             "class LocalConversation:\n"
+            + '''
+    def _check_stuck_or_nudge(self) -> bool:
+        if not self._stuck_detector:
+            return False
+        nudge = self._stuck_detector.get_action_error_nudge()
+        return nudge is not None
+'''
             + LOCAL_CONVERSATION_METHOD
             + "\n    def _reject_llm_switch_on_acp(self):\n        pass\n"
+        )
+        (site / "sdk/conversation/stuck_detector.py").write_text(
+            "class StuckDetector:\n"
+            "    def _event_eq(self, event1, event2):\n"
+            "        return event1 == event2\n\n"
+            "    def _is_stuck_repeating_action_observation(self, last_actions, last_observations):\n"
+            "        return False\n"
         )
         index = app / "frontend/index.html"
         index.write_text("<!doctype html><head></head>")
@@ -182,6 +196,9 @@ class InstallExecutionModeTests(unittest.TestCase):
             condenser_switch = (site / "sdk/conversation/impl/local_conversation.py").read_text()
             self.assertIn('exclude={"usage_id", "stream", "max_input_tokens"}', condenser_switch)
             self.assertIn('"stream": condenser.llm.stream', condenser_switch)
+            self.assertIn("get_action_observation_nudge()", condenser_switch)
+            stuck_detector = (site / "sdk/conversation/stuck_detector.py").read_text()
+            self.assertIn("install_fuzzy_stuck_detection(StuckDetector)", stuck_detector)
             self.assertTrue((app / "frontend/local-model-selector.js").is_file())
             features = (site / "sdk/llm/utils/model_features.py").read_text()
             self.assertIn(

@@ -127,7 +127,8 @@ class OpenHandsMemoryServiceIntegrationTests(unittest.TestCase):
                     server = MCPServer(
                         transport="streamable-http",
                         url=f"http://127.0.0.1:{port}/mcp",
-                        timeout=60,
+                        # FastMCP's MCPConfig timeout is in milliseconds.
+                        timeout=60_000,
                     )
                     selected = select_mcp_servers(
                         {"local-memory": server}, "Remember this project decision", [], {}

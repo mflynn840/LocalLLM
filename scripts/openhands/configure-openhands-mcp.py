@@ -133,10 +133,19 @@ def save_optional_server(name, server):
 
 def configure_lazy_tools():
     """Index configured MCP sources, then expose Lazy Tool as an optional MCP."""
+    memory_api_key = os.environ.get("OPENHANDS_MEMORY_MCP_API_KEY", "").strip()
+    # MCP settings encrypt environment values at rest. A config path is not a
+    # secret, but OpenHands does not know that and hands the encrypted value to
+    # stdio children unchanged. Keep the path in argv and reserve env for the
+    # actual credential.
+    lazy_tool_args = ["--config", str(LAZY_TOOL_CONFIG), "serve"]
+    lazy_tool_env = {}
+    if memory_api_key:
+        lazy_tool_env["OPENHANDS_MEMORY_MCP_API_KEY"] = memory_api_key
     server = {
         "command": str(LAZY_TOOL_BIN),
-        "args": ["serve"],
-        "env": {"LAZY_TOOL_CONFIG": str(LAZY_TOOL_CONFIG)},
+        "args": lazy_tool_args,
+        "env": lazy_tool_env,
         "transport": "stdio",
         "enabled": True,
         "description": (
@@ -149,12 +158,15 @@ def configure_lazy_tools():
         persist_server("lazy-tools", {**server, "enabled": False})
         print("WARNING: Lazy Tool binary or config is missing; MCP disabled.")
         return
+    if not memory_api_key:
+        persist_server("lazy-tools", {**server, "enabled": False})
+        print("WARNING: Memory MCP credential is missing; Lazy Tool MCP disabled.")
+        return
 
     env = os.environ.copy()
-    env["LAZY_TOOL_CONFIG"] = str(LAZY_TOOL_CONFIG)
     try:
         subprocess.run(
-            [str(LAZY_TOOL_BIN), "reindex"],
+            [str(LAZY_TOOL_BIN), "--config", str(LAZY_TOOL_CONFIG), "reindex"],
             check=True,
             capture_output=True,
             text=True,
@@ -282,6 +294,11 @@ def configure():
             "url": "http://memory-mcp:8000/mcp",
             "transport": "streamable-http",
             "enabled": True,
+            "auth": {
+                "strategy": "api_key",
+                "value": os.environ["OPENHANDS_MEMORY_MCP_API_KEY"],
+                "header_name": "X-API-Key",
+            },
             "description": "Vendored upstream MCP Memory Service for persistent, semantically searchable memory",
         },
     )

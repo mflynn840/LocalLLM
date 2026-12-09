@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 
-Q6_TENSOR_BYTES = 0  # Replaced after validating the downloaded GGUF tensor table.
+Q6_TENSOR_BYTES = 50_998_592_000  # Validated from the pinned 882-tensor GGUF.
 Q6_FILE = "Qwen4-35B-A3B-heretic-Q6_K.gguf"
 Q6_REPO = "aimeri/Qwen4-35B-A3B-heretic-GGUF"
 

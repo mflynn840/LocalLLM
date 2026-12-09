@@ -178,6 +178,8 @@ def request(
         payload["temperature"] = model.temperature
     if model.top_p is not None:
         payload["top_p"] = model.top_p
+    if model.presence_penalty is not None:
+        payload["presence_penalty"] = model.presence_penalty
     if model.reasoning is not None:
         if "reasoning" not in model.capabilities:
             raise ValueError("reasoning configured but not declared as a server capability")

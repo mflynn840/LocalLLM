@@ -19,12 +19,21 @@ if (typeof module !== "undefined" && module.exports) {
   const picker = document.createElement("details");
   picker.className = "local-model-picker";
   picker.innerHTML = `
-    <summary aria-label="Select model for new conversations">Model: loading…</summary>
+    <summary aria-label="Select spawner model for new conversations">Spawner: loading…</summary>
     <div class="local-model-menu">
-      <div class="local-model-heading"><strong>Model for new conversations</strong><button type="button" data-refresh aria-label="Refresh models">↻</button></div>
+      <div class="local-model-heading"><strong>Spawner model for new conversations</strong><button type="button" data-refresh aria-label="Refresh models">↻</button></div>
       <div class="local-model-list" role="list"></div>
       <p data-model-status role="status" aria-live="polite"></p>
       <p class="local-model-help">Only models enabled by the active backend can be selected. Downloading a model does not add a route until the stack starts with it.</p>
+    </div>`;
+  const childPicker = document.createElement("details");
+  childPicker.className = "local-child-model-picker";
+  childPicker.innerHTML = `
+    <summary aria-label="Select model for spawned subagents">Child model: Same as spawner</summary>
+    <div class="local-child-model-menu">
+      <label for="local-child-model-select">Model for spawned subagents<select id="local-child-model-select" data-child-model></select></label>
+      <p data-child-model-status role="status" aria-live="polite"></p>
+      <p class="local-model-help">Specialist context limits still apply. A different child model must be routed by the active backend.</p>
     </div>`;
   const contextPicker = document.createElement("details");
   contextPicker.className = "local-context-picker";
@@ -55,6 +64,9 @@ if (typeof module !== "undefined" && module.exports) {
   const effortSelect = effortPicker.querySelector("[data-effort]");
   const effortValue = effortPicker.querySelector("[data-effort-value]");
   const status = picker.querySelector("[data-model-status]");
+  const childSummary = childPicker.querySelector("summary");
+  const childModelSelect = childPicker.querySelector("[data-child-model]");
+  const childModelStatus = childPicker.querySelector("[data-child-model-status]");
   let mountedComposer = null;
   const requestHeaders = () => {
     let storedKey = "";
@@ -222,9 +234,52 @@ if (typeof module !== "undefined" && module.exports) {
     const effort = selectedEffort();
     if (persistEffort) setCookie("openhands_effort", effort === "default" ? "" : effort);
     const model = selectedModel();
-    summary.textContent = `Model: ${model?.label || selected}${selectedQuant ? ` (${selectedQuant})` : ""}`;
+    summary.textContent = `Spawner: ${model?.label || selected}${selectedQuant ? ` (${selectedQuant})` : ""}`;
     contextSummary.textContent = `Context: ${Number(contextSelect.value || 0).toLocaleString()}`;
     updateEffortValue();
+  }
+
+  function renderChildModels() {
+    const savedAlias = readCookie("openhands_child_model");
+    const savedQuant = readCookie("openhands_child_quant");
+    const savedChoice = savedAlias && savedQuant ? `${savedAlias}|${savedQuant}` : "";
+    const choices = models.flatMap((model) => (model.quantizations || [])
+      .filter((choice) => choice.downloaded && choice.routed)
+      .map((choice) => ({
+        value: `${model.alias}|${choice.quant}`,
+        label: `${model.label} (${choice.quant})`,
+      })));
+    childModelSelect.replaceChildren(new Option("Same as spawner", ""));
+    childModelSelect.append(...choices.map((choice) => new Option(choice.label, choice.value)));
+    const availableValues = new Set(choices.map((choice) => choice.value));
+    if (savedChoice && availableValues.has(savedChoice)) {
+      childModelSelect.value = savedChoice;
+      childSummary.textContent = `Child: ${choices.find((choice) => choice.value === savedChoice)?.label || "Selected model"}`;
+      childModelStatus.textContent = "";
+    } else {
+      childModelSelect.value = "";
+      childSummary.textContent = "Child: Same as spawner";
+      if (savedChoice) {
+        setCookie("openhands_child_model", "");
+        setCookie("openhands_child_quant", "");
+        childModelStatus.textContent = "The saved child model is not routed by this backend; using the spawner model.";
+      } else if (!choices.some((choice) => choice.value !== `${selected}|${selectedQuant}`)) {
+        childModelStatus.textContent = "This backend exposes one model route. Use a multi-model backend to choose a different child model.";
+      } else {
+        childModelStatus.textContent = "Child calls use the spawner model unless you choose another routed model.";
+      }
+    }
+  }
+
+  function saveChildModelSelection() {
+    const [alias = "", quant = ""] = childModelSelect.value.split("|");
+    setCookie("openhands_child_model", alias);
+    setCookie("openhands_child_quant", quant);
+    const option = childModelSelect.selectedOptions[0];
+    childSummary.textContent = alias ? `Child: ${option?.textContent || alias}` : "Child: Same as spawner";
+    childModelStatus.textContent = alias
+      ? "Selected for new conversations. Specialist context limits still apply."
+      : "Child calls use the spawner model.";
   }
 
   function selectModel(model, quant = model.quant) {
@@ -450,12 +505,13 @@ if (typeof module !== "undefined" && module.exports) {
           setCookie("openhands_model", "");
           setCookie("openhands_quant", "");
           renderModels();
-          summary.textContent = "Model: no routed model ready";
+          summary.textContent = "Spawner: no routed model ready";
           status.textContent = "No downloaded model is enabled by the active backend.";
         }
       } else {
         saveSelection();
       }
+      renderChildModels();
       if (!status.textContent.startsWith("Checking model")) status.textContent = "";
       syncActiveContext();
     } catch (error) {
@@ -469,6 +525,10 @@ if (typeof module !== "undefined" && module.exports) {
     applyContextToActiveConversation();
   });
   effortSelect.addEventListener("change", saveSelection);
+  childModelSelect.addEventListener("change", () => {
+    saveChildModelSelection();
+    childPicker.open = false;
+  });
   picker.querySelector("[data-refresh]").addEventListener("click", () => refresh(true));
   picker.addEventListener("toggle", () => { if (picker.open) refresh(); });
   picker.addEventListener("keydown", (event) => {
@@ -480,6 +540,9 @@ if (typeof module !== "undefined" && module.exports) {
   effortPicker.addEventListener("keydown", (event) => {
     if (event.key === "Escape") { effortPicker.open = false; effortSummary.focus(); }
   });
+  childPicker.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") { childPicker.open = false; childSummary.focus(); }
+  });
   contextSelect.addEventListener("change", () => { saveSelection(); contextPicker.open = false; });
   effortSelect.addEventListener("input", updateEffortValue);
   effortSelect.addEventListener("change", () => { saveSelection(); effortPicker.open = false; });
@@ -487,6 +550,7 @@ if (typeof module !== "undefined" && module.exports) {
     if (!picker.contains(event.target)) picker.open = false;
     if (!contextPicker.contains(event.target)) contextPicker.open = false;
     if (!effortPicker.contains(event.target)) effortPicker.open = false;
+    if (!childPicker.contains(event.target)) childPicker.open = false;
   });
 
   // The canvas renders a new composer when navigating between home and a
@@ -503,11 +567,12 @@ if (typeof module !== "undefined" && module.exports) {
       updateContextScope();
       if (conversationId) syncActiveContext();
     }
-    if (mountedComposer !== actions || !actions.contains(picker) || !actions.contains(contextPicker) || !actions.contains(effortPicker)) {
+    if (mountedComposer !== actions || !actions.contains(picker) || !actions.contains(childPicker) || !actions.contains(contextPicker) || !actions.contains(effortPicker)) {
       picker.remove();
+      childPicker.remove();
       contextPicker.remove();
       effortPicker.remove();
-      actions.append(picker, effortPicker, contextPicker);
+      actions.append(picker, childPicker, effortPicker, contextPicker);
       mountedComposer = actions;
     }
   }

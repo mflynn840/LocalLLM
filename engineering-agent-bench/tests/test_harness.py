@@ -226,10 +226,16 @@ def test_openai_request_and_usage(monkeypatch):
 
     monkeypatch.setenv("BENCH_TEST_KEY", "secret")
     model = Model(
-        id="x", backend="openai", endpoint="http://localhost/v1", api_key_env="BENCH_TEST_KEY"
+        id="x", backend="openai", endpoint="http://localhost/v1", api_key_env="BENCH_TEST_KEY",
+        temperature=0.4, top_p=0.95, top_k=20, presence_penalty=0.3,
+        capabilities=["top_k"],
     )
     assert request(model, [], [], 3, 4, post=post)["usage"]["completion_tokens"] == 2
     assert seen["body"]["max_tokens"] == 4
+    assert seen["body"]["temperature"] == 0.4
+    assert seen["body"]["top_p"] == 0.95
+    assert seen["body"]["top_k"] == 20
+    assert seen["body"]["presence_penalty"] == 0.3
     assert 2.9 < seen["timeout"] <= 3
     assert seen["headers"]["Authorization"] == "Bearer secret"
 
@@ -505,6 +511,49 @@ def test_qwen_context_budgets_use_utf8_bytes_and_include_tool_schemas():
     assert len(compacted) < len(messages)
     assert estimate(compacted, tools) <= prompt_limit
     assert model.context_window_tokens == 200000
+
+
+def test_context_compaction_uses_exact_counter_instead_of_utf8_bytes():
+    from engineering_bench.context import compact
+
+    calls = []
+
+    def exact_count(messages, tools):
+        calls.append((len(messages), len(tools or [])))
+        return sum(len(item.get("content") or "") for item in messages) + 4 * len(tools or [])
+
+    messages = [
+        {"role": "system", "content": "S"},
+        {"role": "user", "content": "U"},
+        {"role": "assistant", "content": "old"},
+        {"role": "tool", "content": "long"},
+        {"role": "assistant", "content": "new"},
+        {"role": "tool", "content": "x"},
+    ]
+    tools = [{"type": "function", "function": {"name": "inspect"}}]
+
+    result, removed = compact(messages, 12, tools, counter=exact_count)
+
+    assert result[:2] == messages[:2]
+    assert result[2:] == messages[-2:]
+    assert removed > 0
+    assert calls
+
+
+def test_exact_qwen_context_configuration_requires_tokenizer_credentials(monkeypatch):
+    import yaml
+
+    from engineering_bench.core import ROOT, validate_model
+
+    model = Model.model_validate(
+        yaml.safe_load((ROOT / "configs/models/qwen4_heretic.yaml").read_text())
+    )
+    monkeypatch.setenv("LITELLM_MASTER_KEY", "test-gateway-key")
+    monkeypatch.setenv("LLAMA_API_KEY", "test-strata-key")
+    assert validate_model(model) == []
+
+    monkeypatch.delenv("LLAMA_API_KEY")
+    assert any("tokenizer authentication" in error for error in validate_model(model))
 
 
 def test_weighted_scoring_partial_credit_and_gate():

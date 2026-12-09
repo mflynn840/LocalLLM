@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from cad_mcp_common import bounded_text, workspace_output_path, workspace_path
+from cad_mcp_common import WorkspaceOutput, bounded_text, workspace_output_path, workspace_path
 from blender_mcp_upstream_tools import SCENE_DEFAULT_FIELDS, SCENE_FIELDS, SCENE_SUMMARY, build, format_scene_summary
 
 try:  # OpenHands SDK currently bundles MCP v2.
@@ -66,7 +66,10 @@ def blender_executable() -> Path:
     raise ValueError("Blender was not found. Install Blender or set BLENDER_BIN to its executable.")
 
 
-def _run_blender(script: str, *, blend_file: str = "", timeout_seconds: int = 300) -> dict[str, Any]:
+def _run_blender(
+    script: str, *, blend_file: str = "", timeout_seconds: int = 300,
+    pass_fds: tuple[int, ...] = (),
+) -> dict[str, Any]:
     if not isinstance(script, str) or not script.strip():
         raise ValueError("Blender Python script must not be empty.")
     if len(script.encode("utf-8")) > MAX_SCRIPT_BYTES:
@@ -136,6 +139,7 @@ finally:
             text=True,
             errors="replace",
             start_new_session=True,
+            pass_fds=pass_fds,
             env={**os.environ, "BLENDER_USER_CONFIG": "/tmp/openhands-blender-config",
                  "BLENDER_USER_SCRIPTS": "/tmp/openhands-blender-scripts"},
         )
@@ -382,22 +386,30 @@ if scene.camera is None and {camera_enabled}:
         scene.collection.objects.link(light)
         light.location = center + Vector((-2.0, -2.0, 3.0)) * radius
         light.rotation_euler = (center - light.location).to_track_quat("-Z", "Y").to_euler()
-scene.render.filepath = {str(output)!r}
+scene.render.filepath = __OPENHANDS_OUTPUT_PATH__
 bpy.ops.render.render(write_still=True)
 print("__OPENHANDS_RENDER_JSON__" + json.dumps({{"output": scene.render.filepath, "engine": scene.render.engine, "frame": scene.frame_current}}))'''
-    result = _run_blender(script, blend_file=str(blend), timeout_seconds=timeout_seconds)
-    if result["exit_code"] != 0:
-        raise RuntimeError(f"Blender render failed:\n{result['output'][-10000:]}")
-    details = _json_payload(result["output"], "__OPENHANDS_RENDER_JSON__")
-    if not output.is_file() or output.stat().st_size <= 8 or output.stat().st_size > MAX_IMAGE_BYTES:
-        raise RuntimeError(f"Rendered PNG is missing or exceeds the {MAX_IMAGE_BYTES}-byte image delivery limit.")
-    image_data = output.read_bytes()
-    if not image_data.startswith(b"\x89PNG\r\n\x1a\n"):
-        raise RuntimeError("Blender did not create a valid PNG image.")
-    os.chmod(output, 0o664)
-    summary = {"output": str(output), "bytes": len(image_data), **details}
-    return CallToolResult(content=[TextContent(type="text", text=json.dumps(summary, ensure_ascii=False)),
-                                   Image(data=image_data, format="png").to_image_content()])
+    staged = WorkspaceOutput(output, suffix=".png")
+    try:
+        script = script.replace("__OPENHANDS_OUTPUT_PATH__", repr(str(staged.path)))
+        result = _run_blender(
+            script, blend_file=str(blend), timeout_seconds=timeout_seconds,
+            pass_fds=staged.pass_fds,
+        )
+        if result["exit_code"] != 0:
+            raise RuntimeError(f"Blender render failed:\n{result['output'][-10000:]}")
+        details = _json_payload(result["output"], "__OPENHANDS_RENDER_JSON__")
+        image_data = staged.read_bytes()
+        if len(image_data) <= 8 or len(image_data) > MAX_IMAGE_BYTES:
+            raise RuntimeError(f"Rendered PNG is missing or exceeds the {MAX_IMAGE_BYTES}-byte image delivery limit.")
+        if not image_data.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise RuntimeError("Blender did not create a valid PNG image.")
+        staged.commit()
+        summary = {"bytes": len(image_data), **details, "output": str(output)}
+        return CallToolResult(content=[TextContent(type="text", text=json.dumps(summary, ensure_ascii=False)),
+                                       Image(data=image_data, format="png").to_image_content()])
+    finally:
+        staged.close()
 
 
 def _look_impl(
@@ -477,15 +489,19 @@ def _look_impl(
         name: workspace_output_path(str(blend.parent / f"{output_stem}_{name}.png"), suffix=".png")
         for name in selected_views
     }
-    if not overwrite:
-        existing = [str(output) for output in output_paths.values() if output.exists()]
-        if existing:
-            raise ValueError("Look output already exists: " + ", ".join(existing))
+    staged_outputs: dict[str, WorkspaceOutput] = {}
+    try:
+        for name, output in output_paths.items():
+            staged_outputs[name] = WorkspaceOutput(output, suffix=".png", overwrite=overwrite)
+    except Exception:
+        for staged in staged_outputs.values():
+            staged.close()
+        raise
 
     args_json = json.dumps({
         "views": selected_views,
         "target": target_names,
-        "outputs": {name: str(output) for name, output in output_paths.items()},
+        "outputs": {name: str(staged.path) for name, staged in staged_outputs.items()},
         "max_size": max_size,
         "engine": engine,
         "samples": samples,
@@ -586,30 +602,41 @@ for obj in created:
 scene.camera = original_camera
 print("__OPENHANDS_LOOK_JSON__" + json.dumps(results))'''
     script = body.replace("__ARGS__", repr(args_json)).replace("__DIRECTIONS__", repr(LOOK_ANGLES))
-    result = _run_blender(script, blend_file=str(blend), timeout_seconds=timeout_seconds)
-    if result["exit_code"] != 0:
-        raise RuntimeError(f"Blender multi-view render failed:\n{result['output'][-10000:]}")
-    details = _json_payload(result["output"], "__OPENHANDS_LOOK_JSON__")
-    lines = [
-        "Multi-view Blender preview. Review these actual renders and revise the model if needed.",
-        *(f"{item['view']}: {item['width']}x{item['height']} ({item['output']})" for item in details),
-    ]
-    content: list[Any] = [TextContent(type="text", text="\n".join(lines))]
-    total_bytes = 0
-    for item in details:
-        output = Path(item["output"])
-        if not output.is_file() or output.stat().st_size <= 8:
-            raise RuntimeError(f"Blender did not create the requested {item['view']} preview.")
-        total_bytes += output.stat().st_size
-        if total_bytes > MAX_LOOK_TOTAL_BYTES:
-            raise RuntimeError(f"Multi-view images exceed the {MAX_LOOK_TOTAL_BYTES}-byte tool response limit.")
-        image_data = output.read_bytes()
-        if not image_data.startswith(b"\x89PNG\r\n\x1a\n"):
-            raise RuntimeError(f"Blender returned an invalid {item['view']} PNG.")
-        os.chmod(output, 0o664)
-        content.append(TextContent(type="text", text=f"View: {item['view']}"))
-        content.append(Image(data=image_data, format="png").to_image_content())
-    return CallToolResult(content=content)
+    try:
+        result = _run_blender(
+            script, blend_file=str(blend), timeout_seconds=timeout_seconds,
+            pass_fds=tuple(fd for staged in staged_outputs.values() for fd in staged.pass_fds),
+        )
+        if result["exit_code"] != 0:
+            raise RuntimeError(f"Blender multi-view render failed:\n{result['output'][-10000:]}")
+        details = _json_payload(result["output"], "__OPENHANDS_LOOK_JSON__")
+        lines = [
+            "Multi-view Blender preview. Review these actual renders and revise the model if needed.",
+            *(f"{item['view']}: {item['width']}x{item['height']} ({output_paths[item['view']]})" for item in details),
+        ]
+        content: list[Any] = [TextContent(type="text", text="\n".join(lines))]
+        total_bytes = 0
+        rendered = []
+        for item in details:
+            staged = staged_outputs[item["view"]]
+            image_data = staged.read_bytes()
+            if len(image_data) <= 8:
+                raise RuntimeError(f"Blender did not create the requested {item['view']} preview.")
+            total_bytes += len(image_data)
+            if total_bytes > MAX_LOOK_TOTAL_BYTES:
+                raise RuntimeError(f"Multi-view images exceed the {MAX_LOOK_TOTAL_BYTES}-byte tool response limit.")
+            if not image_data.startswith(b"\x89PNG\r\n\x1a\n"):
+                raise RuntimeError(f"Blender returned an invalid {item['view']} PNG.")
+            rendered.append((item, staged, image_data))
+        for _item, staged, _image_data in rendered:
+            staged.commit()
+        for item, _staged, image_data in rendered:
+            content.append(TextContent(type="text", text=f"View: {item['view']}"))
+            content.append(Image(data=image_data, format="png").to_image_content())
+        return CallToolResult(content=content)
+    finally:
+        for staged in staged_outputs.values():
+            staged.close()
 
 
 @SERVER.tool()

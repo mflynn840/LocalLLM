@@ -49,6 +49,38 @@ function postPartial(port, body) {
   });
 }
 
+function postChunked(port, body, chunkSize, delayMs) {
+  return new Promise((resolve, reject) => {
+    let responseStarted = false;
+    const req = httpRequest({
+      host: "127.0.0.1", port, path: "/v1/chat/completions", method: "POST",
+      headers: { "Content-Type": "application/json" },
+    }, (res) => {
+      responseStarted = true;
+      const chunks = [];
+      res.on("data", (chunk) => chunks.push(chunk));
+      res.on("end", () => resolve({
+        status: res.statusCode,
+        body: Buffer.concat(chunks).toString("utf8"),
+      }));
+    });
+    req.once("error", (error) => { if (!responseStarted) reject(error); });
+    void (async () => {
+      try {
+        for (let offset = 0; offset < body.length; offset += chunkSize) {
+          if (!req.write(body.subarray(offset, offset + chunkSize))) {
+            await new Promise((drain) => req.once("drain", drain));
+          }
+          await new Promise((delay) => setTimeout(delay, delayMs));
+        }
+        req.end();
+      } catch (error) {
+        req.destroy(error);
+      }
+    })();
+  });
+}
+
 test("serializes chat requests and preserves the selected model and prompt", async (t) => {
   const received = [];
   let active = 0;
@@ -340,6 +372,57 @@ test("a request body that stalls while queued expires before the active job fini
   assert.equal(backendCalls, 2);
 });
 
+test("buffers a slowly uploaded model body while it waits in the inference queue", async (t) => {
+  let signalHeldRequest;
+  const heldRequest = new Promise((resolve) => { signalHeldRequest = resolve; });
+  const received = [];
+  const backend = createServer((req, res) => {
+    let body = "";
+    req.setEncoding("utf8");
+    req.on("data", (chunk) => { body += chunk; });
+    req.on("end", () => {
+      const payload = JSON.parse(body);
+      received.push(payload.messages[0].content.length);
+      if (payload.messages[0].content === "hold") {
+        signalHeldRequest();
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ received: payload.messages[0].content.length }));
+    });
+  });
+  const backendPort = await listen(backend);
+  const queue = createModelQueueServer({
+    upstreamBase: `http://127.0.0.1:${backendPort}`,
+    maxConcurrency: 1,
+    maxQueueDepth: 2,
+    priorityQueueReserve: 0,
+    bodyTimeoutMs: 80,
+    queueWaitTimeoutMs: 5000,
+    maxRequestBodyBytes: 2 * 1024 * 1024,
+    maxBufferedBodyBytes: 3 * 1024 * 1024,
+  });
+  const queuePort = await listen(queue);
+  t.after(async () => { await Promise.all([close(queue), close(backend)]); });
+
+  const controller = new AbortController();
+  const active = postJson(queuePort, "hold", { signal: controller.signal }).catch((error) => error);
+  await heldRequest;
+  const message = "queued-" + "x".repeat(1024 * 1024);
+  const body = Buffer.from(JSON.stringify({
+    model: "local-model",
+    messages: [{ role: "user", content: message }],
+  }));
+  const queued = postChunked(queuePort, body, 4096, 5);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  controller.abort();
+  assert.equal((await active).name, "AbortError");
+  const response = await queued;
+  assert.equal(response.status, 200);
+  assert.deepEqual(JSON.parse(response.body), { received: message.length });
+  assert.deepEqual(received, [4, message.length]);
+});
+
 test("queue depth is capped and disconnecting the active client releases the worker", async (t) => {
   let signalHeldRequest;
   const heldRequest = new Promise((resolve) => { signalHeldRequest = resolve; });
@@ -361,6 +444,7 @@ test("queue depth is capped and disconnecting the active client releases the wor
   const queue = createModelQueueServer({
     upstreamBase: `http://127.0.0.1:${backendPort}`,
     maxQueueDepth: 1,
+    priorityQueueReserve: 0,
     queueWaitTimeoutMs: 1000,
     requestTimeoutMs: 5000,
   });

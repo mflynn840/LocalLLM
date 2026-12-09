@@ -362,6 +362,11 @@ up() {
 
     local model_path
     model_path="$("$ROOT/scripts/models.sh" resolve "$model" "$quant")"
+    if [[ "$backend" == "strata" ]] && ! docker image inspect local-ai-strata:qwen4-heretic-q6 >/dev/null 2>&1; then
+        # Build the Q6-compatible overlay while the currently serving model is
+        # still up; the existing Q4 image remains available as the rollback.
+        bash "$ROOT/scripts/backend/build-strata-qwen4-q6.sh"
+    fi
     export MODEL_PATH="$model_path"
     # Compose's Strata service uses these values to mount the same model and
     # quantization selected by this startup. Compose itself keeps Qwen4 as its
@@ -460,9 +465,6 @@ up() {
             model_server_url="http://basalt-server:8080"
             MODEL_QUEUE_UPSTREAM_MODEL="$model"
         else
-            if ! docker image inspect local-ai-strata:qwen4-heretic-q6 >/dev/null 2>&1; then
-                bash "$ROOT/scripts/backend/build-strata-qwen4-q6.sh"
-            fi
             model_server_url="http://strata-server:8080"
             if [[ "$model" == "qwen4-35b-a3b-heretic" ]]; then
                 MODEL_QUEUE_UPSTREAM_MODEL="qwen3.8-flash-next-custom-qwen4-35b-a3b-heretic"
@@ -500,7 +502,7 @@ up() {
     fi
     [[ "$backend" == "cuda" ]] && services+=(llama-server)
     [[ "$backend" == "basalt" ]] && services+=(basalt-server)
-    [[ "$backend" == "strata" ]] && services+=(strata-server)
+    [[ "$backend" == "strata" ]] && services+=(strata-server strata-tokenizer-proxy)
     if [[ "$web_search" == "1" ]]; then
         profiles+=(--profile web-search)
         services+=(searxng web-search-mcp web-loader)

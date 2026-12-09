@@ -18,22 +18,45 @@ The OpenHands agent server runs in a container, but new conversations default to
 the terminal bridge runs commands as the WSL user against the host's files. Docker execution is
 opt-in. A terminal reset must preserve the selected mode and working directory; if a reset appears
 to move into the container, do not continue or edit files there. Reconfirm `pwd` and the requested
-project path, then report the mode mismatch. A registered Unity MCP server can still have no
-connected Editor. Read the editor state once; if it reports `no_unity_session`, or an Editor
-operation returns that error, stop retrying MCP calls. When the host terminal bridge is available,
-use the host's Unity CLI instead, passing `--project-path` on each command. Resume MCP operations
-only after the editor resource reports a ready, connected Editor.
+project path, then report the mode mismatch. A healthy Unity MCP proxy can still have no connected
+Editor. Read `mcpforunity://editor/state` once. If it reports `no_unity_session`, stop retrying MCP
+calls and use the host Unity CLI. If the state reports only `stale_status`, make one safe read-only
+MCP call such as `manage_scene(action="get_active")`: proceed with MCP only if that call succeeds;
+otherwise use the CLI. Do not repeatedly refresh or poll the stale resource. When the host terminal
+bridge is available, pass `--project-path` on each Unity CLI command.
 
-The OpenHands `file_editor` sees the mounted `/projects` workspace, not arbitrary WSL host paths.
-For a Unity project outside that mount, use the host terminal bridge for host-only path
-discovery, reads, and Unity CLI commands. When `mcpforunity://editor/state` reports a ready
-Editor, use Unity MCP tools such as `create_script` and `script_apply_edits` to create or
-change C# scripts and scene objects. Do not author C# source with shell `printf` or `echo`.
-Use terminal writes only when the Editor is unavailable or Unity MCP cannot reach the project;
-write one file per call with a quoted heredoc or a structured file writer, then read the saved
-file back.
-An `ENOENT` on a hidden sibling temporary file (for example `.Name.cs.<random>.tmp`) means the
-file-editor process cannot see that host path; it does not mean the host directory is missing.
+The MCPForUnity package skips its HTTP auto-start handler in batch mode unless the Unity Editor
+process inherited `UNITY_MCP_ALLOW_BATCH=1`. Its `MCPForUnity.AutoStartOnLoad` preference must
+also be enabled. The environment variable cannot be added to an already-running Editor. If a
+batch-mode Editor has no Unity MCP session, check its process environment and the auto-start
+preference once; do not treat `/health` on the proxy as proof of Editor connectivity. If the
+project is saved and restarting is appropriate, close it with the guarded CLI command and reopen
+with the environment flag:
+
+```bash
+unity projects close --if-saved --timeout 60 "$OPENHANDS_UNITY_PROJECT_PATH"
+UNITY_MCP_ALLOW_BATCH=1 unity projects open "$OPENHANDS_UNITY_PROJECT_PATH" \
+  --batchmode --until-ready --timeout 300 --args='-nographics'
+```
+
+If `--if-saved` refuses to close the Editor, preserve it and use the host Unity CLI. After a
+successful launch, confirm the process inherited the flag and make one safe read-only MCP call
+before relying on scene or script tools.
+
+The dealership project is mounted into both services at the exact path configured by
+`OPENHANDS_UNITY_PROJECT_PATH` (currently `/home/michael/Code/Dealership-simulator`). Use that
+absolute root for Unity project reads and file edits. The `local-file-edit` MCP is configured to
+allow this extra root; use its file tools with absolute paths under the project. Its
+`create_file` tool requires both `path` and `content`. The built-in OpenHands `file_editor` has a
+separate workspace root at `/projects`; do not assume it can see the Unity mount. Use the host
+terminal bridge for Unity CLI commands and as a filesystem fallback only when the mounted
+`local-file-edit` MCP is unavailable. When `mcpforunity://editor/state` is fresh and reports a
+ready Editor (or the safe read-only MCP check above succeeds when the resource alone is stale),
+use Unity MCP tools such as `create_script` and `script_apply_edits` for C# scripts and Editor
+actions. Do not author C# source with shell `printf` or `echo`. After file edits, read the saved
+file back. An `ENOENT` on a hidden sibling temporary file (for example
+`.Name.cs.<random>.tmp`) means the editing process cannot see that path; check its mount and
+allowed-root configuration before treating it as a missing host file.
 For MCP write validation or JSON errors, inspect the exact error and tool schema; a rejected call
 did not write a file and cannot establish a sync failure. Claim write corruption only after a
 successful call followed by a mismatched readback. Do not switch to base64 as a default workaround.
@@ -41,6 +64,11 @@ Verify the target contents after a host-side write. If a terminal command times 
 Ctrl+C once, inspect the exact result, and reset the terminal only if the shell remains
 unresponsive. Do not repeat a long write based on the model's guess that the command was
 garbled; compare the action arguments and saved-file readback first.
+
+For log reads, filter the known headless Unity warning `deleting an allocation that is older
+than its permitted lifetime of 4 frames`; it is benign allocator spam and can hide useful
+lines in a short tail. Prefer a timestamp or cursor since the last check, or read a larger
+window and filter it, rather than repeatedly polling `--tail 3`.
 
 ## Template Notice
 

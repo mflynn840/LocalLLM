@@ -7,6 +7,7 @@ from launch_patches import (
     patch_condenser_context_switch,
     patch_entrypoint,
     patch_event_service_mcp_lifecycle,
+    patch_unlimited_conversation_iterations,
     patch_conversation_router_workspace_switch,
     patch_launch_source,
     patch_stuck_detector,
@@ -28,15 +29,15 @@ def main():
     stuck_detector = SITE / "sdk/conversation/stuck_detector.py"
     stuck_detector.write_text(patch_stuck_detector(stuck_detector.read_text()))
     event_service = SITE / "agent_server/event_service.py"
-    event_service.write_text(
-        patch_event_service_mcp_lifecycle(event_service.read_text())
-    )
+    event_source = patch_event_service_mcp_lifecycle(event_service.read_text())
+    event_service.write_text(patch_unlimited_conversation_iterations(event_source))
     conversation_router = SITE / "agent_server/conversation_router.py"
     conversation_router.write_text(
         patch_conversation_router_workspace_switch(conversation_router.read_text())
     )
     shutil.copy2(HERE / "workspace_switch.py", SITE / "agent_server/workspace_switch.py")
     shutil.copy2(HERE / "fuzzy_stuck.py", SITE / "agent_server/fuzzy_stuck.py")
+    shutil.copy2(HERE / "qwen_token_count.py", SITE / "agent_server/qwen_token_count.py")
     entrypoint = APP / "entrypoint.sh"
     entrypoint.write_text(patch_entrypoint(entrypoint.read_text()))
     shutil.copy2(HERE / "local_execution.py", SITE / "agent_server/local_execution.py")
@@ -247,16 +248,21 @@ def main():
     shutil.copy2(HERE / "frontend/local-execution-mode.js", frontend / "local-execution-mode.js")
     shutil.copy2(HERE / "frontend/local-execution-mode.css", frontend / "local-execution-mode.css")
     shutil.copy2(HERE / "frontend/local-model-selector.js", frontend / "local-model-selector.js")
+    shutil.copy2(HERE / "frontend/task-resume.js", frontend / "task-resume.js")
     index = frontend / "index.html"
     html = index.read_text()
     css = '<link rel="stylesheet" href="/canvas/local-execution-mode.css">'
     js = '<script defer src="/canvas/local-execution-mode.js"></script>'
     model_js = '<script defer src="/canvas/local-model-selector.js"></script>'
+    resume_js = '<script defer src="/canvas/task-resume.js"></script>'
     if "local-execution-mode.js" not in html:
-        html = html.replace("</head>", css + js + model_js + "</head>", 1)
+        html = html.replace("</head>", css + js + model_js + resume_js + "</head>", 1)
         index.write_text(html)
     elif "local-model-selector.js" not in html:
-        html = html.replace("</head>", model_js + "</head>", 1)
+        html = html.replace("</head>", model_js + resume_js + "</head>", 1)
+        index.write_text(html)
+    elif "task-resume.js" not in html:
+        html = html.replace("</head>", resume_js + "</head>", 1)
         index.write_text(html)
     print("Installed OpenHands execution/workspace selectors and shared-file fixes.")
 

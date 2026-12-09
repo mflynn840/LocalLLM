@@ -34,17 +34,20 @@ class MCPConfigurationTests(unittest.TestCase):
             binary.touch()
             config.touch()
             with patch.object(mcp, "LAZY_TOOL_BIN", binary), patch.object(mcp, "LAZY_TOOL_CONFIG", config), \
-                 patch.object(mcp.subprocess, "run") as run, patch.object(mcp, "save_optional_server") as save:
+                 patch.object(mcp.subprocess, "run") as run, patch.object(mcp, "save_optional_server") as save, \
+                 patch.dict(os.environ, {"OPENHANDS_MEMORY_MCP_API_KEY": "test-memory-key"}):
                 mcp.configure_lazy_tools()
         run.assert_called_once()
-        self.assertEqual(run.call_args.args[0], [str(binary), "reindex"])
-        self.assertEqual(run.call_args.kwargs["env"]["LAZY_TOOL_CONFIG"], str(config))
+        self.assertEqual(run.call_args.args[0], [str(binary), "--config", str(config), "reindex"])
+        self.assertNotIn("LAZY_TOOL_CONFIG", run.call_args.kwargs["env"])
+        self.assertEqual(run.call_args.kwargs["env"]["OPENHANDS_MEMORY_MCP_API_KEY"], "test-memory-key")
         self.assertEqual(run.call_args.kwargs["timeout"], 300)
         self.assertEqual(save.call_args.args[0], "lazy-tools")
         server = save.call_args.args[1]
         self.assertEqual(server["command"], str(binary))
-        self.assertEqual(server["args"], ["serve"])
-        self.assertEqual(server["env"]["LAZY_TOOL_CONFIG"], str(config))
+        self.assertEqual(server["args"], ["--config", str(config), "serve"])
+        self.assertNotIn("LAZY_TOOL_CONFIG", server["env"])
+        self.assertEqual(server["env"]["OPENHANDS_MEMORY_MCP_API_KEY"], "test-memory-key")
         self.assertTrue(server["enabled"])
 
     def test_lazy_tool_reindex_failure_disables_server_without_leaking_output(self):
@@ -56,8 +59,23 @@ class MCPConfigurationTests(unittest.TestCase):
             config.touch()
             error = mcp.subprocess.CalledProcessError(1, [str(binary), "reindex"], stderr="secret-token")
             with patch.object(mcp, "LAZY_TOOL_BIN", binary), patch.object(mcp, "LAZY_TOOL_CONFIG", config), \
-                 patch.object(mcp.subprocess, "run", side_effect=error), patch.object(mcp, "persist_server") as persist:
+                 patch.object(mcp.subprocess, "run", side_effect=error), patch.object(mcp, "persist_server") as persist, \
+                 patch.dict(os.environ, {"OPENHANDS_MEMORY_MCP_API_KEY": "test-memory-key"}):
                 mcp.configure_lazy_tools()
+        self.assertFalse(persist.call_args.args[1]["enabled"])
+
+    def test_lazy_tool_disables_when_memory_credential_is_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            binary = root / "lazy-tool"
+            config = root / "lazy-tool.yaml"
+            binary.touch()
+            config.touch()
+            with patch.object(mcp, "LAZY_TOOL_BIN", binary), patch.object(mcp, "LAZY_TOOL_CONFIG", config), \
+                 patch.object(mcp.subprocess, "run") as run, patch.object(mcp, "persist_server") as persist, \
+                 patch.dict(os.environ, {}, clear=True):
+                mcp.configure_lazy_tools()
+        run.assert_not_called()
         self.assertFalse(persist.call_args.args[1]["enabled"])
 
     def test_optional_failure_disables_existing_server_and_continues(self):
@@ -251,6 +269,7 @@ class MCPConfigurationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.object(mcp, "load_installed_servers", return_value=installed), \
              patch.object(mcp, "PYTHON_BIN_DIR", Path(tmp)), patch.dict(os.environ, {
                  "OPENHANDS_WEB_SEARCH_MCP_ENABLED": "false", "OPENHANDS_WORKSPACE_PATH": "/projects",
+                 "OPENHANDS_MEMORY_MCP_API_KEY": "test-memory-key",
              }), \
              patch.object(mcp, "save_server") as save, patch.object(mcp, "save_optional_server") as optional, \
              patch.object(mcp, "persist_server") as persist, \
@@ -261,6 +280,11 @@ class MCPConfigurationTests(unittest.TestCase):
         self.assertTrue(any(call.args[0] == "local-memory" for call in save.call_args_list))
         memory = next(call.args[1] for call in save.call_args_list if call.args[0] == "local-memory")
         self.assertEqual(memory["url"], "http://memory-mcp:8000/mcp")
+        self.assertEqual(memory["auth"], {
+            "strategy": "api_key",
+            "value": "test-memory-key",
+            "header_name": "X-API-Key",
+        })
         self.assertIn("Vendored upstream MCP Memory Service", memory["description"])
         self.assertTrue(any(call.args[0] == "local-file-edit" for call in save.call_args_list))
         filesystem = next(call.args[1] for call in save.call_args_list
@@ -323,7 +347,10 @@ class MCPConfigurationTests(unittest.TestCase):
             serena = root / "serena"
             serena.touch()
             with patch.object(mcp, "load_installed_servers", return_value=[]), \
-                 patch.object(mcp, "PYTHON_BIN_DIR", root), patch.dict(os.environ, {"OPENHANDS_WEB_SEARCH_MCP_ENABLED": "yes"}), \
+                 patch.object(mcp, "PYTHON_BIN_DIR", root), patch.dict(os.environ, {
+                     "OPENHANDS_WEB_SEARCH_MCP_ENABLED": "yes",
+                     "OPENHANDS_MEMORY_MCP_API_KEY": "test-memory-key",
+                 }), \
                  patch.object(mcp, "ensure_serena_python_project") as prepare, \
                  patch.object(mcp, "save_server") as save, patch.object(mcp, "save_optional_server") as optional, \
                  patch.object(mcp, "persist_server") as persist, \
@@ -477,7 +504,10 @@ class MCPConfigurationTests(unittest.TestCase):
                 response = {}
             return BytesIO(json.dumps(response).encode())
 
-        with patch.dict(os.environ, {"SESSION_API_KEY": "test-key"}, clear=True), \
+        with patch.dict(os.environ, {
+                 "SESSION_API_KEY": "test-key",
+                 "OPENHANDS_MEMORY_MCP_API_KEY": "test-memory-key",
+             }, clear=True), \
              patch.object(mcp.Path, "exists", return_value=False), patch.object(mcp.Path, "is_file", return_value=False), \
              patch.object(mcp.urllib.request, "urlopen", side_effect=fake_urlopen), \
              patch.object(sys, "argv", [str(mcp.__file__)]):

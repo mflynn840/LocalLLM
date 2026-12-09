@@ -12,6 +12,7 @@ from contextlib import AsyncExitStack
 from pathlib import Path
 
 from mcp import ClientSession
+from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.client.streamable_http import streamable_http_client
 from openhands.sdk import Agent, AgentContext, Conversation, LLM, Tool
 from openhands.sdk.llm import Message, TextContent
@@ -20,6 +21,10 @@ from openhands.sdk.tool.registry import registered_tool_class
 from openhands.tools.preset.default import get_default_tools
 
 from openhands.agent_server.local_execution import VISUAL_VERIFICATION_GUIDANCE
+from openhands.agent_server.qwen_token_count import (
+    counter_status,
+    install_exact_qwen_token_count,
+)
 from openhands.agent_server.skill_selection import rank_skills
 from openhands.agent_server.prompt_budget import (
     DEFAULT_BASE_PROMPT_BUDGET_TOKENS,
@@ -36,6 +41,8 @@ API_ROOT = os.environ.get("OPENHANDS_CANVAS_API", "http://127.0.0.1:18000/api")
 WORKSPACE = Path(os.environ.get("OPENHANDS_WORKSPACE_PATH", "/projects")).resolve()
 CODING_QUERY = "Implement and verify a focused code change in this repository."
 CORE_MCP = ("local-file-edit", "local-repo-context", "lazy-tools")
+
+install_exact_qwen_token_count()
 
 
 class PromptToolSchema:
@@ -94,14 +101,31 @@ async def list_core_mcp_schemas(config: dict) -> list[PromptToolSchema]:
             server = config.get(server_name)
             if not isinstance(server, dict) or not server.get("enabled", True):
                 raise RuntimeError(f"Default coding MCP is not enabled: {server_name}")
-            url = server.get("url")
-            if not url:
-                raise RuntimeError(f"Default coding MCP has no URL: {server_name}")
-            reader, writer = await stack.enter_async_context(streamable_http_client(url))
+            transport = server.get("transport", "streamable-http")
+            if transport == "stdio":
+                command = server.get("command")
+                if not isinstance(command, str) or not command:
+                    raise RuntimeError(f"Default coding stdio MCP has no command: {server_name}")
+                params = StdioServerParameters(
+                    command=command,
+                    args=[str(arg) for arg in server.get("args", [])],
+                    env=server.get("env") or None,
+                )
+                reader, writer = await stack.enter_async_context(stdio_client(params))
+            elif transport in ("streamable-http", "sse"):
+                url = server.get("url")
+                if not url:
+                    raise RuntimeError(f"Default coding HTTP MCP has no URL: {server_name}")
+                reader, writer = await stack.enter_async_context(streamable_http_client(url))
+            else:
+                raise RuntimeError(f"Unsupported MCP transport for prompt measurement: {server_name} ({transport})")
             session = await stack.enter_async_context(ClientSession(reader, writer))
             await session.initialize()
             for tool in (await session.list_tools()).tools:
-                schema = dict(tool.inputSchema or {})
+                input_schema = getattr(tool, "input_schema", None)
+                if input_schema is None:
+                    input_schema = getattr(tool, "inputSchema", None)
+                schema = dict(input_schema or {})
                 schemas.append(PromptToolSchema(
                     f"mcp__{server_name}__{tool.name}",
                     tool.description or "",
@@ -187,7 +211,11 @@ async def main() -> None:
         + DEFAULT_TOOL_OUTPUT_BUDGET_TOKENS
         + budget["output_reserve_tokens"]
     )
-    exact_model_tokenizer = bool(llm.custom_tokenizer or llm._chat_template_tokenizer)
+    token_count_status = counter_status()
+    exact_model_tokenizer = (
+        token_count_status["exact_calls"] > 0
+        and token_count_status["fallback_calls"] == 0
+    )
     result = {
         "profile": "default coding",
         "model": llm.model,
@@ -208,8 +236,13 @@ async def main() -> None:
         "native_tool_count": len(native_definitions),
         "core_mcp_tool_count": len(mcp_schemas),
         "selected_skills": [skill.name for skill in selected_skills],
-        "token_counter": "OpenHands LLM.get_token_count; same accounting used by the condenser",
+        "token_counter": (
+            "Strata Qwen4 /v1/chat/completions/count_tokens via OpenHands LLM.get_token_count"
+            if exact_model_tokenizer
+            else "OpenHands LLM.get_token_count SDK fallback estimate"
+        ),
         "model_tokenizer_exact": exact_model_tokenizer,
+        "token_counter_status": token_count_status,
     }
     print(json.dumps(result, indent=2, sort_keys=True))
     if not result["planned_total_fits_context"] or not result["static_prompt_fits_budget"]:

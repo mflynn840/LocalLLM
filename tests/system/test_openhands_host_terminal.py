@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import select
+import shlex
 import socket
 import subprocess
 import sys
@@ -48,11 +49,14 @@ class HostTerminalIntegrationTests(unittest.TestCase):
             cls.server.wait(timeout=3)
         cls.tmp.cleanup()
 
-    def connect(self, cwd: Path | None = None) -> socket.socket:
+    def connect(self, cwd: Path | None = None, env: dict[str, str] | None = None) -> socket.socket:
         connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         connection.settimeout(5)
         connection.connect(self.socket_path)
-        connection.sendall((json.dumps({"cwd": str(cwd or self.root)}) + "\n").encode())
+        request = {"cwd": str(cwd or self.root)}
+        if env is not None:
+            request["env"] = env
+        connection.sendall((json.dumps(request) + "\n").encode())
         # Wait for the interactive login shell prompt before sending commands.
         # Otherwise PTY input can be echoed during shell startup and buffered
         # for execution only after the prompt appears.
@@ -142,6 +146,64 @@ class HostTerminalIntegrationTests(unittest.TestCase):
             self.assertIn("MOUNTED:0", result)
             self.assertIn("EXIT:23", result)
             self.assertIn("BACKGROUND:", result)
+        finally:
+            connection.close()
+
+    def test_shell_color_and_pager_settings_reach_host_terminal(self) -> None:
+        connection = self.connect(env={
+            "NO_COLOR": "1",
+            "FORCE_COLOR": "0",
+            "PAGER": "cat",
+            "GIT_PAGER": "cat",
+            "TERM": "dumb",
+            "COLUMNS": "120",
+            "LINES": "40",
+            "CLICOLOR": "0",
+            "CLICOLOR_FORCE": "0",
+            "LS_COLORS": "",
+        })
+        try:
+            result = self.run_commands(
+                connection,
+                "python3 -c 'import os; assert os.environ.get(\"NO_COLOR\") == \"1\"; "
+                "assert os.environ.get(\"FORCE_COLOR\") == \"0\"; "
+                "assert os.environ.get(\"PAGER\") == \"cat\"; "
+                "assert os.environ.get(\"GIT_PAGER\") == \"cat\"; "
+                "assert os.environ.get(\"TERM\") == \"dumb\"; "
+                "assert os.environ.get(\"COLUMNS\") == \"120\"; "
+                "assert os.environ.get(\"LINES\") == \"40\"; "
+                "assert os.environ.get(\"CLICOLOR_FORCE\") == \"0\"; "
+                "import subprocess; assert subprocess.check_output([\"tput\",\"cols\"], text=True).strip() == \"120\"; "
+                "assert subprocess.check_output([\"stty\",\"size\"], text=True).strip() == \"40 120\"; "
+                "print(\"SHELL_ENV_OK\")'; "
+                "git -C " + shlex.quote(str(ROOT)) + " log --oneline -3; "
+                "grep --color=auto 'a' <<< 'a'; "
+                "python3 -c 'print(\"E2E_SHELL_COLOR_PAGER_DONE\")'",
+                "E2E_SHELL_COLOR_PAGER_DONE",
+            )
+            self.assertIn("SHELL_ENV_OK", result)
+            self.assertIn("E2E_SHELL_COLOR_PAGER_DONE", result)
+            self.assertNotRegex(result, r"\x1b\[[0-?]*[ -/]*[@-~]")
+            self.assertNotIn("Traceback", result)
+        finally:
+            connection.close()
+
+    def test_slow_command_does_not_bleed_into_next_pty_command(self) -> None:
+        connection = self.connect()
+        try:
+            connection.sendall(
+                b"sleep 15 && python3 -c 'print(\"PTY_FIRST_DONE\")'\n"
+            )
+            first = self.receive_until(connection, "PTY_FIRST_DONE", timeout=20)
+            self.assertIn("PTY_FIRST_DONE", first)
+
+            second = self.run_commands(
+                connection,
+                "python3 -c 'print(\"PTY_NEXT_CLEAN\")'",
+                "PTY_NEXT_CLEAN",
+            )
+            self.assertNotIn("__OH_COMMAND_FINISHED_", second)
+            self.assertIn("PTY_NEXT_CLEAN", second)
         finally:
             connection.close()
 

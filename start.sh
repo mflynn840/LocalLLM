@@ -42,7 +42,7 @@ if [[ -n "${QUANT:-}" ]]; then
 elif [[ -n "${MODEL:-}" ]]; then
     quant=""
 else
-    quant="${DEFAULT_QUANT-Q4_K_M}"
+    quant="${DEFAULT_QUANT-Q6_K}"
 fi
 context="${CONTEXT_SIZE_OVERRIDE:-}"
 web_search=""

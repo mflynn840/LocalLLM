@@ -2,6 +2,7 @@
 """Private Unix-socket PTY bridge. Commands run as the WSL user."""
 import json
 import errno
+import fcntl
 import os
 import pty
 import posixpath
@@ -13,6 +14,7 @@ import subprocess
 import sys
 import termios
 import signal
+import struct
 import time
 import hashlib
 import threading
@@ -25,6 +27,15 @@ SSH_HOSTS_PATH = os.path.join(os.path.dirname(__file__), "../../runtime/openhand
 SSH_TARGET_RE = re.compile(
     r"^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,63}|[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}@[A-Za-z0-9][A-Za-z0-9.-]{0,252})$"
 )
+
+
+def terminal_dimension(value: object, default: int) -> int:
+    """Return a sane terminal size, falling back for unset or invalid values."""
+    try:
+        dimension = int(value)
+    except (TypeError, ValueError):
+        return default
+    return dimension if 1 <= dimension <= 1000 else default
 
 
 def valid_ssh_target(target: object) -> bool:
@@ -323,21 +334,31 @@ def handle_connection(conn: socket.socket, workspace: str) -> None:
         if not os.path.isdir(cwd) or not os.access(cwd, os.R_OK | os.X_OK):
             conn.sendall(b"ERROR: working directory must exist and be accessible to the WSL user\n")
             return
+        client_env = request.get("env") or {}
+        if not isinstance(client_env, dict):
+            client_env = {}
+        columns = terminal_dimension(client_env.get("COLUMNS"), 120)
+        lines = terminal_dimension(client_env.get("LINES"), 40)
         pid, master = pty.fork()
         if pid == 0:
             os.chdir(cwd)
             shell_env = os.environ.copy()
-            client_env = request.get("env") or {}
-            if isinstance(client_env, dict):
-                for key in ("PS1", "PS2", "TERM"):
-                    value = client_env.get(key)
-                    if isinstance(value, str) and len(value) <= 512:
-                        shell_env[key] = value
+            for key in (
+                "PS1", "PS2", "TERM", "COLUMNS", "LINES", "NO_COLOR", "FORCE_COLOR", "PAGER",
+                "GIT_PAGER", "CLICOLOR", "CLICOLOR_FORCE", "LS_COLORS",
+            ):
+                value = client_env.get(key)
+                if isinstance(value, str) and len(value) <= 512:
+                    shell_env[key] = value
+            shell_env["COLUMNS"] = str(columns)
+            shell_env["LINES"] = str(lines)
             # Match OpenHands' SubprocessTerminal launch (`bash -i`). Login
             # profiles can rewrite PROMPT_COMMAND and break its sentinel-based
             # readiness handshake; the host daemon already inherits the user's
             # startup PATH and interactive Bash still sources ~/.bashrc.
             os.execvpe("/bin/bash", ["/bin/bash", "-i"], shell_env)
+        else:
+            fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", lines, columns, 0, 0))
         child_status = None
         disconnected = False
         try:
@@ -444,7 +465,13 @@ def client(path: str) -> None:
             # TerminalExecutor launches this client with its prompt marker in PS1.
             # Relay the harmless terminal settings so the host shell passes its
             # readiness handshake and subsequent command-boundary detection.
-            "env": {key: os.environ.get(key, "") for key in ("PS1", "PS2", "TERM")},
+            "env": {
+                key: os.environ.get(key, "")
+                for key in (
+                    "PS1", "PS2", "TERM", "COLUMNS", "LINES", "NO_COLOR", "FORCE_COLOR",
+                    "PAGER", "GIT_PAGER", "CLICOLOR", "CLICOLOR_FORCE", "LS_COLORS",
+                )
+            },
         }) + "\n").encode())
         while True:
             readable, _, _ = select.select([sock, sys.stdin], [], [])

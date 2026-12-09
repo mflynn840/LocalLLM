@@ -124,6 +124,7 @@ class Task(BaseModel):
     evaluator_config: dict[str, Any] = Field(default_factory=dict)
     scoring_rubric: dict[str, RubricCriterion] = Field(default_factory=dict)
     context_window_bytes: int | None = Field(default=None, gt=0)
+    context_window_tokens: int | None = Field(default=None, gt=0)
     long_running_process_policy: Literal["terminate_before_evaluation"] = (
         "terminate_before_evaluation"
     )
@@ -161,8 +162,12 @@ class Model(BaseModel):
     model: str = "fake"
     api_key_env: str | None = None
     context_window_tokens: int = Field(default=8192, gt=0)
-    context_window_bytes: int = Field(default=32768, gt=0)
-    output_reserve_bytes: int = Field(default=4096, ge=0)
+    context_window_bytes: int | None = Field(default=32768, gt=0)
+    output_reserve_bytes: int | None = Field(default=4096, ge=0)
+    output_reserve_tokens: int | None = Field(default=None, ge=0)
+    prompt_safety_margin_tokens: int = Field(default=0, ge=0)
+    tokenizer_endpoint: str | None = None
+    tokenizer_api_key_env: str | None = None
     max_tokens: int = Field(default=1024, gt=0)
     timeout_seconds: float = Field(default=60, gt=0)
     max_retries: int = Field(default=0, ge=0, le=5)
@@ -170,6 +175,7 @@ class Model(BaseModel):
     temperature: float | None = Field(default=None, ge=0, le=2)
     top_p: float | None = Field(default=None, gt=0, le=1)
     top_k: int | None = Field(default=None, gt=0)
+    presence_penalty: float | None = Field(default=None, ge=-2, le=2)
     seed: int | None = None
     capabilities: list[str] = []
     revision: str | None = None
@@ -186,8 +192,35 @@ def validate_model(model: Model) -> list[str]:
     errors = []
     if model.max_tokens > model.context_window_tokens:
         errors.append("maximum output exceeds context window")
-    if model.output_reserve_bytes >= model.context_window_bytes:
-        errors.append("output byte reserve must be smaller than the context byte ceiling")
+    if model.tokenizer_endpoint:
+        tokenizer_endpoint = urlsplit(model.tokenizer_endpoint)
+        if (
+            tokenizer_endpoint.scheme not in ("http", "https")
+            or not tokenizer_endpoint.hostname
+            or tokenizer_endpoint.username
+            or tokenizer_endpoint.password
+            or tokenizer_endpoint.query
+            or tokenizer_endpoint.fragment
+        ):
+            errors.append("tokenizer endpoint must be an HTTP(S) URL without credentials or query")
+        if not model.tokenizer_api_key_env:
+            errors.append("exact tokenizer endpoint requires tokenizer_api_key_env")
+        elif not os.getenv(model.tokenizer_api_key_env):
+            errors.append(
+                f"tokenizer authentication environment variable {model.tokenizer_api_key_env} is missing"
+            )
+        reserve = model.output_reserve_tokens or model.max_tokens
+        if reserve + model.prompt_safety_margin_tokens >= model.context_window_tokens:
+            errors.append("output reserve and prompt safety margin must fit inside the token context")
+    else:
+        if model.context_window_bytes is None:
+            errors.append("context_window_bytes is required when exact token counting is disabled")
+        if model.output_reserve_bytes is None:
+            errors.append("output_reserve_bytes is required when exact token counting is disabled")
+        elif model.context_window_bytes is None:
+            errors.append("context_window_bytes is required when exact token counting is disabled")
+        elif model.output_reserve_bytes >= model.context_window_bytes:
+            errors.append("output byte reserve must be smaller than the context byte ceiling")
     if model.backend == "openai":
         if not model.endpoint:
             errors.append("OpenAI-compatible endpoint is required")

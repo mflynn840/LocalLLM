@@ -56,6 +56,13 @@
   color: #f4f4f5;
   font: 500 13px/1.4 system-ui, sans-serif;
 }
+.local-child-model-picker {
+  position: relative;
+  display: inline-flex;
+  z-index: 70;
+  color: #f4f4f5;
+  font: 500 13px/1.4 system-ui, sans-serif;
+}
 .local-context-picker {
   position: relative;
   display: inline-flex;
@@ -80,6 +87,8 @@
 .local-effort-picker[hidden] { display: none; }
 .local-model-picker summary,
 .local-model-menu,
+.local-child-model-picker summary,
+.local-child-model-menu,
 .local-context-picker summary,
 .local-context-menu,
 .local-effort-picker summary,
@@ -92,10 +101,12 @@
   box-shadow: 0 4px 20px #0004;
 }
 .local-model-picker summary,
+.local-child-model-picker summary,
 .local-context-picker summary,
 .local-effort-picker summary,
 .local-workspace-picker summary { cursor: pointer; padding: 6px 10px; }
 .local-model-picker summary::-webkit-details-marker,
+.local-child-model-picker summary::-webkit-details-marker,
 .local-context-picker summary::-webkit-details-marker,
 .local-effort-picker summary::-webkit-details-marker,
 .local-workspace-picker summary::-webkit-details-marker { display: none; }
@@ -107,6 +118,14 @@
   width: min(360px, calc(100vw - 2rem));
   max-height: min(70vh, 640px);
   overflow-y: auto;
+  padding: 12px;
+}
+.local-child-model-menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  box-sizing: border-box;
+  width: min(320px, calc(100vw - 2rem));
   padding: 12px;
 }
 .local-context-menu {
@@ -169,6 +188,16 @@
 .local-model-menu label { display: grid; gap: 4px; margin-top: 8px; }
 .local-model-menu select { width: 100%; }
 .local-model-menu select:disabled { opacity: .6; }
+.local-child-model-menu label { display: grid; gap: 4px; }
+.local-child-model-menu select {
+  width: 100%;
+  border: 1px solid #52525b;
+  border-radius: 6px;
+  background: #18181b;
+  color: #f4f4f5;
+  padding: 6px 8px;
+}
+.local-child-model-menu [role=status] { margin: 8px 0 0; color: #d4d4d8; font-size: 12px; }
 .local-context-menu label { display: grid; gap: 4px; }
 .local-context-menu select {
   width: 100%;

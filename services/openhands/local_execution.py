@@ -3,6 +3,7 @@
 import os
 import re
 import logging
+import threading
 from dataclasses import replace
 from pathlib import Path
 from pydantic import SecretStr
@@ -11,11 +12,13 @@ from openhands.sdk.context.agent_context import AgentContext
 from openhands.sdk.launch import AgentLaunchError, ResolvedLaunch
 from openhands.sdk.settings.model import OpenHandsAgentSettings
 from openhands.sdk.tool.defaults import resolve_tool_specs
+from .qwen_token_count import install_exact_qwen_token_count
 from .prompt_budget import resolve_context_budget
 from .skill_selection import rank_skills, select_mcp_servers
 
 logger = logging.getLogger(__name__)
 _LOCAL_SUB_AGENTS_REGISTERED = False
+_LOCAL_SUB_AGENTS_LOCK = threading.RLock()
 
 
 def register_local_sub_agents():
@@ -28,56 +31,62 @@ def register_local_sub_agents():
     from .async_subagents import register_async_task_toolset
 
     register_async_task_toolset()
-    if _LOCAL_SUB_AGENTS_REGISTERED:
-        return
+    with _LOCAL_SUB_AGENTS_LOCK:
+        if _LOCAL_SUB_AGENTS_REGISTERED:
+            return
 
-    from openhands.sdk.subagent import (
-        agent_definition_to_factory,
-        get_registered_agent_definitions,
-        load_agents_from_dir,
-        register_agent_if_absent,
-    )
-
-    agents_dir = Path.home() / ".agents" / "agents"
-    existing_definitions = {
-        definition.name: definition
-        for definition in get_registered_agent_definitions()
-    }
-
-    def signature(definition):
-        if not hasattr(definition, "model_dump"):
-            return None
-        return definition.model_dump(mode="json", exclude={"source", "level"})
-
-    def same_trusted_definition(existing, expected):
-        if existing is None or getattr(existing, "level", None) != "user":
-            return False
-        existing_source = getattr(existing, "source", None)
-        expected_source = getattr(expected, "source", None)
-        if not existing_source or not expected_source:
-            return False
-        if Path(existing_source).resolve() != Path(expected_source).resolve():
-            return False
-        return signature(existing) == signature(expected)
-
-    for definition in load_agents_from_dir(agents_dir):
-        registered = register_agent_if_absent(
-            name=definition.name,
-            factory_func=agent_definition_to_factory(definition),
-            description=definition,
+        from openhands.sdk.subagent import (
+            agent_definition_to_factory,
+            get_registered_agent_definitions,
+            load_agents_from_dir,
+            register_agent_if_absent,
         )
-        if not registered:
-            existing = existing_definitions.get(definition.name)
-            if same_trusted_definition(existing, definition):
-                # Conversation initialization loads user agent files too. Its
-                # discovery level is metadata, so only the same file and same
-                # definition are safe to treat as an idempotent registration.
-                continue
-            raise RuntimeError(
-                f"Sub-agent name {definition.name!r} in {agents_dir} clashes with an "
-                "already registered agent; rename it."
+
+        agents_dir = Path.home() / ".agents" / "agents"
+
+        def signature(definition):
+            if not hasattr(definition, "model_dump"):
+                return None
+            return definition.model_dump(mode="json", exclude={"source", "level"})
+
+        def same_trusted_definition(existing, expected):
+            if existing is None:
+                return False
+            existing_source = getattr(existing, "source", None)
+            expected_source = getattr(expected, "source", None)
+            if not existing_source or not expected_source:
+                return False
+            try:
+                expected_path = Path(expected_source).resolve()
+                same_source = Path(existing_source).resolve() == expected_path
+                trusted_source = expected_path.is_relative_to(agents_dir.resolve())
+            except (OSError, TypeError, ValueError):
+                return False
+            return same_source and trusted_source and signature(existing) == signature(expected)
+
+        for definition in load_agents_from_dir(agents_dir):
+            registered = register_agent_if_absent(
+                name=definition.name,
+                factory_func=agent_definition_to_factory(definition),
+                description=definition,
             )
-    _LOCAL_SUB_AGENTS_REGISTERED = True
+            if not registered:
+                # Refresh after a failed insert: the same definition may have
+                # been registered by Canvas discovery or a concurrent launch.
+                existing = next(
+                    (
+                        item for item in get_registered_agent_definitions()
+                        if item.name == definition.name
+                    ),
+                    None,
+                )
+                if same_trusted_definition(existing, definition):
+                    continue
+                raise RuntimeError(
+                    f"Sub-agent name {definition.name!r} in {agents_dir} clashes with an "
+                    "already registered agent; rename it."
+                )
+        _LOCAL_SUB_AGENTS_REGISTERED = True
 
 VISUAL_VERIFICATION_GUIDANCE = """<visual-verification>
 When a task produces a visible artifact, inspect its render or screenshot before completion when an image tool is available. State any verification blocker plainly.
@@ -292,6 +301,19 @@ def apply_terminal_mode(source, request):
             "terminal_type": "subprocess",
             "shell_path": "/usr/local/bin/openhands-host-terminal",
             "max_observation_wait_seconds": 45,
+                "env": {
+                    **tool.params.get("env", {}),
+                    "NO_COLOR": "1",
+                    "FORCE_COLOR": "0",
+                    "PAGER": "cat",
+                    "GIT_PAGER": "cat",
+                    "TERM": "dumb",
+                    "COLUMNS": "120",
+                    "LINES": "40",
+                    "CLICOLOR": "0",
+                    "CLICOLOR_FORCE": "0",
+                    "LS_COLORS": "",
+                },
         }}) if tool.name in {"terminal", "TerminalTool"} else tool
         for tool in tools
     ]
@@ -389,7 +411,19 @@ def apply_model_selection(source, request):
     tags = request.tags or {}
     alias = tags.get("localmodel")
     if not alias:
-        return source
+        if not isinstance(source, ResolvedLaunch) or not isinstance(source.settings, OpenHandsAgentSettings):
+            return source
+        current_model = str(source.settings.llm.model)
+        configured_llm = os.environ.get("LLM_MODEL", "litellm_proxy/local-model")
+        if current_model not in {configured_llm, "litellm_proxy/local-model", "local-model"}:
+            return source
+        # Canvas's default profile stores the generic local-model route, so it
+        # has no model-picker tags. Resolve that route to the configured local
+        # model too, ensuring new default conversations receive the same Qwen
+        # sampling and context limits as conversations created from the picker.
+        alias = os.environ.get("OPENHANDS_DEFAULT_MODEL_ALIAS", "").strip()
+        if not alias:
+            return source
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", alias):
         raise AgentLaunchError("The selected local model alias is invalid.")
 
@@ -405,11 +439,16 @@ def apply_model_selection(source, request):
     if alias not in entries:
         raise AgentLaunchError("The selected model is not in the LocalLLM catalog.")
     default_quant, supported_quants = entries[alias]
-    quant = tags.get("localquant") or default_quant
+    quant = tags.get("localquant") or (
+        os.environ.get("MODEL_QUEUE_BACKEND_QUANT") if not tags.get("localmodel") else None
+    ) or default_quant
     if quant not in supported_quants:
         raise AgentLaunchError("The selected quantization is not available for this model.")
 
-    context_value = tags.get("localcontext", "32768")
+    context_value = tags.get(
+        "localcontext",
+        os.environ.get("OPENHANDS_DEFAULT_CONTEXT", "32768"),
+    )
     try:
         context = int(context_value)
     except (TypeError, ValueError) as exc:
@@ -472,11 +511,12 @@ def apply_model_selection(source, request):
         })
     if "qwen" in alias.lower():
         try:
-            temperature = float(os.environ.get("OPENHANDS_QWEN_TEMPERATURE", "1.0"))
+            temperature = float(os.environ.get("OPENHANDS_QWEN_TEMPERATURE", "0.4"))
             top_p = float(os.environ.get("OPENHANDS_QWEN_TOP_P", "0.95"))
             top_k = int(os.environ.get("OPENHANDS_QWEN_TOP_K", "20"))
             presence_penalty = float(os.environ.get("OPENHANDS_QWEN_PRESENCE_PENALTY", "0.3"))
             thinking_budget = int(os.environ.get("OPENHANDS_QWEN_THINKING_BUDGET", "16384"))
+            default_reasoning_effort = os.environ.get("OPENHANDS_QWEN_REASONING_EFFORT", "medium").strip().lower()
         except ValueError as exc:
             raise AgentLaunchError("The configured Qwen sampling or thinking budget is invalid.") from exc
         if (
@@ -485,6 +525,7 @@ def apply_model_selection(source, request):
             or top_k < 1
             or not 0 <= presence_penalty <= 2
             or thinking_budget < 1
+            or default_reasoning_effort not in {"none", "minimal", "low", "medium", "high", "xhigh", "max"}
         ):
             raise AgentLaunchError("The configured Qwen sampling or thinking budget is out of range.")
         configured_thinking_budget = getattr(llm, "extended_thinking_budget", None)
@@ -496,7 +537,7 @@ def apply_model_selection(source, request):
             "top_k": top_k,
             "litellm_extra_body": litellm_extra_body,
             "extended_thinking_budget": min(configured_thinking_budget or thinking_budget, thinking_budget),
-            "reasoning_effort": effort or getattr(llm, "reasoning_effort", None) or "medium",
+            "reasoning_effort": effort or default_reasoning_effort,
             "capability_overrides": {
                 **(llm.capability_overrides or {}),
                 "supports_reasoning_effort": True,
@@ -517,6 +558,41 @@ def apply_model_selection(source, request):
         })
     if effort:
         llm = llm.model_copy(update={"reasoning_effort": effort})
+    child_alias = tags.get("localchildmodel")
+    child_quant = tags.get("localchildquant")
+    if child_alias or child_quant:
+        if (
+            not isinstance(child_alias, str)
+            or not isinstance(child_quant, str)
+            or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", child_alias)
+            or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", child_quant)
+        ):
+            raise AgentLaunchError("The selected child model or quantization is invalid.")
+        child_entry = entries.get(child_alias)
+        if child_entry is None or child_quant not in child_entry[1]:
+            raise AgentLaunchError(
+                "The selected child model or quantization is not available in the LocalLLM catalog."
+            )
+        single_model_queue = os.environ.get(
+            "OPENHANDS_MODEL_QUEUE_SINGLE_MODEL", "true"
+        ).lower() != "false"
+        active_alias = (
+            os.environ.get("MODEL_QUEUE_BACKEND_ALIAS")
+            or os.environ.get("OPENHANDS_DEFAULT_MODEL_ALIAS")
+            or alias
+        )
+        active_quant = os.environ.get("MODEL_QUEUE_BACKEND_QUANT") or quant
+        if single_model_queue and (
+            child_alias != active_alias or child_quant != active_quant
+        ):
+            raise AgentLaunchError(
+                "The active backend serves one model. Select the same child model or use a multi-model backend."
+            )
+        from .async_subagents import SUBAGENT_MODEL_HEADER
+
+        extra_headers = dict(llm.extra_headers or {})
+        extra_headers[SUBAGENT_MODEL_HEADER] = f"{child_alias}|{child_quant}"
+        llm = llm.model_copy(update={"extra_headers": extra_headers})
     return replace(source, settings=source.settings.model_copy(update={
         "llm": llm,
         "condenser": condenser,
@@ -539,6 +615,9 @@ def apply_subagent_batching(source, request):
     if not tool_names.intersection({"task_tool_set", "tasktoolset"}):
         return source
 
+    asynchronous = os.environ.get("OPENHANDS_ASYNC_SUBAGENTS", "true").lower() in {
+        "1", "true", "yes", "on",
+    }
     try:
         queue_slots = max(1, int(os.environ.get(
             "MODEL_QUEUE_CONCURRENCY",
@@ -546,30 +625,49 @@ def apply_subagent_batching(source, request):
         )))
         configured_limit = int(os.environ.get(
             "OPENHANDS_SUBAGENT_MAX_ACTIVE",
-            str(min(queue_slots, 4)),
+            "6",
         ))
     except ValueError as exc:
         raise AgentLaunchError("The configured sub-agent concurrency limit is invalid.") from exc
     if configured_limit < 1:
         raise AgentLaunchError("The configured sub-agent concurrency limit must be positive.")
-    limit = min(4, configured_limit)
+    limit = min(6, configured_limit)
     context = settings.agent_context or AgentContext()
     suffix = (context.system_message_suffix or "").strip()
-    guidance = (
-        "For independent delegated work, issue multiple task calls in one assistant "
-        f"turn; up to {limit} children run concurrently and their completed results "
-        "return together. Do not call task_poll in this local mode. Keep task calls "
-        "separate from unrelated file or terminal mutations in that same turn."
-    )
+    if asynchronous:
+        guidance = (
+            "Use a registered sub-agent when the task has independent pieces whose "
+            "parallel investigation can save meaningful time; skip delegation for small, "
+            "simple, or tightly coupled work. For independent pieces, start the tasks "
+            "before waiting, then call task_poll with all task IDs and wait_seconds=30. "
+            "Poll only still-active IDs when useful, and do meaningful work between waits "
+            "instead of spinning. Call task_stop for a child that is no longer needed, "
+            "then poll it to confirm the terminal status. "
+            "Up to six children can be active; "
+            "model generations still queue behind the configured inference slots. "
+            "OpenHands applies the separately selected child model when configured. "
+            "Keep task starts separate from unrelated mutations in that turn."
+        )
+    else:
+        guidance = (
+            "Use a registered sub-agent when the task has independent pieces whose "
+            "parallel investigation can save meaningful time; skip delegation for small, "
+            "simple, or tightly coupled work. For independent work, issue multiple task "
+            f"calls in one assistant turn; up to {min(limit, queue_slots)} calls run at "
+            "once and their completed results return together. OpenHands applies the "
+            "separately selected child model when configured. Do not call task_poll. "
+            "Keep task calls separate from unrelated mutations in that turn."
+        )
     if guidance not in suffix:
         suffix = "\n\n".join(part for part in (suffix, guidance) if part)
     return replace(source, settings=settings.model_copy(update={
-        "tool_concurrency_limit": limit,
+        "tool_concurrency_limit": limit if asynchronous else min(limit, queue_slots),
         "agent_context": context.model_copy(update={"system_message_suffix": suffix}),
     }))
 
 
 def apply_launch_overrides(source, request):
+    install_exact_qwen_token_count()
     register_local_sub_agents()
     source = apply_llm_limits(source, request)
     source = apply_model_selection(source, request)

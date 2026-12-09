@@ -192,7 +192,7 @@ test("mounts model controls in the composer and workspace beside execution mode"
   const executionPicker = page.locator(".local-execution-picker");
   const workspacePicker = page.locator(".local-workspace-picker");
 
-  await expect(modelSummary).toHaveText("Model: Qwen4 35B A3B Heretic (Q4_K_M)");
+  await expect(modelSummary).toHaveText("Spawner: Qwen4 35B A3B Heretic (Q4_K_M)");
   await expect(contextPicker.locator("select")).toHaveValue("32768");
   await expect(effortPicker).toBeVisible();
   await expect(page.getByRole("button", { name: "Attach a file" })).toBeVisible();
@@ -291,7 +291,7 @@ test("switches models, constrains context choices, and preserves routed quantiza
   await llamaRow.locator("summary").click();
   await llamaRow.getByRole("button", { name: "Q4_K_M", exact: false }).click();
 
-  await expect(picker.locator("summary").first()).toHaveText("Model: Llama 3.1 8B (Q4_K_M)");
+  await expect(picker.locator("summary").first()).toHaveText("Spawner: Llama 3.1 8B (Q4_K_M)");
   await expect(page.locator(".local-effort-picker")).toBeHidden();
   await expect(page.locator(".local-context-picker select option").last()).toHaveAttribute("value", "131072");
   await expect.poll(() => page.evaluate(() => document.cookie)).toContain(`openhands_model=${llamaAlias}`);
@@ -330,7 +330,7 @@ test("downloads a model, reports progress, refreshes the catalog, and enables th
   await expect(refreshedLlama.getByRole("button", { name: "Q4_K_M · ready" })).toBeEnabled();
   await expect(refreshedLlama.getByRole("button", { name: "Ready", exact: true })).toBeDisabled();
   await refreshedLlama.getByRole("button", { name: "Q4_K_M · ready" }).click();
-  await expect(picker.locator("summary").first()).toHaveText("Model: Llama 3.1 8B (Q4_K_M)");
+  await expect(picker.locator("summary").first()).toHaveText("Spawner: Llama 3.1 8B (Q4_K_M)");
 });
 
 test("reads and changes context for the active conversation using its session key", async ({ page, openHands }) => {
@@ -424,7 +424,7 @@ test("falls back from a saved model that is no longer downloaded and routed", as
   ]);
   await page.reload();
 
-  await expect(page.locator(".local-model-picker summary").first()).toHaveText("Model: Qwen4 35B A3B Heretic (Q4_K_M)");
+  await expect(page.locator(".local-model-picker summary").first()).toHaveText("Spawner: Qwen4 35B A3B Heretic (Q4_K_M)");
 });
 
 test("keeps the model menu within a narrow mobile viewport", async ({ page, openHands }) => {

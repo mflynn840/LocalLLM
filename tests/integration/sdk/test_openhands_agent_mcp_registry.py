@@ -82,6 +82,7 @@ class OpenHandsAgentMCPRegistryTests(unittest.TestCase):
                  patch.object(CONFIGURE_MCP, "set_enabled"), \
                  patch.dict(os.environ, {
                      "OPENHANDS_WEB_SEARCH_MCP_ENABLED": "true",
+                 "OPENHANDS_MEMORY_MCP_API_KEY": "test-memory-key",
                      "OPENHANDS_POSTGRES_URI": "",
                      "OPENHANDS_GITHUB_TOKEN": "",
                      "OPENHANDS_SENTRY_TOKEN": "",

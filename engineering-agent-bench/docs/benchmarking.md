@@ -10,7 +10,7 @@ comparing models.
 Install the harness dependencies and list the task IDs:
 
 ```sh
-uv sync --extra dev
+uv sync --dev
 uv run bench tasks list
 ```
 
@@ -91,11 +91,17 @@ the named environment variable and is not passed to the task container. The
 server must support OpenAI-style tool calls and return prompt and completion
 token usage.
 
-The harness keeps model capability (`context_window_tokens`) separate from its
-serialized request budgets. Compaction and cumulative input limits count UTF-8
-bytes from messages plus enabled tool schemas; `context_window_bytes` is the
-request ceiling and `output_reserve_bytes` is held back for generated output.
-Reported prompt and completion usage remains in server-reported tokens.
+The harness keeps the model context ceiling separate from cumulative run input
+budgets. Models without a compatible tokenizer may use the explicit
+`context_window_bytes` ceiling; compaction then labels the budget as UTF-8
+bytes. For Qwen4 on Strata, configure `tokenizer_endpoint` and
+`tokenizer_api_key_env`: compaction counts the prompt and tool schemas through
+the same OpenAI chat-template path used to serve completions, and holds
+`output_reserve_tokens` for the completion. Keep a nonzero
+`prompt_safety_margin_tokens` only when a gateway adds prompt content after the
+counter sees it. Tokenizer errors fail the run instead of silently falling
+back to byte estimates. The independent cumulative task input cap remains
+measured in UTF-8 bytes, and reported usage remains the server's token counts.
 
 Validate the configuration. Add `--connect` to also request the server's
 `/models` endpoint:
@@ -117,7 +123,7 @@ for the LocalLLM Strata service. Start that service in a terminal:
 ```sh
 cd /home/michael/AI/LocalLLM
 STRATA_SET='vram-reserve-mib=2560' \
-  ./start.sh --mode backend --backend strata --model qwen4-35b-a3b-heretic --context 200000
+  ./start.sh --mode backend --backend strata --model qwen4-35b-a3b-heretic --context 250000
 ```
 
 After it reports ready, open a second terminal, load the existing LocalLLM
@@ -129,17 +135,19 @@ cd /home/michael/AI/LocalLLM/engineering-agent-bench
 set -a
 . /home/michael/AI/LocalLLM/.env
 set +a
-uv sync --extra dev
+uv sync --dev
 uv run bench models validate qwen4_heretic --connect
 ```
 
-The model config uses the `LITELLM_MASTER_KEY` environment variable. The
-runner redacts that value in logs and does not forward it to the task
-container. Keep the Q4_K_M quantization and 200,000-token context fixed when
-comparing results. The `STRATA_SET` reserve leaves about 2.5 GiB of VRAM free
-for the GPU-backed task containers on a shared RTX 5080. Other GPU processes
-and display use also affect the available amount. Never put the key in a model
-YAML file or command line.
+The model config uses `LITELLM_MASTER_KEY` for chat completions and
+`LLAMA_API_KEY` for Strata's exact tokenizer endpoint. The Strata API is
+published only on loopback at port 18102 by default; `STRATA_TOKENIZER_PORT`
+can change that port. The runner redacts both keys from logs and does not pass
+them into the task container. Keep Q6_K, the 250,000-token context, sampling
+settings, and hardware reserve fixed when comparing results. The `STRATA_SET`
+reserve leaves about 2.5 GiB of VRAM free for GPU-backed task containers on a
+shared RTX 5080. Other GPU processes and display use also affect the available
+amount. Never put a key in a model YAML file or command line.
 
 ## 3. Run one model against one task
 
@@ -308,7 +316,7 @@ Hailo hardware gate, export
 `ENGBENCH_HAILO_SSH_TARGET=jetson` in the harness shell before starting the
 experiment; the Jetson's Hailo device must be idle for that run.
 
-On a single RTX 5080, the Q4_K_M Strata server and GPU-backed Robotics/YOLO
+On a single RTX 5080, the Q6_K Strata server and GPU-backed Robotics/YOLO
 tasks share the same 16 GiB. The documented `vram-reserve-mib=2560` setting
 asks Strata to leave about 2.5 GiB free; verify `nvidia-smi` before starting a
 run because other GPU workloads change the available amount. If there is not

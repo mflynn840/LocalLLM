@@ -171,7 +171,8 @@ try:
         "A failed match returns closest lines to guide correction. "
         "If the block is ambiguous or awkward to quote, use replace_file_lines with "
         "the read line numbers and sha256. Use create_file only when the path does "
-        "not exist. For multi-file changes, use search_files to find candidate files "
+        "not exist, and always pass both path and content explicitly. For multi-file "
+        "changes, use search_files to find candidate files "
         "and hashes, then bulk_edit; it validates every file before committing. Set "
         "replace_all=true only for an intentional repeated replacement. If a hash is "
         "stale, reread before retrying. Inspect returned diffs. Use undo only after a "
@@ -265,22 +266,33 @@ try:
     profile_list = request_json(profiles_url)
     profile_updates = 0
     subagent_marker = "<async-subagent-delegation>"
+    tracked_task_marker = "<tracked-task-list-completion>"
+    tracked_task_guidance = (
+        f"{tracked_task_marker}\n"
+        "For every multi-step task, create and maintain a checklist with `task_tracker`. Mark an item done only after "
+        "its requested result has been implemented and verified. Resume from the existing list when continuing a "
+        "conversation, and keep working while permitted tasks remain incomplete. Leave blocked items open when user "
+        "input or approval is required.\n"
+        "</tracked-task-list-completion>"
+    )
     subagent_guidance = (
         f"{subagent_marker}\n"
-        "When the `task` tool is available, you can start up to six independent sub-agents in the background; "
-        "each start returns a task ID immediately. Delegate only when the work splits into self-contained pieces "
-        "that can reduce wall-clock work through independent execution or isolate long results. Start useful "
-        "children first, then use "
-        "`task_poll` with their IDs and a bounded wait to collect statuses and results; use `task_stop` if a child "
-        "is no longer needed, then poll to confirm it stopped. Keep polling until each "
-        "child is completed or has an error, then synthesize and verify the findings. Do not delegate trivial, "
-        "tightly coupled, or already-fast tasks. Children may share a local model or GPU queue, so do not claim a "
-        "speedup when inference is queued. In this Qwen setup the parent defaults to a 200k context and each "
-        "child uses up to 100k. The gateway and Strata share a bounded inference-slot count; requests beyond "
-        "the available slots wait in a FIFO queue, and six child conversations do not mean six simultaneous "
-        "model generations. Check task_poll for the exact result or any context-capacity error. "
-        "If this execution route does not expose the task tools, continue "
-        "without claiming delegation.\n"
+        "Use the sub-agent task tool when this profile exposes it and independent work can save meaningful time or "
+        "keep long results out of your context; skip trivial, tightly coupled, or already-fast tasks. Only the "
+        "opt-in Delegating-Engineer profile exposes that tool. If it is unavailable and delegation would materially "
+        "help, explain that the profile enables it and continue with the tools currently available; never imply that "
+        "you switched profiles or started a child. When the tool is available, start independent children in the "
+        "background before waiting, then call `task_poll` with all returned IDs and a bounded wait. Poll only "
+        "still-active IDs when useful; do meaningful work between waits instead of spinning. Use `task_stop` "
+        "when a child is no longer needed, then poll it to confirm the terminal status. Up to six task workers "
+        "may run; model "
+        "generations still queue behind the configured inference slots. Child "
+        "context, iteration count, and wall-clock time are bounded by each specialist profile. Read-only reviewers "
+        "have restricted inspection tools; write-capable children serialize in the shared workspace. If this "
+        "execution route does not expose the task tool, continue "
+        "without claiming delegation. If a task call is rejected without starting a child, correct and retry that "
+        "assignment once with shorter valid arguments; never duplicate an accepted child, and stop after a second "
+        "rejection.\n"
         "</async-subagent-delegation>"
     )
     core_profile_tools = [
@@ -290,15 +302,13 @@ try:
         {"name": "switch_llm"},
     ]
 
-    def enable_async_subagents(profile):
+    def remove_task_tool(profile):
         tools = profile.get("tools") or list(core_profile_tools)
-        tool_names = {
-            tool.get("name") if isinstance(tool, dict) else str(tool)
-            for tool in tools
-        }
-        if "task_tool_set" not in tool_names:
-            tools.append({"name": "task_tool_set"})
-        profile["tools"] = tools
+        profile["tools"] = [
+            tool for tool in tools
+            if (tool.get("name") if isinstance(tool, dict) else str(tool))
+            not in {"task_tool_set", "TaskToolSet"}
+        ]
 
     for profile_info in profile_list.get("profiles", []):
         name = profile_info.get("name")
@@ -308,7 +318,7 @@ try:
         profile = detail.get("profile", {})
         if profile.get("agent_kind") == "acp":
             continue
-        enable_async_subagents(profile)
+        remove_task_tool(profile)
         current = profile.get("system_message_suffix") or ""
         retained = re.sub(
             re.escape(evidence_start) + r".*?" + re.escape(evidence_end),
@@ -320,11 +330,17 @@ try:
             "", retained, flags=re.S,
         ).strip()
         retained = re.sub(
+            re.escape(tracked_task_marker)
+            + r".*?</tracked-task-list-completion>",
+            "", retained, flags=re.S,
+        ).strip()
+        retained = re.sub(
             r"<delegating-engineer-workflow>.*?</delegating-engineer-workflow>",
             "", retained, flags=re.S,
         ).strip()
         profile["system_message_suffix"] = (
             retained + "\n\n" + evidence_guidance + "\n\n" + subagent_guidance
+            + "\n\n" + tracked_task_guidance
         ).strip()
         request_json(f"{profiles_url}/{name}", method="POST", payload=profile)
         profile_updates += 1
@@ -335,17 +351,16 @@ try:
     default_checklist_marker = "<default-agent-checklist-completion>"
     default_checklist_guidance = (
         f"{default_checklist_marker}\n"
-        "For every task, keep an internal checklist of all requested deliverables, constraints, and follow-up "
-        "corrections. Before finishing, check each item against the actual result, not just the plan or attempted "
-        "work. Continue while any requested item remains incomplete and there is useful, permitted work to do. "
-        "Only finish once the whole checklist is complete. If an external blocker or required approval prevents an "
-        "item from being completed, finish independent work first, state the exact blocker, and never present the "
-        "checklist as complete.\n"
+        "For every multi-step task, create a task list with `task_tracker` and keep it current as you work. Before "
+        "finishing, verify each requested deliverable against the actual result, then mark its task done. Continue "
+        "while any task remains incomplete and useful, permitted work remains. Only finish once the full task list "
+        "is done. If an external blocker or required approval prevents completion, finish independent work first, "
+        "state the exact blocker, and leave blocked tasks incomplete.\n"
         "</default-agent-checklist-completion>"
     )
     default_detail = request_json(f"{profiles_url}/default")
     default_agent_profile = default_detail.get("profile", {})
-    enable_async_subagents(default_agent_profile)
+    remove_task_tool(default_agent_profile)
     suffix = default_agent_profile.get("system_message_suffix") or ""
     suffix = re.sub(
         re.escape(subagent_marker) + r".*?</async-subagent-delegation>",
@@ -426,9 +441,14 @@ try:
         f"{delegating_marker}\n"
         "For useful delegation, choose a registered specialist such as `repo-scout`, `test-runner`, "
         "`diff-reviewer`, or `scoped-implementer`. Give each child one bounded independent task with the exact "
-        "paths, command, and expected reply format. Start independent children in the background before calling "
-        "`task_poll`; verify completed results before relying on them. Keep implementation work in files you are "
-        "not editing concurrently.\n"
+        "paths, command, and expected reply format. Delegate when independent work can save meaningful time; "
+        "skip it for small, simple, or tightly coupled tasks. Start independent children in the background, "
+        "then call `task_poll` with all returned task IDs and a bounded wait. Poll only still-active IDs when "
+        "useful, doing meaningful work between waits instead of spinning. Call `task_stop` if a child is no "
+        "longer needed, then poll it to confirm the terminal status. "
+        "Up to six children can be active, but model generations still queue behind the configured inference "
+        "slots. Verify results "
+        "before relying on them, and avoid assigning overlapping edits.\n"
         "</delegating-engineer-workflow>"
     )
     upsert_selectable_profile(
@@ -699,6 +719,10 @@ try:
     # testing with Blender asset creation. MCP availability is profile-scoped
     # by local_execution.py so ordinary requests keep their current tool set.
     game_dev_profile_name = "Game-Development-Studio"
+    unity_project_path = (
+        os.environ.get("OPENHANDS_UNITY_PROJECT_PATH", "/home/michael/Code/Dealership-simulator").strip()
+        or "/home/michael/Code/Dealership-simulator"
+    )
     game_dev_marker = "<game-development-studio-workflow>"
     game_dev_guidance = (
         f"{game_dev_marker}\n"
@@ -710,7 +734,16 @@ try:
         "pipeline and conventions unless the user asks to change them. For technical Unity APIs, prefer live project "
         "reflection and version-matched Unity documentation over memory. Consult the Unity game-design guide at "
         "https://unity.com/resources/game-design-for-beginners and invoke the selected `unity-mcp-orchestrator` "
-        "skill when doing Unity Editor work.\n\n"
+        "skill when doing Unity Editor work.\n"
+        f"Use the exact mounted project root `{unity_project_path}` for Unity files and shell commands; do not "
+        "substitute the similarly named project nested under the LocalLLM repository. Confirm the root contains "
+        "`ProjectSettings/` and `Packages/manifest.json` before editing. Prefer connected Unity MCP script tools "
+        "when the Editor session is available. The local-file-edit MCP is configured with an extra workspace "
+        "root for this project: use its file tools with absolute paths under the exact mounted root. Every "
+        "`local-file-edit_create_file` call must include both `path` and `content`. The built-in OpenHands "
+        "`file_editor` uses its separate `/projects` workspace; do not assume it can access the Unity mount. Use "
+        "the host terminal for Unity CLI commands and as a filesystem fallback only when the mounted file-edit "
+        "MCP is unavailable.\n\n"
         "<game-design-and-playability>\n"
         "Begin with the player's intended feeling or fantasy, the player role, the main action they repeat, the core "
         "loop, a clear goal, and a small set of design pillars. Make a short one-page plan when scope is more than a "
@@ -765,10 +798,12 @@ try:
         "and pass `--project-path` on every command. A listed Unity MCP tool does not prove an Editor plugin is "
         "connected: read `mcpforunity://editor/state` once, and if it returns `no_unity_session` or an Editor call "
         "times out, stop retrying MCP calls and use the host Unity CLI. Resume MCP operations only after the resource "
-        "reports a ready, connected Editor. The OpenHands `file_editor` sees the mounted `/projects` workspace, "
-        "not arbitrary WSL host paths; use the host terminal for source edits in a Unity project outside that mount. "
-        "An ENOENT on a sibling temporary file means the file-editor process cannot see the host path. Verify the "
-        "contents after host-side writes. For MCP file-write validation or JSON errors, inspect the exact error and "
+        "reports a ready, connected Editor. This deployment mounts the Unity project root into local-file-edit MCP "
+        "as an allowed extra workspace; use its file tools with absolute paths there. Built-in `file_editor` uses "
+        "the separate `/projects` workspace and must not be assumed to access the Unity mount. Use the host terminal "
+        "for Unity CLI commands and as a filesystem fallback only when local-file-edit MCP is unavailable. An ENOENT "
+        "on a sibling temporary file means the editing process cannot see that path; check its mounts and allowed "
+        "roots. Verify file contents after writes. For MCP file-write validation or JSON errors, inspect the exact error and "
         "tool schema; a rejected call did not write a file and cannot establish a sync failure. Claim write corruption "
         "only after a successful call followed by a mismatched readback. Do not switch to base64 as a default "
         "workaround. Read the Unity Editor state first and wait until it is ready and not "

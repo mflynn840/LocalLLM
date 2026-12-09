@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -87,7 +88,7 @@ class OpenHandsModelLaunchTests(unittest.TestCase):
         self.assertEqual(llm.max_input_tokens, 192512)
         self.assertEqual(llm.max_output_tokens, 4096)
         self.assertEqual(llm.reasoning_effort, "high")
-        self.assertEqual(llm.temperature, 1.0)
+        self.assertEqual(llm.temperature, 0.4)
         self.assertEqual(llm.top_p, 0.95)
         self.assertEqual(llm.top_k, 20)
         self.assertEqual(llm.litellm_extra_body["presence_penalty"], 0.3)
@@ -100,6 +101,39 @@ class OpenHandsModelLaunchTests(unittest.TestCase):
         self.assertEqual(condenser.llm.model, llm.model)
         self.assertEqual(condenser.llm.max_input_tokens, llm.max_input_tokens)
         self.assertFalse(condenser.llm.stream)
+
+    def test_default_local_qwen_profile_gets_tuned_q6_settings_without_picker_tags(self):
+        settings = OpenHandsAgentSettings(
+            llm=LLM(model="litellm_proxy/local-model", reasoning_effort="high")
+        )
+        request = SimpleNamespace(tags={}, initial_message=SimpleNamespace(content=[]))
+        with patch.dict(os.environ, {
+            "OPENHANDS_MODEL_CATALOG_PATH": str(Path(__file__).resolve().parents[2] / "config/models.tsv"),
+            "LLM_MODEL": "litellm_proxy/local-model",
+            "OPENHANDS_DEFAULT_MODEL_ALIAS": "qwen4-35b-a3b-heretic",
+            "MODEL_QUEUE_BACKEND_QUANT": "Q6_K",
+            "OPENHANDS_DEFAULT_CONTEXT": "200000",
+            "CONTEXT_SIZE": "250000",
+            "OPENHANDS_MODEL_CONTEXT_MAX": "250000",
+            "OPENHANDS_QWEN4_CONTEXT_MAX": "250000",
+            "OPENHANDS_LLM_TIMEOUT": "500",
+            "LLM_BASE_URL": "http://openhands-llm-gateway:4000/v1",
+            "LLM_API_KEY": "test-key",
+        }):
+            launch = apply_model_selection(ResolvedLaunch(settings=settings), request)
+
+        llm = launch.settings.llm
+        self.assertEqual(
+            llm.model,
+            "litellm_proxy/openhands-qwen4-35b-a3b-heretic-qQ6_K-ctx200000",
+        )
+        self.assertEqual(llm.max_input_tokens, 195904)
+        self.assertEqual(llm.max_output_tokens, 4096)
+        self.assertEqual(llm.temperature, 0.4)
+        self.assertEqual(llm.top_p, 0.95)
+        self.assertEqual(llm.top_k, 20)
+        self.assertEqual(llm.litellm_extra_body["presence_penalty"], 0.3)
+        self.assertEqual(llm.reasoning_effort, "medium")
 
     def test_input_token_budget_from_parent_normalizes_to_total_context_window(self):
         settings = OpenHandsAgentSettings(llm=LLM(model="litellm_proxy/local-model"))
