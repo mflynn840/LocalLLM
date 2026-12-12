@@ -37,6 +37,7 @@ __pypackages__/
 .python-version
 # Vendored interpreter pins are part of the committed upstream snapshots.
 !services/openhands/third_party/**/.python-version
+!heretic/**/.python-version
 .pdm-python
 .pdm-build/
 Pipfile.lock

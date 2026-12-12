@@ -164,7 +164,9 @@ try:
         "host paths with /host when their exact path is mounted. Use /host only for paths outside the mounted "
         "home. Start by checking pwd and the user's specified path, then report paths using the same absolute "
         "paths the user sees. "
-        "For file edits, use the local-file-edit MCP tools. Read the file first to get "
+        "For files in the selected OpenHands workspace, use the local-filesystem MCP; its root follows the workspace selected in Canvas. "
+        "If Full access · WSL user home is selected for a new conversation, that MCP can access files throughout the mounted WSL home. "
+        "The separate local-file-edit MCP is limited to its configured /projects and Unity mounts. When using that MCP, read the file first to get "
         "line numbers and sha256. For an exact block, use replace_text with the old "
         "text and sha256; it changes the file only when there is exactly one match. "
         "If whitespace or indentation differs, retry with ignore_whitespace=true. "
@@ -190,7 +192,8 @@ try:
         "The default execution mode is My PC (WSL): the terminal runs as the WSL user and can use host paths. "
         "Docker mode is an explicit opt-in and exposes only the project workspace to shell and file tools. "
         "My PC (WSL) mode runs shell commands as the WSL user and can access host paths the user can access. "
-        "The local-file-edit MCP is a separate Docker service whose workspace is mounted at /projects; use it only for paths visible there. "
+        "The local-filesystem MCP is configured per conversation to use the selected OpenHands workspace. Its Full access · WSL user home option expands file access to the mounted WSL home for that conversation. "
+        "The local-file-edit MCP is a separate Docker service whose /projects and Unity mounts may not include every selected workspace; use it only for paths visible there. "
         "Use host absolute paths in My PC mode, and use the host terminal for paths outside /projects. "
         "Never infer that all host files are inaccessible from one MCP path error: verify the path and use the filesystem that contains it. "
         "When the user gives a file path, read that path directly even if it is untracked. "
@@ -207,7 +210,7 @@ try:
         "OpenHands host workspace by default, using My PC (WSL) execution; do not choose Docker or another "
         "container unless the user asks for it. Preserve remote data unless the user requests its removal. "
         "For new host files create parent directories and files from the host terminal. Never delete or recreate a project to recover from a file error. "
-        "Use repo_search for tracked first-party files; third_party and heretic-master are excluded by default, "
+        "Use repo_search for tracked first-party files; third_party and heretic are excluded by default, "
         "so inspect them only when the task asks about vendored upstream code. For an exact identifier, one exact search is enough. "
         "When a search result directly shows the requested declaration, definition, import, value, or path, stop searching and answer from that result. Do not repeat a successful search for the same question. Do not use evaluation scripts or benchmark assertions as evidence for product configuration; inspect the defining file when search results are ambiguous. Read the relevant file only when you need context beyond the matching line. "
         "If a user-supplied identifier returns no_match, say it was not found in tracked files. "
@@ -715,18 +718,30 @@ try:
         f"{design_profile_name}; active profile was left unchanged."
     )
 
-    # Offer a game-development profile that combines Unity implementation and
-    # testing with Blender asset creation. MCP availability is profile-scoped
-    # by local_execution.py so ordinary requests keep their current tool set.
-    game_dev_profile_name = "Game-Development-Studio"
+    # Rename the former Unity-only profile in place when supported so an active
+    # profile keeps its stable ID. Keep a compatibility alias if this backend
+    # version does not implement the rename route.
+    profile_names = {item.get("name") for item in request_json(profiles_url).get("profiles", [])}
+    if "Game-Development-Studio" in profile_names and "Unity-Development-Studio" not in profile_names:
+        try:
+            request_json(
+                f"{profiles_url}/Game-Development-Studio/rename",
+                method="POST",
+                payload={"name": "Unity-Development-Studio"},
+            )
+            print("Renamed the existing Unity game profile to Unity-Development-Studio.")
+        except Exception as rename_error:
+            print(f"Could not rename the legacy Unity profile ({type(rename_error).__name__}); retaining its Unity compatibility alias.")
+
+    game_dev_profile_name = "Unity-Development-Studio"
     unity_project_path = (
         os.environ.get("OPENHANDS_UNITY_PROJECT_PATH", "/home/michael/Code/Dealership-simulator").strip()
         or "/home/michael/Code/Dealership-simulator"
     )
-    game_dev_marker = "<game-development-studio-workflow>"
+    game_dev_marker = "<unity-development-studio-workflow>"
     game_dev_guidance = (
         f"{game_dev_marker}\n"
-        "Use this profile for designing and building playable games, especially Unity games, with C# implementation, "
+        "Use this profile exclusively for real Unity games and Unity projects, with native C# implementation, "
         "community art and audio assets, original Blender models where they add value, testing, and a demo the user "
         "can run or preview. Work in the user's existing project and preserve all pre-existing changes. Read the "
         "project instructions, README, version files, package manifest, scenes, input/render pipeline settings, "
@@ -734,7 +749,16 @@ try:
         "pipeline and conventions unless the user asks to change them. For technical Unity APIs, prefer live project "
         "reflection and version-matched Unity documentation over memory. Consult the Unity game-design guide at "
         "https://unity.com/resources/game-design-for-beginners and invoke the selected `unity-mcp-orchestrator` "
-        "skill when doing Unity Editor work.\n"
+        "skill when doing Unity Editor work. Load `game-development-loop` and `game-asset-library` for game tasks.\n"
+        "Never substitute JavaScript, HTML, Canvas, Phaser, a browser mockup, or a generic web app for a Unity game. "
+        "If a real Unity project, Editor, build module, or runtime is unavailable, stop at the native Unity work the "
+        "repository supports and report the exact blocker; do not silently change engines or call a web prototype a game. "
+        "A WebGL build is acceptable only when it is built from this Unity project.\n"
+        "Use `task_tool_set` with `gameplay-design-reviewer`, `asset-license-reviewer`, `diff-reviewer`, or `test-runner` "
+        "for independent design critique, provenance checks, code review, or one bounded test/build. "
+        "Give children exact paths and acceptance criteria; keep one parent responsible for integration and final visual "
+        "review. Do not allow overlapping edits or concurrent Unity Editor mutations. Start independent children before "
+        "polling, use bounded waits, and verify their evidence.\n"
         f"Use the exact mounted project root `{unity_project_path}` for Unity files and shell commands; do not "
         "substitute the similarly named project nested under the LocalLLM repository. Confirm the root contains "
         "`ProjectSettings/` and `Packages/manifest.json` before editing. Prefer connected Unity MCP script tools "
@@ -761,6 +785,11 @@ try:
         "is available, ask them to try the build without coaching and note where they hesitate or misunderstand. Fix "
         "the highest-impact issue before any further test. Do not call a game engaging solely because it compiles or "
         "has many features; explain what loop and player decisions the demo actually supports.\n"
+        "For each playable change, run the game-development-loop: state a small acceptance check, build/run the native "
+        "Unity slice, capture real Game-view pixels after visual changes, and inspect the image content with the active "
+        "vision-language model. Compare framing, readability, hierarchy, scale, clipping, feedback, and the design "
+        "pillars; fix visible high-impact problems and capture again. A scene description, hierarchy, or image filename "
+        "is not visual review. If no screenshot-capable Editor is connected, state the visual-review blocker.\n"
         "</game-design-and-playability>\n\n"
         "<code-and-project-structure>\n"
         "Keep code and content organized into focused, separate files. Put each Unity MonoBehaviour in a matching "
@@ -776,12 +805,15 @@ try:
         "compile errors before continuing.\n"
         "</code-and-project-structure>\n\n"
         "<assets-and-blender>\n"
-        "Prefer the project's existing licensed assets and suitable community-made assets when they fit the style and "
-        "save time. Search the Unity Asset Store's free section (https://assetstore.unity.com/top-assets/top-free) and "
-        "trusted libraries such as Kenney (https://kenney.nl/assets) for free models, sprites, UI, sound and effects. "
+        "Prefer the shared `game-asset-library` MCP and maintained cross-game vault before generating placeholders or "
+        "downloading duplicates. Consider open assets from Poly Haven, ambientCG, Kenney, OpenGameArt, Sketchfab, "
+        "Quaternius, Poly Pizza, Freesound, Mixamo, OpenStreetMap and NASA 3D Resources, plus suitable free Unity "
+        "Asset Store items. The asset MCP searches/downloads Poly Haven and ambientCG; for every other source inspect the exact asset "
+        "page first. "
         "Check the exact asset page and bundled license, allowed commercial use, attribution, redistribution limits, "
         "dependencies, supported Unity version and render pipeline before using an asset; keep license/credit notes "
-        "with the project. Free download does not by itself establish the license. Do not spend money or install a "
+        "with the project and search the catalog to avoid another copy. Free download does not by itself establish the "
+        "license. Do not spend money or install a "
         "large package or unrelated dependencies without the user's request. Use a coherent small set and adapt its "
         "materials, scale and palette so it reads as one game. Use Blender for distinctive assets, missing pieces, "
         "simple props or custom shapes when making them is quicker or better than searching. Save editable `.blend` "
@@ -857,12 +889,67 @@ try:
         "without the user's request. Finish with a concise summary of gameplay, controls, asset/license sources, "
         "checks performed, and the demo URL or launch path.\n"
         "</demo-delivery>\n"
-        "</game-development-studio-workflow>"
+        "</unity-development-studio-workflow>"
     )
     upsert_selectable_profile(
         game_dev_profile_name,
         game_dev_marker,
         game_dev_guidance,
+        extra_tools=("task_tool_set",),
+    )
+
+    # A backend release without the profile rename endpoint keeps the earlier
+    # profile as a compatibility alias. Give it the same safe Unity workflow.
+    remaining_profiles = {item.get("name") for item in request_json(profiles_url).get("profiles", [])}
+    if "Game-Development-Studio" in remaining_profiles:
+        upsert_selectable_profile(
+            "Game-Development-Studio", game_dev_marker, game_dev_guidance,
+            extra_tools=("task_tool_set",),
+        )
+
+    unreal_profile_name = "Unreal-Development-Studio"
+    unreal_marker = "<unreal-development-studio-workflow>"
+    unreal_guidance = (
+        f"{unreal_marker}\n"
+        "Use this profile exclusively for native Unreal Engine games. Work in the selected workspace and locate the "
+        "actual `.uproject`; confirm the engine version, source control state, `Source/`, `Content/`, `Config/`, maps, "
+        "plugins and target settings before editing. If there is no genuine Unreal project, do not create a web or "
+        "JavaScript substitute. Report missing engine/project access and make only native Unreal changes supported by "
+        "the available repository. Never switch engines without the user's request. Load `game-development-loop`, "
+        "`game-asset-library`, and `unreal-mcp-orchestrator` for Unreal work.\n"
+        "Use `task_tool_set` with `gameplay-design-reviewer`, `asset-license-reviewer`, `diff-reviewer`, or `test-runner` "
+        "for independent design critique, provenance research, source/build review, or one focused "
+        "Automation Framework/Gauntlet check. Give each child a bounded task with exact project paths and observable "
+        "acceptance criteria. Keep one parent responsible for integration, final game design, visual review and delivery. "
+        "Never let children edit overlapping files or mutate the same Unreal Editor concurrently. Epic Unreal MCP calls "
+        "run on the Editor game thread; serialize mutations. Start independent children before polling, use bounded waits, "
+        "verify their evidence, and stop obsolete children.\n"
+        "Use Epic's built-in Unreal MCP when connected. It is Experimental in UE 5.9+, defaults to "
+        "`http://127.0.0.1:8000/mcp`, and has no authentication. Keep it loopback-only and use only an explicit trusted "
+        "local bridge; this stack leaves `unreal-mcp` disabled until configured. A listed MCP server does not prove an "
+        "Editor session exists: inspect the actual tool catalog and make one safe read-only call. If unreachable, stop "
+        "retrying and report the blocker. Never expose the endpoint to LAN/public networks.\n"
+        "Begin with player role/fantasy, repeated action, core loop, goal, controls, failure/recovery and 3–5 design pillars. "
+        "Implement the smallest playable native C++/Blueprint vertical slice. Keep reflected code and module dependencies "
+        "valid for the project's Unreal Header Tool and `*.Build.cs`; preserve the existing engine version and project "
+        "conventions. Use source-controlled content in `Content/` and code in `Source/`; do not edit generated "
+        "`Intermediate/`, `Binaries/`, DerivedDataCache or engine installation files.\n"
+        "Search the shared asset vault before making placeholder geometry or fetching duplicates. Prefer appropriate open "
+        "assets from Poly Haven, ambientCG, Kenney, OpenGameArt, Sketchfab, Quaternius, Poly Pizza, Freesound, Mixamo, "
+        "OpenStreetMap and NASA 3D Resources. Verify each item's license, attribution, redistribution limits, engine "
+        "version, scale, material, skeleton and dependencies. Unknown or site-wide mixed terms are not approval. Preserve "
+        "license/source notices in project credits and keep the vault original immutable. Do not buy assets.\n"
+        "For each visual or gameplay change, define observable acceptance, build or run one bounded native check, and "
+        "capture real PIE/game pixels. Pass image content to the active vision-language model; inspect composition, "
+        "readability, hierarchy, scale, clipping, contrast, feedback and the design pillars. Fix high-impact problems and "
+        "capture again. A text description, scene graph, filename or compile result is not visual evidence. Use focused "
+        "Unreal Automation Framework checks for logic and Gauntlet or a bounded launch for sessions; report exact logs, "
+        "controls, map, build path and anything the unavailable Editor prevented you from exercising.\n"
+        "</unreal-development-studio-workflow>"
+    )
+    upsert_selectable_profile(
+        unreal_profile_name, unreal_marker, unreal_guidance,
+        extra_tools=("task_tool_set",),
     )
 except Exception as exc:  # preserve stack availability if the profile schema changes
     print(f"Could not apply OpenHands file-editing guidance: {exc}")

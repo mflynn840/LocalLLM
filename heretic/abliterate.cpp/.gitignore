@@ -1,0 +1,10 @@
+*.kate-swp
+negative.txt
+positive.txt
+harmful.txt
+harmless.txt
+completions.txt
+*.pt
+*.safetensors
+*.npy
+converter/refusal-gens.jsonl

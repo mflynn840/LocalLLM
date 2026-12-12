@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "skill_count": 25,
+  "skill_count": 28,
   "skills": [
     {
       "name": "benchmark-design",
@@ -275,6 +275,42 @@
       "description": "Use when diagnosing a reproducible software failure; gathers evidence, tests causes, and verifies a minimal fix.",
       "type": "hybrid skill",
       "activation": "Use when diagnosing a reproducible software failure; gathers evidence, tests causes, and verifies a minimal fix.",
+      "resources": [],
+      "quality_checks": {
+        "trigger_description": true,
+        "skill_specific_guidance": true,
+        "supporting_resources_referenced": false
+      }
+    },
+    {
+      "name": "game-asset-library",
+      "description": "Use when finding, downloading, licensing, indexing, or reusing assets shared between Unity and Unreal projects.",
+      "type": "tool-integrated skill",
+      "activation": "Use when finding or reusing game assets; searches the shared vault and preserves exact per-asset licensing and provenance.",
+      "resources": [],
+      "quality_checks": {
+        "trigger_description": true,
+        "skill_specific_guidance": true,
+        "supporting_resources_referenced": false
+      }
+    },
+    {
+      "name": "game-development-loop",
+      "description": "Use for designing, implementing, and reviewing real Unity or Unreal games with a playable slice, visual-language-model feedback, and focused engine checks.",
+      "type": "hybrid skill",
+      "activation": "Use for game development in either engine; defines the native project guard, design loop, actual-pixel VLM review, iteration, and engine evidence.",
+      "resources": [],
+      "quality_checks": {
+        "trigger_description": true,
+        "skill_specific_guidance": true,
+        "supporting_resources_referenced": false
+      }
+    },
+    {
+      "name": "unreal-mcp-orchestrator",
+      "description": "Use when building or reviewing a native Unreal Engine project through Epic's Unreal MCP, C++, Blueprints, PIE, automation tests, and screenshots.",
+      "type": "tool-integrated skill",
+      "activation": "Use for Unreal Editor MCP work; covers Epic's experimental built-in server, engine-native workflows, serialized editor calls, automation and screenshots.",
       "resources": [],
       "quality_checks": {
         "trigger_description": true,

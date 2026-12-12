@@ -111,7 +111,7 @@ OpenHands also provisions a selectable **3D-Design-Studio** agent profile. It fo
 
 The selectable **Software-Engineering** profile focuses on repository-aware implementation, debugging, maintainable changes, and appropriate checks. **ML-Research-Prototyping** supports architecture experiments with Lightning and MLflow, reproducible evaluation, paper and upstream-code review, and careful vendoring from GitHub. Both inherit the default model and tool configuration and leave the active profile unchanged. These are agent profiles; they appear in the agent-profile selector, not the LLM Profiles list in Settings > LLM.
 
-The selectable **Game-Development-Studio** profile combines Unity game design and C# implementation with the Blender asset workflow. It encourages free, properly licensed community assets, focused scripts, playtesting, Unity MCP verification, and a runnable demo handoff. Selecting it exposes Unity MCP and Blender tools for game-development tasks; it inherits the default model and tool configuration and is never activated automatically.
+The selectable **Unity-Development-Studio** and **Unreal-Development-Studio** profiles keep native Unity and Unreal workflows separate. Both enforce real engine projects (no JavaScript/HTML game substitutions), run a playable-slice design loop with actual-pixel VLM review, expose bounded subagent delegation, and search a persistent, license-aware shared asset vault indexed in Qdrant. Unity retains its existing Editor MCP and CLI workflow. Unreal is configured for Epic's built-in Experimental MCP, disabled until a trusted local Editor relay is reachable. Profiles inherit the default model and are not activated automatically. See [Unity and Unreal game development profiles](docs/game-development-studio.md) for setup, storage, tools and limitations.
 
 OpenHands also enables its native user and project skill discovery. The bundled,
 read-only skills in `config/openhands-skills/` cover repository work, debugging,
@@ -125,7 +125,7 @@ after changing the Compose mount or launch integration.
 
 ### Supervised agent runs
 
-The optional `agent-orchestrator` service runs a small planner and read-only reviewer around the selected OpenHands worker. It stores task plans and review decisions in `runtime/orchestration/`. The planner and reviewer use `ORCHESTRATOR_MODEL` through the local LiteLLM gateway (default `local-model`); the worker uses your selected OpenHands agent profile. Reviews run at step boundaries, and a revision is limited to a short follow-up instruction. The default cap is three review calls for the task.
+The optional `agent-orchestrator` service runs a small planner and read-only reviewer around the selected OpenHands worker. It stores task plans and review decisions in `runtime/orchestration/`. The planner and reviewer use `ORCHESTRATOR_MODEL` through the local LiteLLM gateway (default `local-model`); the worker uses your selected OpenHands agent profile. Reviews run at step boundaries, and a revision is limited to a short follow-up instruction. The default cap is twelve review calls for the task.
 
 Start the backend, then run a task from the project root:
 
@@ -389,7 +389,7 @@ Omit `--quant` to use that model's catalog default. A `--model` passed to `start
 
 ## Modify a model with Heretic
 
-The upstream Heretic source is unpacked in `heretic-master/`. It modifies Transformers checkpoints using ARA or abliteration; it does not modify GGUF files directly. Start with a Hugging Face model ID or a local Transformers checkpoint, then export the result and convert/quantize it to GGUF separately before adding it to `config/models.tsv` or downloading it through `scripts/models.sh`. The Qwen3.8-27B Heretic ARA entry above is already a published modified model; this tool is for creating your own variants.
+The Heretic source projects are grouped under `heretic/`: `original/` contains the upstream Transformers checkpoint modifier, `heretic-gguf/` works directly with quantized GGUF models, `heretic-nx/` contains the NX variant, `abliterate.cpp/` contains a llama.cpp-based abliteration tool, and `heretic-win-amd/` contains the Windows AMD fork. The original Heretic modifies Transformers checkpoints using ARA or abliteration; it does not modify GGUF files directly. Start with a Hugging Face model ID or a local Transformers checkpoint, then export the result and convert/quantize it to GGUF separately before adding it to `config/models.tsv` or downloading it through `scripts/models.sh`. The Qwen3.8-27B Heretic ARA entry above is already a published modified model; this tool is for creating your own variants.
 
 Set up Heretic in its own `.venv-heretic` environment (separate from the stack's `.venv`):
 
@@ -398,7 +398,7 @@ Set up Heretic in its own `.venv-heretic` environment (separate from the stack's
 ./scripts/heretic.sh run Qwen/Qwen3-4B-Instruct-2507
 ```
 
-The wrapper downloads Hugging Face source weights into `models/.heretic-cache`. Heretic runs its interactive optimization and export flow; choose local export when prompted. Its default configuration uses ARA and refusal suppression. Heretic's upstream archive identifies itself as archived, so this bundled copy does not receive updates automatically. For other options, pass Heretic CLI flags after the model ID or edit a project-local `config.toml` using `heretic-master/config.default.toml` as a reference. Keep the separate model and Python dependencies in mind: processing requires the original Transformers weights and can use substantial GPU memory, system memory, and disk space.
+The wrapper downloads Hugging Face source weights into `models/.heretic-cache`. Heretic runs its interactive optimization and export flow; choose local export when prompted. Its default configuration uses ARA and refusal suppression. Heretic's upstream archive identifies itself as archived, so this bundled copy does not receive updates automatically. For other options, pass Heretic CLI flags after the model ID or edit a project-local `config.toml` using `heretic/original/config.default.toml` as a reference. Keep the separate model and Python dependencies in mind: processing requires the original Transformers weights and can use substantial GPU memory, system memory, and disk space.
 
 To serve a model you modified, export it as a local Transformers checkpoint, convert and quantize it to GGUF with the matching llama.cpp tools, and place the resulting file under `models/<alias>/`. Add an entry to `config/models.tsv` (`alias|label|HF repo|directory|default quant|supported quants|optional filename pattern`), then select it with `./start.sh --model <alias> --quant <quant>`. The existing `qwen3.8-27b-heretic-ara` catalog entry is a published Q4_K_M GGUF; it is ready to run through llama.cpp without another conversion.
 

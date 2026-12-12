@@ -4,7 +4,7 @@ _Review date: 2026-12-06 · Commit reviewed: `cb704f3` (main; this review docume
 
 ## How to use this document
 
-**Executor:** a model applying fixes. Work through **Part 4, the phased plan**, in order. Each finding (`X-NN`) has an exact location, the fix steps, and a verification command. Apply one finding per commit, and run its **Verify** command before moving on. Don't fix anything listed under "Looked suspicious but is fine", and don't change vendored code under `services/openhands/third_party/` or `heretic-master/` unless a finding says to.
+**Executor:** a model applying fixes. Work through **Part 4, the phased plan**, in order. Each finding (`X-NN`) has an exact location, the fix steps, and a verification command. Apply one finding per commit, and run its **Verify** command before moving on. Don't fix anything listed under "Looked suspicious but is fine", and don't change vendored code under `services/openhands/third_party/` or `heretic/` unless a finding says to.
 
 **Coverage:** this is a completed source review of the first-party stack: orchestration, launch scripts, OpenHands Python and JavaScript integration, ingress, first-party MCPs, OrcaSlicer integration, benchmarks, tests, skill/tool selection, and sub-agent design. Vendored upstream source was reviewed only for integrity and local-patch boundaries. Findings are evidence-based rather than a claim that every runtime integration was exercised on this host.
 
@@ -149,13 +149,13 @@ Every model server runs a **single slot** (`--parallel 1` / `PARALLEL=1`), and a
 ### X-10 Vendored trees carry far more than is used (unity-mcp alone is 2,315 files, 17.7 MB)
 - **Severity:** low
 - **Category:** stale-dead-code / performance
-- **Location:** `services/openhands/third_party/unity-mcp/upstream/` (only `Server/` is built by `compose.yaml:107-108`; `website/`, `TestProjects/`, `docs/`, `MCPForUnity/` are not used at runtime); `heretic-master/` (95 files, a full upstream copy used only by `scripts/heretic.sh`)
+- **Location:** `services/openhands/third_party/unity-mcp/upstream/` (only `Server/` is built by `compose.yaml:107-108`; `website/`, `TestProjects/`, `docs/`, `MCPForUnity/` are not used at runtime); `heretic/` (upstream and related source snapshots, with `heretic/original/` used by `scripts/heretic.sh`)
 - **Evidence:** File counts from `git ls-files`. Compose builds only `Server/Dockerfile`.
 - **Impact:** Repo bloat, a slow `repo_search` / agent exploration of this repo (agents grep vendored code), and a large build context.
 - **Fix:**
   1. Add a `.dockerignore` in `services/openhands/third_party/unity-mcp/upstream/` (or set the compose `context:` to `upstream/Server` if its Dockerfile allows) to shrink the build context.
-  2. Make sure `repo-context-mcp` and the agent prompt exclude `third_party/` and `heretic-master/` from search by default.
-  3. Optionally replace `heretic-master/` with a pinned `uv tool install heretic-llm==<ver>` in `scripts/heretic.sh`, or a git submodule.
+  2. Make sure `repo-context-mcp` and the agent prompt exclude `third_party/` and `heretic/` from search by default.
+  3. Optionally replace `heretic/original/` with a pinned `uv tool install heretic-llm==<ver>` in `scripts/heretic.sh`, or a git submodule.
   4. Keep the MCPForUnity package only if the user installs it into Unity from this repo, and document that.
 - **Verify:** The image builds, and `docker compose build unity-mcp` reports a smaller context transfer.
 - **Confidence:** confirmed (sizes); likely (impact)

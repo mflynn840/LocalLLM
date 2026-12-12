@@ -13,6 +13,7 @@ const llmApiKey = process.env.LLM_API_KEY || "";
 const sessionKey = process.env.LOCAL_BACKEND_API_KEY || "";
 const preferredContext = Number.parseInt(process.env.OPENHANDS_DEFAULT_CONTEXT || "32768", 10);
 const defaultAlias = process.env.OPENHANDS_DEFAULT_MODEL_ALIAS || "";
+const remoteModelBackend = process.env.OPENHANDS_REMOTE_MODEL_BACKEND === "true";
 const singleModelQueue = process.env.OPENHANDS_MODEL_QUEUE_SINGLE_MODEL !== "false";
 const activeModelAlias = process.env.MODEL_QUEUE_BACKEND_ALIAS || defaultAlias;
 const activeModelQuant = process.env.MODEL_QUEUE_BACKEND_QUANT || "";
@@ -163,6 +164,39 @@ function fileMatchesQuant(file, quant) {
 }
 
 async function listModels(res) {
+  if (remoteModelBackend) {
+    try {
+      const router = await routerRequest("models");
+      if (router.status >= 400) {
+        throw new Error(router.data?.error?.message || `OpenHands LLM router returned ${router.status}`);
+      }
+      const routedIds = new Set((router.data?.data || []).map((row) => row?.id));
+      if (!routedIds.has("local-model")) {
+        throw new Error("The configured OpenRouter default route is missing from the OpenHands LLM router.");
+      }
+      const contextLimit = modelContextLimit("");
+      sendJson(res, 200, {
+        models: [],
+        context_limit: contextLimit,
+        contexts: modelContextSteps(""),
+        default_context: defaultContext,
+        default_alias: defaultAlias,
+        active_model_alias: null,
+        active_model_quant: null,
+        downloads_supported: false,
+        remote_model: {
+          alias: defaultAlias,
+          label: `OpenRouter · ${defaultAlias}`,
+        },
+        reasoning_effort_levels: defaultAlias === "z-ai/glm-5.3" ? ["low", "high", "max"] : [],
+        default_reasoning_effort: defaultAlias === "z-ai/glm-5.3" ? "max" : "default",
+      });
+      return;
+    } catch (error) {
+      sendJson(res, 503, { detail: `OpenRouter model route unavailable: ${error.message}` });
+      return;
+    }
+  }
   try {
     const downloadsSupported = modelDownloadsSupported();
     const [catalog, server, router] = await Promise.all([

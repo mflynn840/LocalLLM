@@ -5,6 +5,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUNTIME_DIR="$ROOT/runtime"
 PID_FILE="$RUNTIME_DIR/llama-server.pid"
 MODE_FILE="$RUNTIME_DIR/active-agent"
+UNREAL_MCP_BRIDGE_PID_FILE="$RUNTIME_DIR/unreal-mcp-wsl-bridge.pid"
 
 usage() {
     cat <<'EOF'
@@ -133,6 +134,106 @@ for name in ("BACKEND_BIND_ADDRESS", "OPENHANDS_BIND_ADDRESS"):
 PY
 }
 
+ensure_game_asset_vault() {
+    python3 - "$ROOT" <<'PY'
+import os
+import stat
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+configured = Path(os.environ.get("GAME_ASSET_VAULT_PATH", "./runtime/game-development")).expanduser()
+vault = (configured if configured.is_absolute() else root / configured).resolve()
+created = not vault.exists()
+vault.mkdir(parents=True, exist_ok=True)
+if not vault.is_dir():
+    raise SystemExit(f"GAME_ASSET_VAULT_PATH is not a directory: {vault}")
+
+uid = int(os.environ.get("OPENHANDS_UID", "1000"))
+gid = int(os.environ.get("OPENHANDS_WORKSPACE_GID", "1000"))
+st = vault.stat()
+mode = stat.S_IMODE(st.st_mode)
+if os.geteuid() == 0 and created:
+    os.chown(vault, uid, gid)
+    st = vault.stat()
+    mode = stat.S_IMODE(st.st_mode)
+if os.geteuid() == uid:
+    writable = os.access(vault, os.W_OK | os.X_OK)
+else:
+    writable = ((st.st_uid == uid and mode & 0o200 and mode & 0o100)
+                or (st.st_gid == gid and mode & 0o020 and mode & 0o010)
+                or (mode & 0o002 and mode & 0o001))
+if not writable:
+    raise SystemExit(
+        f"Asset vault {vault} must be writable/traversable by OpenHands UID {uid} or GID {gid}. "
+        "Adjust ownership/permissions for this directory; existing vault contents are not changed."
+    )
+PY
+}
+
+start_unreal_mcp_bridge() {
+    case "${OPENHANDS_UNREAL_MCP_ENABLED:-false,,}" in
+        1|true|yes|on) ;;
+        *) return 0 ;;
+    esac
+    local port="${OPENHANDS_UNREAL_EDITOR_PORT:-8001}" pid command_line
+    [[ "$port" =~ ^[0-9]+$ ]] && (( port >= 1 && port <= 65535 && port != 8000 )) || {
+        echo "OPENHANDS_UNREAL_EDITOR_PORT must be 1-65535 and cannot be 8000 (the stack ingress port)." >&2
+        return 1
+    }
+    mkdir -p "$RUNTIME_DIR/openhands-host"
+    if [[ -f "$UNREAL_MCP_BRIDGE_PID_FILE" ]]; then
+        pid="$(<"$UNREAL_MCP_BRIDGE_PID_FILE")"
+        if [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
+            command_line="$(ps -p "$pid" -o command= 2>/dev/null || true)"
+            if [[ "$command_line" == *unreal_mcp_wsl_bridge.py* ]]; then
+                return 0
+            fi
+            echo "Refusing to reuse Unreal MCP bridge PID $pid; it belongs to another command." >&2
+            return 1
+        fi
+        rm -f "$UNREAL_MCP_BRIDGE_PID_FILE"
+    fi
+    nohup python3 -u "$ROOT/scripts/openhands/unreal_mcp_wsl_bridge.py" \
+        --socket "$RUNTIME_DIR/openhands-host/unreal-mcp.sock" --port "$port" \
+        >"$RUNTIME_DIR/unreal-mcp-wsl-bridge.log" 2>&1 </dev/null &
+    pid=$!
+    printf '%s\n' "$pid" >"$UNREAL_MCP_BRIDGE_PID_FILE"
+    for _ in {1..50}; do
+        if [[ -S "$RUNTIME_DIR/openhands-host/unreal-mcp.sock" ]] && kill -0 "$pid" 2>/dev/null; then
+            return 0
+        fi
+        sleep 0.1
+    done
+    echo "Unreal MCP WSL relay failed; inspect $RUNTIME_DIR/unreal-mcp-wsl-bridge.log." >&2
+    return 1
+}
+
+stop_unreal_mcp_bridge() {
+    [[ -f "$UNREAL_MCP_BRIDGE_PID_FILE" ]] || return 0
+    local pid command_line
+    pid="$(<"$UNREAL_MCP_BRIDGE_PID_FILE")"
+    if [[ ! "$pid" =~ ^[0-9]+$ ]] || ! kill -0 "$pid" 2>/dev/null; then
+        rm -f "$UNREAL_MCP_BRIDGE_PID_FILE"
+        return 0
+    fi
+    command_line="$(ps -p "$pid" -o command= 2>/dev/null || true)"
+    if [[ "$command_line" != *unreal_mcp_wsl_bridge.py* ]]; then
+        echo "Not stopping PID $pid: it is no longer the recorded Unreal MCP relay." >&2
+        return 1
+    fi
+    kill "$pid"
+    for _ in {1..50}; do
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 0.1
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+        echo "Unreal MCP relay PID $pid did not stop cleanly." >&2
+        return 1
+    fi
+    rm -f "$UNREAL_MCP_BRIDGE_PID_FILE" "$RUNTIME_DIR/openhands-host/unreal-mcp.sock"
+}
+
 stop_local_model() {
     [[ -f "$PID_FILE" ]] || return 0
     local pid command_line
@@ -164,7 +265,7 @@ stop_cuda_model() {
 stop_container_model_servers() {
     docker compose --env-file "$ROOT/.env" \
         --profile cuda --profile basalt --profile strata \
-        stop llama-server basalt-server strata-server >/dev/null 2>&1 || true
+        stop llama-server basalt-server strata-server strata-tokenizer-proxy >/dev/null 2>&1 || true
 }
 
 check_agent_lock() {
@@ -309,6 +410,10 @@ up() {
     # shellcheck disable=SC1090
     . "$ROOT/.env"
     set +a
+    if [[ "$agent" == "openhands" ]]; then
+        ensure_game_asset_vault
+        start_unreal_mcp_bridge
+    fi
     if [[ "$backend" == "openrouter" && -z "${OPENROUTER_API_KEY:-}" ]]; then
         echo "OPENROUTER_API_KEY is required; launch through ./start.sh to enter and store it securely." >&2
         exit 2
@@ -405,18 +510,33 @@ up() {
     export OPENHANDS_DEFAULT_MODEL_ALIAS="$model"
 
     local single_model_args=() webui_model_args=()
-    if [[ "$backend" == "basalt" || "$backend" == "strata" ]]; then
+    if [[ "$backend" == "openrouter" ]]; then
+        single_model_args=()
+        webui_model_args=()
+        # OpenRouter reasoning models can spend far more than the local
+        # 500-second / 4k-output defaults thinking before returning a tool call
+        # or final answer. Use the remote-specific limits for both OpenHands
+        # and the generated LiteLLM router config.
+        OPENHANDS_LLM_TIMEOUT="${OPENHANDS_REMOTE_LLM_TIMEOUT:-7200}"
+        export OPENHANDS_LLM_TIMEOUT
+        MODEL_QUEUE_BACKEND_ALIAS=""
+        MODEL_QUEUE_BACKEND_QUANT=""
+        OPENHANDS_MODEL_QUEUE_SINGLE_MODEL=true
+        OPENHANDS_REMOTE_MODEL_BACKEND=true
+    elif [[ "$backend" == "basalt" || "$backend" == "strata" ]]; then
         single_model_args+=(--only-model "$model")
         webui_model_args+=(--single-model)
         MODEL_QUEUE_BACKEND_ALIAS="$model"
         MODEL_QUEUE_BACKEND_QUANT="$quant"
         OPENHANDS_MODEL_QUEUE_SINGLE_MODEL=true
+        OPENHANDS_REMOTE_MODEL_BACKEND=false
     else
         MODEL_QUEUE_BACKEND_ALIAS=""
         MODEL_QUEUE_BACKEND_QUANT=""
         OPENHANDS_MODEL_QUEUE_SINGLE_MODEL=false
+        OPENHANDS_REMOTE_MODEL_BACKEND=false
     fi
-    export MODEL_QUEUE_BACKEND_ALIAS MODEL_QUEUE_BACKEND_QUANT OPENHANDS_MODEL_QUEUE_SINGLE_MODEL
+    export MODEL_QUEUE_BACKEND_ALIAS MODEL_QUEUE_BACKEND_QUANT OPENHANDS_MODEL_QUEUE_SINGLE_MODEL OPENHANDS_REMOTE_MODEL_BACKEND
     local model_server_url="http://llama-server:8080"
     MODEL_QUEUE_UPSTREAM_MODEL=""
     export MODEL_QUEUE_UPSTREAM_MODEL
@@ -519,6 +639,15 @@ up() {
     fi
     OPENHANDS_MODEL_SERVER_URL="$model_server_url"
     export OPENHANDS_MODEL_SERVER_URL
+    # Asset previews use the local Strata vision endpoint by default. Never
+    # route imported asset images through a remote model merely because the
+    # selected chat backend is OpenRouter.
+    if [[ -z "${GAME_ASSET_VLM_URL:-}" && "$backend" == "strata" \
+          && "${STRATA_VISION:-cpu}" != "off" ]]; then
+        GAME_ASSET_VLM_URL="$model_server_url/v1"
+        GAME_ASSET_VLM_MODEL="${LOCAL_MODEL_ALIAS:-$model}"
+    fi
+    export GAME_ASSET_VLM_URL GAME_ASSET_VLM_MODEL
 
     local profiles=()
     local services=(litellm litellm-db model-portal open-webui ingress openhands-model-queue)
@@ -532,7 +661,7 @@ up() {
     [[ "$backend" == "strata" ]] && profiles+=(--profile strata)
     if [[ "$agent" == "openhands" ]]; then
         profiles+=(--profile openhands)
-        services+=(openhands-llm-gateway openhands)
+        services+=(openhands-llm-gateway openhands game-assets-mcp unreal-mcp-bridge)
         bash "$ROOT/scripts/openhands/prepare-openhands-workspace.sh"
         bash "$ROOT/scripts/openhands/setup-blender.sh"
     fi
@@ -559,7 +688,7 @@ up() {
 
     docker compose --env-file "$ROOT/.env" build ingress model-portal memory-mcp file-edit-mcp
     if [[ "$agent" == "openhands" ]]; then
-        docker compose --env-file "$ROOT/.env" --profile openhands build openhands repo-context-mcp
+        docker compose --env-file "$ROOT/.env" --profile openhands build openhands repo-context-mcp unity-mcp game-assets-mcp unreal-mcp-bridge
     fi
     if ! docker compose --env-file "$ROOT/.env" "${profiles[@]}" up -d --wait \
         --wait-timeout "$stack_startup_timeout" "${services[@]}"; then
@@ -581,7 +710,7 @@ up() {
     if [[ "$agent" == "openhands" ]]; then
         echo "OpenHands sandbox: $sandbox_level"
         echo "OpenHands:   http://localhost:${OPENHANDS_PORT:-8000}/canvas"
-        echo "Memory, repository evidence, file-editing, Blender, 3MF, and search MCPs are provisioned automatically."
+        echo "Memory, repository evidence, file-editing, Unity/Unreal tooling, the shared game asset vault, Blender, 3MF, and search MCPs are provisioned automatically."
         echo "The Canvas model picker applies model, context, and reasoning settings to new conversations."
         if [[ "$OPENHANDS_HOST_TERMINAL_ENABLED" == "true" ]]; then
             echo "New conversations can switch between Docker and My PC (WSL) from the Canvas execution selector."
@@ -606,6 +735,7 @@ down() {
     docker compose --env-file "$ROOT/.env" --profile cuda --profile openhands --profile web-search --profile mcp-install down
     stop_local_model
     bash "$ROOT/scripts/openhands/openhands-host-terminal.sh" "${OPENHANDS_WORKSPACE_PATH:-$ROOT}" stop
+    stop_unreal_mcp_bridge
     rm -f "$MODE_FILE"
 }
 

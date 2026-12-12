@@ -241,6 +241,19 @@ function applyWslTerminal(payload) {
 }
 
 function applyModelSelection(payload, alias, quant, context, effort) {
+  if (process.env.OPENHANDS_REMOTE_MODEL_BACKEND === "true") {
+    for (const tag of ["localmodel", "localquant", "localchildmodel", "localchildquant"]) {
+      delete payload.tags[tag];
+    }
+    const settings = launchSettings(payload);
+    if (settings?.llm) {
+      settings.llm.model = process.env.OPENHANDS_DEFAULT_MODEL_ID || "litellm_proxy/local-model";
+      if (process.env.LLM_BASE_URL) {
+        settings.llm.base_url = process.env.LLM_BASE_URL.replace(/\/v1\/?$/, "");
+      }
+    }
+    return;
+  }
   if (!alias) return;
   const settings = launchSettings(payload);
   // Profile launches are resolved inside OpenHands. Its local_execution hook
@@ -343,6 +356,10 @@ async function launchConversation(req, res, backend) {
     return;
   }
   payload.tags = { ...payload.tags };
+  delete payload.tags.localfsaccess;
+  if (cookieValue(req, "openhands_workspace_access") === "home") {
+    payload.tags.localfsaccess = "home";
+  }
   const selectedWorkspace = cookieValue(req, "openhands_workspace");
   const sessionApiKey = process.env.LOCAL_BACKEND_API_KEY || process.env.SESSION_API_KEY || "";
   const savedWorkspace = selectedWorkspace && (
@@ -394,7 +411,9 @@ async function launchConversation(req, res, backend) {
   }
   applyUnlimitedIterations(
     payload,
-    payload.tags.localmodel || model || process.env.OPENHANDS_DEFAULT_MODEL_ALIAS || "",
+    process.env.OPENHANDS_REMOTE_MODEL_BACKEND === "true"
+      ? ""
+      : payload.tags.localmodel || model || process.env.OPENHANDS_DEFAULT_MODEL_ALIAS || "",
   );
   try {
     if (hostMode) applyWslTerminal(payload);
@@ -635,7 +654,8 @@ export function handleExecutionMode(req, res, backend) {
     return true;
   }
   if (req.method === "POST" && path === "/api/conversations" && backend &&
-      (isHostCookie(req) || cookieValue(req, "openhands_model"))) {
+      (isHostCookie(req) || cookieValue(req, "openhands_model") ||
+       cookieValue(req, "openhands_workspace") || cookieValue(req, "openhands_workspace_access"))) {
     launchConversation(req, res, backend).catch(() => {
       if (!res.headersSent) json(res, 500, { detail: "Could not start the WSL terminal conversation." });
       else res.destroy();

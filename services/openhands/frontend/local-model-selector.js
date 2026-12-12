@@ -68,6 +68,7 @@ if (typeof module !== "undefined" && module.exports) {
   const childModelSelect = childPicker.querySelector("[data-child-model]");
   const childModelStatus = childPicker.querySelector("[data-child-model-status]");
   let mountedComposer = null;
+  let remoteModel = null;
   const requestHeaders = () => {
     let storedKey = "";
     try { storedKey = JSON.parse(localStorage.getItem("openhands-agent-server-config") || "{}").sessionApiKey || ""; } catch { /* clean setup */ }
@@ -115,7 +116,7 @@ if (typeof module !== "undefined" && module.exports) {
     effortSummary.setAttribute("aria-label", `Reasoning effort for new conversations: ${label}`);
     effortSelect.setAttribute("aria-valuetext", label);
   }
-  function setEffortLevels(levels) {
+  function setEffortLevels(levels, preferredEffort = "xhigh") {
     const supported = [...new Set((Array.isArray(levels) ? levels : [])
       .filter((value) => typeof value === "string")
       .map((value) => value.trim().toLowerCase())
@@ -125,7 +126,8 @@ if (typeof module !== "undefined" && module.exports) {
     const saved = readCookie("openhands_effort");
     const savedIndex = effortLevels.indexOf(saved);
     const xhighIndex = effortLevels.indexOf("xhigh");
-    effortSelect.value = String(savedIndex > 0 ? savedIndex : xhighIndex >= 0 ? xhighIndex : 0);
+    const preferredIndex = effortLevels.indexOf(preferredEffort);
+    effortSelect.value = String(savedIndex > 0 ? savedIndex : preferredIndex > 0 ? preferredIndex : xhighIndex >= 0 ? xhighIndex : 0);
     effortPicker.hidden = supported.length === 0;
     updateEffortValue();
   }
@@ -227,7 +229,15 @@ if (typeof module !== "undefined" && module.exports) {
   }
 
   function saveSelection({ persistEffort = true } = {}) {
-    if (!selected) return;
+    if (!selected) {
+      if (!remoteModel) return;
+      setCookie("openhands_context", contextSelect.value || String(preferredContext));
+      if (persistEffort) {
+        const effort = selectedEffort();
+        setCookie("openhands_effort", effort === "default" ? "" : effort);
+      }
+      return;
+    }
     setCookie("openhands_model", selected);
     setCookie("openhands_quant", selectedQuant);
     setCookie("openhands_context", contextSelect.value || String(preferredContext));
@@ -489,6 +499,35 @@ if (typeof module !== "undefined" && module.exports) {
         : initialContexts.includes(preferredContext) ? preferredContext : initialContexts[0]);
       contextSelect.disabled = initialContexts.length === 0;
       contextSummary.textContent = `Context: ${Number(contextSelect.value || 0).toLocaleString()}`;
+      if (result.remote_model) {
+        remoteModel = result.remote_model;
+        selected = "";
+        selectedQuant = "";
+        setCookie("openhands_model", "");
+        setCookie("openhands_quant", "");
+        setCookie("openhands_child_model", "");
+        setCookie("openhands_child_quant", "");
+        picker.querySelector(".local-model-menu").hidden = true;
+        picker.classList.add("remote-model");
+        summary.textContent = `Spawner: ${remoteModel.label}`;
+        summary.setAttribute("aria-label", `Spawner model: ${remoteModel.label}`);
+        summary.style.listStyle = "none";
+        summary.style.cursor = "default";
+        setEffortLevels(result.reasoning_effort_levels, result.default_reasoning_effort || "default");
+        saveSelection();
+        renderChildModels();
+        childPicker.hidden = true;
+        status.textContent = "OpenRouter model is ready for new conversations.";
+        syncActiveContext();
+        return;
+      }
+      remoteModel = null;
+      picker.querySelector(".local-model-menu").hidden = false;
+      picker.classList.remove("remote-model");
+      summary.removeAttribute("aria-label");
+      summary.style.listStyle = "";
+      summary.style.cursor = "";
+      childPicker.hidden = false;
       renderModels();
       const current = models.find((model) => model.alias === selected);
       const currentQuant = current?.quantizations?.find((item) => item.quant === selectedQuant);
@@ -530,6 +569,9 @@ if (typeof module !== "undefined" && module.exports) {
     childPicker.open = false;
   });
   picker.querySelector("[data-refresh]").addEventListener("click", () => refresh(true));
+  picker.addEventListener("click", (event) => {
+    if (remoteModel && event.target === summary) event.preventDefault();
+  });
   picker.addEventListener("toggle", () => { if (picker.open) refresh(); });
   picker.addEventListener("keydown", (event) => {
     if (event.key === "Escape") { picker.open = false; summary.focus(); }

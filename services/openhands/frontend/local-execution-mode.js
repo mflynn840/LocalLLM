@@ -42,11 +42,20 @@
     <summary aria-label="Workspace for this conversation">Workspace: loading…</summary>
     <div class="local-workspace-menu">
       <label for="local-workspace-select">Workspace<select id="local-workspace-select" data-workspace disabled></select></label>
+      <label for="local-workspace-access">File access for new conversations
+        <select id="local-workspace-access" data-workspace-access>
+          <option value="workspace">Selected workspace only</option>
+          <option value="home">Full access · WSL user home</option>
+        </select>
+      </label>
+      <p data-workspace-access-status role="status" aria-live="polite"></p>
       <button type="button" data-open-folder>Open folder…</button>
       <p data-workspace-status role="status" aria-live="polite"></p>
     </div>`;
   const workspaceSummary = workspacePicker.querySelector("summary");
   const workspaceSelect = workspacePicker.querySelector("[data-workspace]");
+  const workspaceAccessSelect = workspacePicker.querySelector("[data-workspace-access]");
+  const workspaceAccessStatus = workspacePicker.querySelector("[data-workspace-access-status]");
   const openFolderButton = workspacePicker.querySelector("[data-open-folder]");
   const workspaceStatus = workspacePicker.querySelector("[data-workspace-status]");
   const folderFlowStorageKey = "openhands_workspace_folder_flow";
@@ -61,6 +70,15 @@
     if (!item) return "";
     try { return decodeURIComponent(item.slice(name.length + 1)); } catch { return ""; }
   };
+  const workspaceAccess = () => readCookie("openhands_workspace_access") === "home" ? "home" : "workspace";
+  const workspaceAccessLabel = (value) => value === "home" ? "Full access · WSL user home" : "Selected workspace only";
+  function syncWorkspaceAccess() {
+    const value = workspaceAccess();
+    workspaceAccessSelect.value = value;
+    workspaceAccessStatus.textContent = activeConversationId()
+      ? `${workspaceAccessLabel(value)} is saved for new conversations. Existing conversations keep their current file access.`
+      : `${workspaceAccessLabel(value)} is saved for new conversations.`;
+  }
   const setCookie = (name, value) => {
     const secure = location.protocol === "https:" ? "; Secure" : "";
     document.cookie = `${name}=${encodeURIComponent(value)}; Path=/; SameSite=Strict; Max-Age=2592000${secure}`;
@@ -230,6 +248,7 @@
       workspaceSelect.disabled = !selected;
       updateWorkspaceSummary(selected);
       workspaceStatus.textContent = selected ? "Saved for new conversations." : "No mounted workspaces are available.";
+      syncWorkspaceAccess();
       return;
     }
     workspaceStatus.textContent = "Checking this conversation’s workspace…";
@@ -249,6 +268,9 @@
       workspaceSelect.disabled = false;
       updateWorkspaceSummary(workingDir);
       workspaceStatus.textContent = `This conversation uses ${workingDir}. The agent must be idle to change it.`;
+      syncWorkspaceAccess();
+      const currentAccess = conversation.tags?.localfsaccess === "home" ? "home" : "workspace";
+      workspaceAccessStatus.textContent = `${workspaceAccessLabel(workspaceAccess())} is saved for new conversations. This conversation uses ${workspaceAccessLabel(currentAccess)}.`;
     } catch (error) {
       if (version !== activeWorkspaceSyncVersion) return;
       workspaceStatus.textContent = `Could not read this conversation’s workspace: ${error.message}`;
@@ -352,6 +374,11 @@
     if (event.key === "Escape") { workspacePicker.open = false; workspaceSummary.focus(); }
   });
   workspaceSelect.addEventListener("change", applyWorkspace);
+  workspaceAccessSelect.addEventListener("change", () => {
+    const value = workspaceAccessSelect.value === "home" ? "home" : "workspace";
+    setCookie("openhands_workspace_access", value);
+    syncWorkspaceAccess();
+  });
   openFolderButton.addEventListener("click", openNativeFolderPicker);
   document.addEventListener("click", (event) => {
     const target = event.target;
@@ -377,6 +404,7 @@
   dock.append(workspacePicker, picker);
   document.body.append(dock);
   displayMode();
+  syncWorkspaceAccess();
   refreshWorkspaces();
   openFolderPickerOnHome();
 

@@ -1,0 +1,6 @@
+tqdm
+transformers
+torch
+requests
+matplotlib
+pandas

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Install the local execution switch and safe shared-workspace behavior."""
 from pathlib import Path
+import hashlib
 import re
 import shutil
 from launch_patches import (
@@ -251,18 +252,25 @@ def main():
     shutil.copy2(HERE / "frontend/task-resume.js", frontend / "task-resume.js")
     index = frontend / "index.html"
     html = index.read_text()
+    original_html = html
     css = '<link rel="stylesheet" href="/canvas/local-execution-mode.css">'
     js = '<script defer src="/canvas/local-execution-mode.js"></script>'
-    model_js = '<script defer src="/canvas/local-model-selector.js"></script>'
+    model_source = HERE / "frontend/local-model-selector.js"
+    model_version = hashlib.sha256(model_source.read_bytes()).hexdigest()[:12]
+    model_js = f'<script defer src="/canvas/local-model-selector.js?v={model_version}"></script>'
     resume_js = '<script defer src="/canvas/task-resume.js"></script>'
+    html = re.sub(
+        r'<script defer src="/canvas/local-model-selector\.js(?:\?[^\"]*)?"></script>',
+        model_js,
+        html,
+    )
     if "local-execution-mode.js" not in html:
         html = html.replace("</head>", css + js + model_js + resume_js + "</head>", 1)
-        index.write_text(html)
     elif "local-model-selector.js" not in html:
         html = html.replace("</head>", model_js + resume_js + "</head>", 1)
-        index.write_text(html)
     elif "task-resume.js" not in html:
         html = html.replace("</head>", resume_js + "</head>", 1)
+    if html != original_html:
         index.write_text(html)
     print("Installed OpenHands execution/workspace selectors and shared-file fixes.")
 

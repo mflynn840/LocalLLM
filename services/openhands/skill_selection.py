@@ -123,7 +123,14 @@ def select_mcp_servers(config: dict, query: str, skill_names: Iterable[str], tag
             or tags.get("unitymcp") == "1"):
         selected.update(("unity-mcp", "unity-mcp-resources"))
     if tags.get("gamedevtools") == "1":
-        selected.update(("unity-mcp", "unity-mcp-resources", "local-blender"))
+        selected.update(("game-assets-mcp", "local-blender", "local-web-search"))
+    if tags.get("unitydevtools") == "1":
+        selected.update(("unity-mcp", "unity-mcp-resources"))
+    if (terms & {"unreal", "unrealengine", "unrealeditor", "uproject"}
+            or tags.get("unrealdevtools") == "1"):
+        selected.add("unreal-mcp")
+    if "game-asset-library" in skills:
+        selected.add("game-assets-mcp")
     cad_keywords = {"blender", "3mf", "stl", "mesh", "meshes", "cad", "gcode", "slicer", "orca",
                     "orcaslicer", "filament", "printer", "print", "sculpt", "geometry", "mechanical",
                     "porsche", "porche", "vehicle", "automotive", "car", "cars"}

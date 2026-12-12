@@ -208,7 +208,7 @@
   padding: 6px 8px;
 }
 .local-context-menu [role=status] { margin: 8px 0 0; color: #d4d4d8; font-size: 12px; }
-.local-workspace-menu label { display: grid; gap: 4px; }
+.local-workspace-menu label { display: grid; gap: 4px; margin-bottom: 8px; }
 .local-workspace-menu select {
   width: 100%;
   border: 1px solid #52525b;

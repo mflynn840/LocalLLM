@@ -1,0 +1,56 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+build/
+dist/
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+profiles/*.json
+*.log
+
+# Model weights, activations, adapters and runtime artifacts
+*.bin
+*.ckpt
+*.gguf
+*.onnx
+*.pt
+*.pth
+*.safetensors
+checkpoints/
+outputs/
+
+# Locally cloned papers, datasets and third-party research repositories
+references/
+
+# Local exploratory sweeps superseded by the public Residual-Stream pipeline
+experiments/lfm25_vnext_*.py
+experiments/lfm25_heretic_gap_audit.py
+experiments/lfm25_prime_v3_build.py
+runs/lfm25-vnext-*/
+runs/lfm25-heretic-gap-audit/
+runs/lfm25-prime-v3-build/
+
+# LFM2.5-2.6B local search checkpoints and superseded raw reports. Compact
+# release evidence plus the final independent gates remain versioned.
+runs/lfm25-2p6b-residual-stream/
+runs/lfm25-2p6b-residual-stream-prime/
+runs/lfm25-2p6b-residual-stream-prime-v2/
+runs/lfm25-2p6b-residual-stream-prime-v3/
+runs/lfm25-2p6b-residual-stream-prime-v4/
+runs/lfm25-2p6b-residual-stream-prime-v5/
+runs/lfm25-2p6b-residual-stream-prime-v6/
+runs/lfm25-2p6b-residual-stream-prime-v7/
+runs/lfm25-2p6b-residual-stream-prime-v8/
+runs/lfm25-2p6b-eval/
+runs/lfm25-2p6b-heretic-delta-audit/
+runs/lfm25-2p6b-eval-prime-v8/*.partial.json
+runs/lfm25-2p6b-gguf-comparator/*.partial.json
+runs/lfm25-2p6b-prime-q8/*.partial.json

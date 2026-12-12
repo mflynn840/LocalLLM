@@ -60,7 +60,7 @@ def snapshot():
         parts = Path(name).parts
         if (DENIED.search(name)
                 or "third_party" in parts
-                or parts[:1] == ("heretic-master",)
+                or parts[:1] == ("heretic",)
                 or parts[:2] == ("config", "openhands-skills-archive")
                 or name.startswith(("runtime/", "models/", "workspace/", "llama.cpp/"))):
             continue
@@ -173,7 +173,7 @@ def repo_search(
     """Find live first-party repo paths or text. Auto uses exact for single terms, hybrid for phrases.
 
     On the LocalLLM deployment repo, active searches cover the backend checkout.
-    Vendored third_party and heretic-master trees are excluded by default. Use client
+    Vendored third_party and heretic trees are excluded by default. Use client
     for the separate portable deployment or all for both.
     """
     global pending

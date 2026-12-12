@@ -160,16 +160,78 @@ def _select_task_skills(context, request):
                   for skill in bundled]
     query = _initial_message_text(request)
     selected_names = set(rank_skills(candidates, query, limit=4))
-    is_game_dev_profile = "<game-development-studio-workflow>" in (context.system_message_suffix or "")
-    if is_game_dev_profile:
-        selected_names.add("unity-mcp-orchestrator")
-    if not is_game_dev_profile and not re.search(r"\b(unity|unity3d|unityeditor|gameobject)\b", query, re.I):
+    suffix = context.system_message_suffix or ""
+    is_unity_profile = any(marker in suffix for marker in (
+        "<unity-development-studio-workflow>", "<game-development-studio-workflow>",
+    ))
+    is_unreal_profile = "<unreal-development-studio-workflow>" in suffix
+    if is_unity_profile:
+        selected_names.update({"game-development-loop", "game-asset-library", "unity-mcp-orchestrator"})
+    if is_unreal_profile:
+        selected_names.update({"game-development-loop", "game-asset-library", "unreal-mcp-orchestrator"})
+    if not is_unity_profile and not re.search(r"\b(unity|unity3d|unityeditor|gameobject)\b", query, re.I):
         selected_names.discard("unity-mcp-orchestrator")
+    if not is_unreal_profile and not re.search(r"\b(unreal|unrealengine|unrealeditor|uproject)\b", query, re.I):
+        selected_names.discard("unreal-mcp-orchestrator")
     if not re.search(r"\b(orca|orcaslicer|slicer|slice|printer|printing|gcode|filament)\b", query, re.I):
         selected_names.discard("orcaslicer-mcp")
     selected = [skill for skill in bundled if skill.name in selected_names]
     disabled = set(context.disabled_skills) | {skill.name for skill in bundled if skill.name not in selected_names}
     return context.model_copy(update={"skills": [*other, *selected], "disabled_skills": sorted(disabled)}), sorted(selected_names)
+
+
+def _mcp_config_for_workspace(config, request):
+    """Confine the filesystem MCP to the selected workspace or selected WSL home scope."""
+    if not isinstance(config, dict):
+        return config
+    workspace = getattr(request, "workspace", None)
+    if isinstance(workspace, dict):
+        working_dir = workspace.get("working_dir")
+    else:
+        working_dir = getattr(workspace, "working_dir", None)
+    if isinstance(working_dir, os.PathLike):
+        working_dir = os.fspath(working_dir)
+    if not isinstance(working_dir, str) or not working_dir.strip():
+        return config
+    if not os.path.isabs(working_dir):
+        raise AgentLaunchError("The selected OpenHands workspace must be an absolute path.")
+
+    tags = getattr(request, "tags", None) or {}
+    access_scope = tags.get("localfsaccess") if isinstance(tags, dict) else None
+    if access_scope == "home":
+        selected_home = os.environ.get("OPENHANDS_HOST_HOME", "").strip()
+        if not selected_home or not os.path.isabs(selected_home):
+            raise AgentLaunchError("Full file access requires an absolute OPENHANDS_HOST_HOME mount.")
+        root = os.path.realpath(os.path.expanduser(selected_home))
+    elif access_scope in (None, "", "workspace"):
+        root = os.path.realpath(os.path.expanduser(working_dir))
+    else:
+        raise AgentLaunchError("The selected file access scope is invalid.")
+    if root == os.path.sep:
+        raise AgentLaunchError("The filesystem MCP cannot use the host filesystem root as a workspace.")
+    if not os.path.isdir(root) or not os.access(root, os.R_OK | os.X_OK):
+        raise AgentLaunchError(f"The selected filesystem root is not mounted or readable: {root}")
+    if access_scope == "home" and not os.access(root, os.W_OK):
+        raise AgentLaunchError("Full file access requires OPENHANDS_HOST_HOME to be mounted read/write.")
+    server = config.get("local-filesystem")
+    if not isinstance(server, dict):
+        return config
+
+    updated_server = dict(server)
+    args = list(updated_server.get("args") or [])
+    try:
+        root_flag = args.index("--confine-roots")
+    except ValueError:
+        args.extend(["--confine-roots", root])
+    else:
+        end = root_flag + 1
+        while end < len(args) and not str(args[end]).startswith("--"):
+            end += 1
+        args[root_flag + 1:end] = [root]
+    updated_server["args"] = args
+    result = dict(config)
+    result["local-filesystem"] = updated_server
+    return result
 
 
 def apply_llm_limits(source, request):
@@ -194,15 +256,48 @@ def apply_llm_limits(source, request):
     context, selected_skills = _select_task_skills(context, request)
     request_tags = dict(request.tags or {})
     is_3d_design_profile = "<3d-design-studio-workflow>" in (context.system_message_suffix or "")
-    is_game_dev_profile = "<game-development-studio-workflow>" in (context.system_message_suffix or "")
+    suffix = context.system_message_suffix or ""
+    is_unity_profile = any(marker in suffix for marker in (
+        "<unity-development-studio-workflow>", "<game-development-studio-workflow>",
+    ))
+    is_unreal_profile = "<unreal-development-studio-workflow>" in suffix
+    is_game_dev_profile = is_unity_profile or is_unreal_profile
     if is_3d_design_profile:
         request_tags["cadtools"] = "1"
     if is_game_dev_profile:
         request_tags["gamedevtools"] = "1"
+    if is_unity_profile:
+        request_tags["unitydevtools"] = "1"
+    if is_unreal_profile:
+        request_tags["unrealdevtools"] = "1"
+    workspace_mcp_config = _mcp_config_for_workspace(settings.mcp_config, request)
     selected_mcp = select_mcp_servers(
-        settings.mcp_config, query, selected_skills, request_tags,
+        workspace_mcp_config, query, selected_skills, request_tags,
     )
     suffix = context.system_message_suffix or ""
+    access_scope = request_tags.get("localfsaccess", "workspace")
+    filesystem_guidance = (
+        "<workspace-filesystem-scope>\n"
+        "The local-filesystem MCP is confined to the entire WSL user home because the user explicitly selected Full access. "
+        "It may read and write files anywhere under OPENHANDS_HOST_HOME, including outside the current project. "
+        "Use the selected workspace path for project files and do not try to create the workspace directory after a path error. "
+        "Use list_allowed_directories only to confirm the active root.\n"
+        "</workspace-filesystem-scope>"
+        if access_scope == "home" else
+        "<workspace-filesystem-scope>\n"
+        "The local-filesystem MCP is confined to this conversation's selected OpenHands workspace. "
+        "Use the selected workspace path directly; do not try to create the workspace directory after a path error. "
+        "Use list_allowed_directories only to confirm the active root.\n"
+        "</workspace-filesystem-scope>"
+    )
+    if "local-filesystem" in selected_mcp and "<workspace-filesystem-scope>" not in suffix:
+        context = context.model_copy(update={
+            "system_message_suffix": "\n\n".join((
+                suffix,
+                filesystem_guidance,
+            )).strip(),
+        })
+        suffix = context.system_message_suffix or ""
     if "lazy-tools" in selected_mcp and "<capability-discovery>" not in suffix:
         context = context.model_copy(update={
             "system_message_suffix": "\n\n".join((suffix, CAPABILITY_DISCOVERY_GUIDANCE)).strip(),
@@ -409,6 +504,64 @@ def apply_ssh_route(source, request):
 
 def apply_model_selection(source, request):
     tags = request.tags or {}
+    if os.environ.get("OPENHANDS_REMOTE_MODEL_BACKEND", "").lower() in {"1", "true", "yes", "on"}:
+        if not isinstance(source, ResolvedLaunch) or not isinstance(source.settings, OpenHandsAgentSettings):
+            return source
+        settings = source.settings
+        context_tag = tags.get("localcontext")
+        try:
+            context = int(context_tag or os.environ.get("OPENHANDS_DEFAULT_CONTEXT", "32768"))
+            maximum = min(
+                max(8192, int(os.environ.get("CONTEXT_SIZE", "1000000"))),
+                max(8192, int(os.environ.get("OPENHANDS_MODEL_CONTEXT_MAX", os.environ.get("CONTEXT_SIZE", "1000000")))),
+            )
+            output_reserve = int(os.environ.get("OPENHANDS_REMOTE_OUTPUT_RESERVE_TOKENS", "100000"))
+            remote_timeout = int(os.environ.get("OPENHANDS_REMOTE_LLM_TIMEOUT", os.environ.get("OPENHANDS_LLM_TIMEOUT", "7200")))
+        except ValueError as exc:
+            raise AgentLaunchError("The configured OpenRouter context, output reserve, or timeout is invalid.") from exc
+        if context < 8192 or context > maximum:
+            raise AgentLaunchError(
+                f"Selected context {context:,} tokens is unavailable; the configured window limit is {maximum:,}."
+            )
+        if output_reserve < 1 or remote_timeout < 1:
+            raise AgentLaunchError("The configured OpenRouter output reserve and timeout must be positive.")
+        budget = resolve_context_budget(context, output_reserve)
+        effort = (tags.get("localeffort") or os.environ.get("OPENHANDS_REMOTE_REASONING_EFFORT", "")).strip().lower()
+        model_alias = os.environ.get("OPENHANDS_DEFAULT_MODEL_ALIAS", "").strip().lower()
+        if not effort and model_alias == "z-ai/glm-5.3":
+            effort = "max"
+        if effort and effort not in {"low", "high", "max"}:
+            raise AgentLaunchError("The selected GLM reasoning effort must be low, high, or max.")
+        llm_updates = {
+            "model": os.environ.get("LLM_MODEL", "litellm_proxy/local-model"),
+            "api_key": SecretStr(os.environ.get("LLM_API_KEY", "")),
+            "max_input_tokens": budget["input_tokens"],
+            "max_output_tokens": budget["output_reserve_tokens"],
+            "timeout": max(500, remote_timeout),
+            "stream_idle_timeout": max(500, remote_timeout),
+        }
+        base_url = os.environ.get("LLM_BASE_URL")
+        if base_url:
+            llm_updates["base_url"] = base_url
+        if effort:
+            llm_updates["reasoning_effort"] = effort
+        llm = settings.llm.model_copy(update=llm_updates)
+        if effort:
+            llm = llm.model_copy(update={
+                "capability_overrides": {
+                    **(llm.capability_overrides or {}),
+                    "supports_reasoning_effort": True,
+                },
+            })
+        condenser = settings.condenser
+        if condenser is not None and getattr(condenser, "condenser_kind", None) == "llm_summarizing":
+            condenser = condenser.model_copy(update={
+                "max_tokens": int(budget["input_tokens"] * 0.8),
+            })
+        return replace(source, settings=settings.model_copy(update={
+            "llm": llm,
+            "condenser": condenser,
+        }))
     alias = tags.get("localmodel")
     if not alias:
         if not isinstance(source, ResolvedLaunch) or not isinstance(source.settings, OpenHandsAgentSettings):

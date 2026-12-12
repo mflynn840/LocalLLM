@@ -32,5 +32,5 @@ ENV PYTHONPATH=/app/Server/src
 # Default: stdio transport (Docker MCP Gateway compatible)
 # For HTTP: docker run -p 8080:8080 <image> --transport http --http-host 0.0.0.0 --http-port 8080
 # If hosting remotely, you should add the --project-scoped-tools flag
-ENTRYPOINT ["uv", "run", "mcp-for-unity"]
+ENTRYPOINT ["/app/Server/.venv/bin/mcp-for-unity"]
 CMD []

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROJECT="$ROOT/heretic-master"
+PROJECT="$ROOT/heretic/original"
 VENV="$ROOT/.venv-heretic"
 TORCH_INDEX="${HERETIC_TORCH_INDEX:-https://download.pytorch.org/whl/cu128}"
 

@@ -333,8 +333,9 @@ def configure():
         },
     )
 
-    # Vendor the official filesystem MCP and let it see only the mounted
-    # OpenHands workspace. The server's own path checks enforce this boundary.
+    # Vendor the official filesystem MCP. local_execution.py replaces this
+    # initial root with the exact workspace selected for each conversation;
+    # the server's own path checks enforce that per-conversation boundary.
     save_server(
         "local-filesystem",
         {
@@ -346,7 +347,7 @@ def configure():
             ],
             "transport": "stdio",
             "enabled": True,
-            "description": "Vendored official MCP filesystem tools, restricted to the OpenHands project workspace",
+            "description": "Vendored official MCP filesystem tools, restricted to the selected OpenHands workspace",
             "timeout": 120000,
         },
     )
@@ -472,6 +473,45 @@ def configure():
             "timeout": 120000,
         },
     )
+
+    save_server(
+        "game-assets-mcp",
+        {
+            "url": "http://game-assets-mcp:8000/mcp",
+            "transport": "streamable-http",
+            "enabled": True,
+            "description": (
+                "Shared Unity/Unreal asset vault: source discovery, explicit public downloads, exact license provenance, "
+                "Qdrant semantic search, local manifest, and VLM-captioned previews"
+            ),
+            "timeout": 300000,
+        },
+    )
+
+    # Unreal Engine 5.9+ ships Epic's official (Experimental) editor MCP.
+    # It binds to loopback without authentication, so only register it when an
+    # explicit trusted bridge is configured and reachable from this container.
+    unreal_url = os.environ.get(
+        "OPENHANDS_UNREAL_MCP_URL", "http://host.docker.internal:8000/mcp"
+    ).strip()
+    unreal_enabled = os.environ.get("OPENHANDS_UNREAL_MCP_ENABLED", "false").lower() in {
+        "1", "true", "yes", "on",
+    }
+    unreal_server = {
+        "url": unreal_url,
+        "transport": "streamable-http",
+        "enabled": unreal_enabled,
+        "description": (
+            "Epic's built-in Unreal Engine MCP (Experimental); editor and project automation. "
+            "Calls run on the editor game thread. Keep the unauthenticated listener private and local."
+        ),
+        "timeout": int(os.environ.get("OPENHANDS_UNREAL_MCP_TIMEOUT", "600000")),
+    }
+    if unreal_enabled:
+        save_optional_server("unreal-mcp", unreal_server)
+    else:
+        persist_server("unreal-mcp", unreal_server)
+        print("OpenHands MCP unreal-mcp: disabled until a trusted local editor bridge is configured.")
 
     save_server(
         "ssh-hosts",
